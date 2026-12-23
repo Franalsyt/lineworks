@@ -68,6 +68,10 @@ export function goalStatus() {
     : "Target · " + SERVICE_GOALS[state.scene] + "% on time";
 }
 
+/** Closed early by the player, seen from the clock position. */
+const isClosed = ({ no }) =>
+  state.decisions.some((entry) => entry.type === "close" && entry.order === no && entry.t <= state.time);
+
 export function goalDialog() {
   const briefs = [
     "Explore all planning rules with four weeks of customer demand.",
@@ -75,6 +79,8 @@ export function goalDialog() {
     "The regular bottle supplier is five days late. Find a new source or change your buffer.",
     "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the routing.",
     "Lemon four-packs use the same empty bottles and the same three lines as the orange six-packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
+    "Five people cannot run every line at once, and each change of flavour needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
+    "Every batch of blend waits for a test in its tank, and one in five fails. One bottle in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -317,7 +323,7 @@ export function orderDialog(no) {
       "Closed early. It was planned for " + formatNumber(order.closedFrom) + " " + UNITS[order.m] + ".",
     );
   }
-  if (["Running", "Put aside"].includes(status) && order.ops.length === 1) {
+  if (["Running", "Put aside"].includes(status) && order.ops.length === 1 && !isClosed(order)) {
     html +=
       button("closeOrder:" + no, "Close at what it has made", "secondary wide") +
       note("The unit on the machine is still finished. What is missing is planned again from now.");
@@ -456,15 +462,10 @@ export function movementList(movements) {
   );
 }
 
-export function storeDialog(store) {
+/** [lot, quantity] of what is on hand in a store at the clock position. */
+export function lotsLeft(store) {
   const movements = state.run.des.series[store];
   const count = state.run.des.upper(movements, state.time, "t");
-  const qty = state.now.stock[store];
-  const limit = state.run.des.limit[store];
-  const inTest = state.now.quarantine?.[store] ?? 0;
-  const { level, flavour } = MATERIALS[store];
-  const belt = MATERIALS[store].belt?.id;
-  const mixed = state.config.mats.length > 6;
   const lots = new Map();
   for (let k = 0; k < count; k++) {
     const movement = movements[k];
@@ -475,7 +476,19 @@ export function storeDialog(store) {
       lots.set(input.lot, (lots.get(input.lot) || 0) - input.q);
     }
   }
-  const remaining = [...lots].filter(([_lot, left]) => left > 1e-5);
+  return [...lots].filter(([_lot, left]) => left > 1e-5);
+}
+
+export function storeDialog(store) {
+  const movements = state.run.des.series[store];
+  const count = state.run.des.upper(movements, state.time, "t");
+  const qty = state.now.stock[store];
+  const limit = state.run.des.limit[store];
+  const inTest = state.now.quarantine?.[store] ?? 0;
+  const { level, flavour } = MATERIALS[store];
+  const belt = MATERIALS[store].belt?.id;
+  const mixed = state.config.mats.length > 6;
+  const remaining = lotsLeft(store);
   let html = pane(
     statRow("Available at " + clock(state.time), formatNumber(qty) + " " + UNITS[store]) +
       (limit

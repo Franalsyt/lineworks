@@ -7,6 +7,8 @@ import {
   guessMapping,
   readTable,
 } from "../engine/imports.js";
+import { prepareConfig } from "../engine/prepare.js";
+import { checkConfig } from "./savefile.js";
 import { clone } from "../engine/util.js";
 import { button, byId, dialogEl } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
@@ -75,7 +77,10 @@ function showInput(message = "") {
 function readInput() {
   work.text = byId("importText").value;
   work.kind = byId("importKind").value;
-  work.start = byId("importStart").value || work.start;
+  const start = byId("importStart").value;
+  if (/^\d{4}-\d\d-\d\d$/.test(start)) {
+    work.start = start;
+  }
 }
 
 const rules = () => ({
@@ -192,6 +197,7 @@ export function importAction(action, first) {
         replace: first === "replace",
         keepSales: state.scene > 0,
       });
+      checkConfig(prepareConfig(clone(draft))); // what cannot be saved is not taken over
       const { kind, name, start, text, mapping } = work;
       const rejected = rows.filter((entry) => entry.error).length;
       const at = new Date().toISOString();

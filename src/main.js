@@ -1,16 +1,17 @@
 import { createFloorView } from "./floor/view.js";
 import { bindEvents } from "./ui/actions.js";
 import { renderDesk } from "./ui/desk.js";
-import { onFloorPick } from "./ui/dialogs.js";
+import { onFloorPick, toast } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
 import { loadSession, manualNow, recompute, startFresh, state } from "./ui/state.js";
 
-loadSession();
+let readable = loadSession();
 try {
   recompute();
 } catch {
+  readable = false;
   startFresh(); // a session this version can no longer run
 }
 state.now = state.run.des.at(state.time);
@@ -18,6 +19,9 @@ bindEvents();
 renderDesk();
 renderHeader();
 renderTimeline();
+if (!readable) {
+  toast("Your last game could not be read, so this is a new one.");
+}
 requestAnimationFrame(async () => {
   state.floorView = await createFloorView(byId("factory"), onFloorPick);
   state.floorView.update(state.run, state.now, manualNow());

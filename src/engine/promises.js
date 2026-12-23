@@ -7,12 +7,12 @@ const NEVER = 99;
  * Which customer promises changed between two runs, and why.
  *
  * before, after: results of runFactory with the same past up to `time`.
- * Returns one entry per sale whose last shipment or late quantity changed:
- * { id, m, d, q, was, is: { day, late }, later, why, order }. day is null if it is never complete.
+ * Returns one entry per sale whose last shipment or late or missing quantity changed:
+ * { id, m, d, q, was, is: { day, late, left }, later, why, order }. day is null if it is never complete.
  */
 export function movedPromises(before, after, time) {
   const old = new Map(before.sales.map((sale) => [sale.id, sale]));
-  const outcome = (sale) => ({ day: sale.finished ?? null, late: sale.late ?? 0 });
+  const outcome = (sale) => ({ day: sale.finished ?? null, late: sale.late ?? 0, left: sale.left ?? 0 });
   const moved = [];
   for (const sale of after.sales) {
     const was = old.get(sale.id);
@@ -20,10 +20,15 @@ export function movedPromises(before, after, time) {
       continue; // new or changed by the player: not an existing promise
     }
     const [a, b] = [outcome(was), outcome(sale)];
-    const change = b.late - a.late || (b.day ?? NEVER) - (a.day ?? NEVER);
-    if (Math.abs(change) > EPS) {
-      const reason =
-        change > 0 ? findCause(before, after, time, sale) : { why: "Its packs are ready sooner" };
+    const changes = [b.late - a.late, (b.day ?? NEVER) - (a.day ?? NEVER), b.left - a.left];
+    const worse = changes.some((change) => change > EPS);
+    const better = changes.some((change) => change < -EPS);
+    if (worse || better) {
+      const reason = !worse
+        ? { why: "Its packs are ready sooner" }
+        : changes[0] < -EPS
+          ? { why: "Fewer packs are late, but the last ones leave later" }
+          : findCause(before, after, time, sale);
       moved.push({
         id: sale.id,
         m: sale.m,
@@ -31,7 +36,7 @@ export function movedPromises(before, after, time) {
         q: sale.q,
         was: a,
         is: b,
-        later: change > 0,
+        later: worse,
         ...reason,
       });
     }
@@ -47,11 +52,31 @@ const purpose = (order) => {
     : "";
 };
 
+/** Tells whether a job has had less running time at a moment than it had before the change. */
+function lag(before, after) {
+  const pieces = (run, id) =>
+    run.des.periods.flat().filter((period) => period.job === id && period.state === "Running");
+  const until = (list, t) => list.reduce((sum, { a, b }) => sum + Math.max(0, Math.min(b, t) - a), 0);
+  const known = new Map();
+  return (job, t) => {
+    if (!known.has(job.no)) {
+      const now = after.orders.find((order) => order.no === job.no && order.dropped == null);
+      known.set(job.no, { now, was: pieces(before, job.id), is: now ? pieces(after, now.id) : [] });
+    }
+    const { now, was, is } = known.get(job.no);
+    if (now?.finishAt <= t && !now.closedFrom) {
+      return false;
+    }
+    return until(is, t) < until(was, t) - 1;
+  };
+}
+
 /** The first moment its work should have gone on, and what the line did instead. */
 function findCause(before, after, time, sale) {
   const jobs = before.orders.filter(
     (order) => order.ops && order.dropped == null && order.covers?.some((cover) => cover.id === sale.id),
   );
+  const isBehind = lag(before, after);
   // From the packs down to the blend: what stopped the packs is the nearest cause.
   let first = null;
   for (const job of jobs) {
@@ -60,14 +85,15 @@ function findCause(before, after, time, sale) {
         if (
           period.job !== job.id ||
           period.b <= time ||
-          !["Running", "Setup", "Cleaning"].includes(period.state)
+          period.state !== "Running" ||
+          !isBehind(job, period.b)
         ) {
           continue;
         }
         const at = Math.max(period.a, time) + 0.01;
         const now = after.des.at(at).stations[line];
         const same = now.job && after.orderNo(now.job) === job.no;
-        if (!same || now.state !== period.state) {
+        if (!same || now.state !== "Running") {
           if (!first || at < first.at) {
             first = { at, line, now, job, same };
           }
@@ -88,8 +114,10 @@ function findCause(before, after, time, sale) {
   const { line, now, job, same } = first;
   const name = LINE_NAMES[line];
   const other = now.job ? after.orders[now.job - 1] : null;
-  const why =
-    now.state === "Starved"
+  const closed = after.orders.some((order) => order.no === job.no && order.closedFrom > order.q);
+  const why = closed
+    ? `${job.no} was closed early`
+    : now.state === "Starved"
       ? `${name} waits for ${MATERIAL_NAMES[now.m]} instead of making ${job.no}`
       : now.state === "No crew" || now.state === "No cleaner"
         ? `${name} has no ${now.state === "No crew" ? "crew" : "cleaning unit"} for ${other?.no ?? job.no}`

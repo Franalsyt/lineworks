@@ -177,7 +177,7 @@ export function renderTimeline() {
    })
    .join(
      "",
-   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="28" width="1600"></canvas><input id="seek" aria-label="Time of day in seconds" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="${state.run.des.periods.length * 10 - 2}" width="1600"></canvas><input id="seek" aria-label="Time of day in seconds" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
   drawRail();
   const issueCount = state.run.issues.length;
   byId("notice").innerHTML =
@@ -296,7 +296,8 @@ export function refreshLive(force = false) {
           : starved
             ? LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m]
             : "";
-    if (blocked && !state.replay && state.now.stock[blocked.m] < state.run.des.limit[blocked.m]) {
+    const inStore = blocked && state.now.stock[blocked.m] + (state.now.quarantine?.[blocked.m] ?? 0);
+    if (blocked && !state.replay && inStore < state.run.des.limit[blocked.m]) {
       message = LINE_NAMES[blocked.l] + " blocked · conveyor full";
     }
     if (!message && state.now.stations.every((station) => station.state === "Off shift")) {

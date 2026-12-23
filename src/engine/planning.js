@@ -193,6 +193,11 @@ export function createPlanner(config, { numbered = false } = {}) {
     const mat = mats[material];
     const version = mat.versions[mat.version];
     const validOn = Math.max(day, today);
+    if (quality && MATERIALS[material].level === 2 && qty > tankOf(material) + EPS) {
+      const sizes =
+        formatNumber(qty) + " L does not fit its tank of " + formatNumber(tankOf(material)) + " L.";
+      throw Error("A batch of " + sizes + " Use a smaller lot or order.");
+    }
     if (
       !(validOn >= version.from && validOn <= version.to && qty >= version.min && qty <= version.max) &&
       !fixed
@@ -252,17 +257,19 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** Components planned per unit asked for: some bottles will be rejected and made again. */
   const allowance = ({ m, ops }) =>
     quality && MATERIALS[m].level === 1 && ops.length === 1 ? 1 + quality.allowance / 100 : 1;
+  const tankOf = (material) => config.limits?.[material] ?? Infinity;
   /** Blend is made in batches: as few as the vessel allows, none below its minimum fill. */
-  function batchSizes(qty) {
-    const count = Math.max(1, Math.ceil(qty / quality.most - EPS));
-    const size = Math.max(quality.least, Math.ceil(qty / count - EPS));
+  function batchSizes(qty, tank) {
+    const most = Math.min(quality.most, tank);
+    const count = Math.max(1, Math.ceil(qty / most - EPS));
+    const size = Math.max(Math.min(quality.least, most), Math.ceil(qty / count - EPS));
     return times(count, () => size);
   }
   function coverShortage(material, day, qty, earliest, why) {
     const mat = mats[material];
     const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
     if (quality && MATERIALS[material].level === 2 && mat.lot !== "FX" && !bought) {
-      for (const size of batchSizes(qty)) {
+      for (const size of batchSizes(qty, tankOf(material))) {
         planJob(material, day, size, "Planned order", false, earliest, why);
       }
       return;

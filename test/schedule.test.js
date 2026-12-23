@@ -147,3 +147,60 @@ test("a checkpoint after scheduling decisions is exact, and they are saved with 
   damaged.pool.find((entry) => entry.plant).plant.crew = 0;
   assert.throws(() => unpackGames(damaged));
 });
+
+// ---- Found by trying to break it ----
+test("clearing the sequence gives back the plan without it", () => {
+  const config = scarce();
+  const clear = [
+    { t: TEN, type: "sequence", line: 3, orders: ["FG100-D09-1"] },
+    { t: TEN, type: "sequence", line: 3, orders: [] },
+  ];
+  assert.equal(past(runFactory(config, { decisions: clear }), 28 * DAY), past(runFactory(config), 28 * DAY));
+});
+
+test("a cleaning cut short does not count as cleaned", () => {
+  const config = scarce();
+  const run = runFactory(config);
+  const partly = run.orders.find((order) => order.no === "SF220-D04-1"); // put aside, then back
+  const cleaning = run.des.periods[0].filter((p) => p.job === partly.id && p.state === "Cleaning").at(-1);
+  assert.ok(partly.aside?.length && cleaning, "the case this test needs");
+  const t = cleaning.a + 60;
+  const closed = runFactory(config, { decisions: [{ t, type: "close", order: partly.no }] });
+  const next = closed.des.periods[0].find(
+    (p) => p.a >= t && p.job && p.job !== partly.id && p.state !== "Off shift",
+  );
+  assert.equal(next.state, "Cleaning");
+});
+
+test("a smaller crew counts at once", () => {
+  const config = scarce();
+  const less = structuredClone(config);
+  less.plant.crew = 1;
+  const t = 7 * DAY + 7 * HOUR;
+  const run = runFactory(config, { decisions: [{ t, type: "replan", config: less }] });
+  const working = (time) =>
+    run.des.at(time).stations.filter((s) => ["Cleaning", "Setup", "Running"].includes(s.state)).length;
+  for (let time = t + 1; time < 9 * DAY; time += 300) {
+    assert.ok(working(time) <= 1);
+  }
+});
+
+test("a promise that ends later or misses more packs is reported as later, with a true cause", () => {
+  const config = scarce();
+  const before = runFactory(config);
+  const t = 10 * HOUR;
+  const after = runFactory(config, { decisions: [{ t, type: "dispatch", rule: "campaign" }] });
+  const sales = (run) => new Map(run.sales.map((sale) => [sale.id, sale]));
+  const [was, is] = [sales(before), sales(after)];
+  const moved = movedPromises(before, after, t);
+  assert.ok(moved.length);
+  for (const { id, later, why, order } of moved) {
+    const [a, b] = [was.get(id), is.get(id)];
+    const worse = b.late > a.late || (b.finished ?? 99) > (a.finished ?? 99) || b.left > a.left;
+    assert.equal(later, worse, id);
+    if (/makes \S+ later/.test(why)) {
+      const ends = (run) => run.orders.find(({ no }) => no === order).finishAt ?? Infinity;
+      assert.ok(ends(after) > ends(before), id + ": " + why);
+    }
+  }
+});

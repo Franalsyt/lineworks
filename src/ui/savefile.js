@@ -102,7 +102,11 @@ export function unpackGames(saved) {
     game: unpack(saved.game),
     base: unpack(saved.base),
     checkpoints: saved.checkpoints.map((point) => {
-      assertValid(isTime(point?.t) && /^[a-z0-9]{1,20}$/.test(point.fingerprint));
+      assertValid(
+        isTime(point?.t) &&
+          typeof point.fingerprint === "string" &&
+          /^[a-z0-9]{1,20}$/.test(point.fingerprint),
+      );
       return { t: point.t, fingerprint: point.fingerprint, ...unpack(point) };
     }),
   };
@@ -113,6 +117,7 @@ function checkImport(entry) {
   assertValid(entry && Object.hasOwn(IMPORT_KINDS, entry.kind));
   assertValid(typeof entry.text === "string" && entry.text.length <= 200000);
   assertValid(typeof entry.name === "string" && entry.name.length <= 80);
+  assertValid([entry.start, entry.at].every((text) => typeof text === "string"));
   assertValid(/^\d{4}-\d\d-\d\d$/.test(entry.start) && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(entry.at));
   assertValid([entry.rows, entry.rejected].every(Number.isInteger));
   assertValid(Array.isArray(entry.steps) && Array.isArray(entry.lines));
@@ -134,8 +139,10 @@ const FIELDS = {
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
 function checkDecision(decision) {
+  const { group, ...plain } = decision; // set on decisions made together
+  assertValid(group === undefined || (Number.isInteger(group) && group > 0));
   assertValid(isTime(decision.t) && Object.hasOwn(FIELDS, decision.type));
-  assertValid(Object.keys(decision).sort().join() === ["t", "type", ...FIELDS[decision.type]].sort().join());
+  assertValid(Object.keys(plain).sort().join() === ["t", "type", ...FIELDS[decision.type]].sort().join());
   const { orders = [], order = "NONE", d = 0, q = 1 } = decision;
   assertValid(Array.isArray(orders) && [...orders, order].every((no) => typeof no === "string"));
   assertValid([...orders, order].every((no) => CODE.test(no)));
@@ -180,8 +187,11 @@ function checkQuality(quality) {
   assertValid(["Rework", "Scrap", "Ask"].includes(onFail));
 }
 
+/** A plain number from 0. Missing values and texts are not. */
+const isAmount = (value) => Number.isFinite(value) && value >= 0;
+
 /** Throws unless planning data has the structure the engine and the screens expect. */
-function checkConfig(config) {
+export function checkConfig(config) {
   assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
   // Only made materials have a store of their own; the others have no limit (null).
   checkValues({ ...config, limits: config.limits.filter((limit) => limit !== null) });
@@ -190,6 +200,9 @@ function checkConfig(config) {
   const known = (material) => Number.isInteger(material) && material >= 0 && material < count;
   assertValid(config.shifts.length === (config.scene >= 5 ? 4 : 3) && !(config.orders.length > 300));
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
+  config.shifts.forEach(({ hours, out, span }) => {
+    assertValid(isAmount(hours) && hours >= 1 && hours <= 24 && Number.isInteger(out) && isAmount(span));
+  });
   config.mats.forEach((mat, material) => {
     assertValid([mat.back ?? 0, mat.ahead ?? 0].every((n) => Number.isInteger(n) && n >= 0 && n < 28));
     assertValid(mat.mrp !== "M0" || (MATERIALS[material].finished && mat.weeks));
@@ -199,22 +212,31 @@ function checkConfig(config) {
           mat.weeks.length === 4 &&
           mat.weeks.every((qty) => Number.isInteger(qty) && qty >= 0)),
     );
-    assertValid(!(mat.size < 1 || mat.rop < 0 || mat.make < 0));
+    assertValid([mat.stock, mat.quality, mat.ss, mat.rop, mat.lead, mat.make].every(isAmount));
+    assertValid(isAmount(mat.size) && mat.size >= 1);
+    assertValid(["PD", "VB", "M0"].includes(mat.mrp) && ["EX", "FX"].includes(mat.lot));
+    mat.vendors.forEach((vendor) => {
+      assertValid([vendor.price, vendor.lead, vendor.delay, vendor.from, vendor.to].every(isAmount));
+    });
     assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
     mat.versions.forEach((version) => {
       assertValid(version.ops.length && !(version.ops.length > 4));
-      const line = ({ line, rate, setup }) => config.shifts[line] && rate >= 1 && setup >= 0;
-      assertValid(version.ops.every((op) => line(op) && (op.alt === undefined || line(op.alt))));
+      const line = ({ line, rate, setup }) =>
+        config.shifts[line] && isAmount(rate) && rate >= 1 && isAmount(setup);
+      assertValid(
+        version.ops.every((op) => line(op) && isAmount(op.wait) && (op.alt === undefined || line(op.alt))),
+      );
       assertValid(
         !version.bom.some(
-          (item) => !known(item.m) || MATERIALS[item.m].level <= MATERIALS[material].level || item.q < 0,
+          (item) =>
+            !known(item.m) || MATERIALS[item.m].level <= MATERIALS[material].level || !isAmount(item.q),
         ),
       );
     });
   });
   assertValid(
     !config.orders.some(
-      (order) => !ELEMENT_NAMES[order.type] || !known(order.m) || !DAY_LABELS[order.d] || order.q <= 0,
+      (order) => !ELEMENT_NAMES[order.type] || !known(order.m) || !DAY_LABELS[order.d] || !(order.q > 0),
     ),
   );
   assertValid(config.limits.length === (count > 6 ? 9 : 3));

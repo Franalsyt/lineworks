@@ -68,6 +68,15 @@ import { boardAction, boardChange, listenToDrags } from "./board.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
+/** True, with a message, if the draft can hold no more order lines. */
+function isFull() {
+  const full = state.draft.orders.length >= 300;
+  if (full) {
+    toast("A scenario holds 300 demand lines and receipts at most.");
+  }
+  return full;
+}
+
 let scrubbing = false;
 
 export function applyField(path, value) {
@@ -370,6 +379,9 @@ export function handleAction(command) {
   }
   if (action === "delete" || action === "applyOrder") {
     const { index: position, ...order } = state.editing;
+    if (action === "applyOrder" && position === -1 && isFull()) {
+      return;
+    }
     const before = state.draft.orders[position];
     if (before && order.m !== before.m) {
       delete order.vendor;
@@ -469,6 +481,9 @@ export function handleAction(command) {
     if (state.draft.orders.some((line) => line.id === first)) {
       dialogEl.close();
       toast(first + " is already in your draft.");
+      return;
+    }
+    if (isFull()) {
       return;
     }
     state.draft.orders.push({

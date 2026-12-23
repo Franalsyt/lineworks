@@ -1,4 +1,5 @@
 import {
+  DISPATCH_RULES,
   FLAVOURS,
   ELEMENT_NAMES,
   LINE_NAMES,
@@ -529,7 +530,21 @@ export function linesTab() {
   return html;
 }
 
-const DECISION_NAMES = { place: "Placed", move: "Moved", reject: "Rejected", replan: "Replanned" };
+const DECISION_NAMES = {
+  place: "Placed",
+  move: "Moved",
+  reject: "Rejected",
+  replan: "Replanned",
+  sequence: "Sequence set",
+  dispatch: "Rule changed",
+  close: "Closed early",
+};
+const BATCH_NAMES = {
+  hold: "Batch on hold",
+  release: "Batch released",
+  rework: "Batch reworked",
+  scrap: "Batch scrapped",
+};
 
 const lineItem = (action, title, detail, side) =>
   button(
@@ -607,10 +622,14 @@ export function releaseTab() {
       const orders = decision.orders ?? (decision.order ? [decision.order] : []);
       const what =
         orders.slice(0, 2).join(", ") + (orders.length > 2 ? " +" + (orders.length - 2) : "") ||
-        "From the state at that time";
+        (decision.type === "dispatch"
+          ? DISPATCH_RULES[decision.rule]
+          : decision.type === "sequence"
+            ? LINE_NAMES[decision.line] + " · cleared"
+            : "From the state at that time");
       return lineItem(
         "goto:" + k,
-        DECISION_NAMES[decision.type],
+        BATCH_NAMES[decision.action] ?? DECISION_NAMES[decision.type],
         what,
         `<small>${timestamp(decision.t)}</small>`,
       );

@@ -276,3 +276,35 @@ test("the state is exact after a reload, and a damaged quality rule is refused",
   damaged.pool.find((entry) => entry.quality).quality.most = 0;
   assert.throws(() => unpackGames(damaged));
 });
+
+// ---- Found by trying to break it ----
+const lastWork = (run) =>
+  Math.max(...run.des.periods.flat().map((p) => (p.state === "Running" ? p.b : 0))) / DAY;
+
+test("two half-filled batches never lock the tank", () => {
+  const config = plantWith((c) => (c.quality.onFail = "Scrap"));
+  for (const [t, rule] of [
+    [4 * DAY + 10 * HOUR, "short"],
+    [TEN, "lemon"],
+  ]) {
+    const run = runFactory(config, { decisions: [{ t, type: "dispatch", rule }] });
+    assert.ok(lastWork(run) > 25, rule + " stops on day " + lastWork(run));
+  }
+});
+
+test("a batch is never larger than its tank", () => {
+  assert.ok(lastWork(runFactory(plantWith((c) => (c.limits[8] = 240)))) > 25);
+  const large = (c) => Object.assign(c.quality, { most: 640, least: 330 });
+  assert.ok(lastWork(runFactory(plantWith(large))) > 25);
+  const lot = (c) => Object.assign(c.mats[8], { lot: "FX", size: 400 });
+  assert.throws(() => runFactory(plantWith(lot)), /does not fit its tank/);
+});
+
+test("the morning check respects the master schedule and does not repeat invalid proposals", () => {
+  const none = runFactory(plantWith((c) => Object.assign(c.mats[0], { mrp: "M0", weeks: [0, 0, 0, 0] })));
+  assert.equal(none.plan.filter((order) => order.m === 0 && order.ops).length, 0);
+  const invalid = runFactory(
+    plantWith((c) => c.mats[5].vendors.forEach((vendor) => (vendor.allowed = false))),
+  );
+  assert.ok(invalid.plan.filter((order) => order.invalid).length < 20);
+});

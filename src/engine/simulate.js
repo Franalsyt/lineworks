@@ -277,8 +277,14 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         planner.reorder(material, onHand()[material], today);
         return;
       }
+      if (mat.mrp === "M0") {
+        return; // the player decides how much to make
+      }
       const openSupply = sum(plan, (order) =>
-        order.m === material && !order.invalid && order.finish == null ? order.q - (order.posted || 0) : 0,
+        // An invalid proposal brings nothing, but it already shows this need to the player.
+        order.m === material && (!order.invalid || qualityNow()) && order.finish == null
+          ? order.q - (order.posted || 0)
+          : 0,
       );
       const position =
         stock[material] +
@@ -637,6 +643,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     sequences.forEach((list, k) => (sequences[k] = list.filter((no) => !numbers.includes(no))));
     sequences[line] = [...numbers];
     numbers.forEach((no) => lineOf.set(no, line));
+    for (const no of [...lineOf.keys()]) {
+      if (!sequences.some((list) => list.includes(no))) {
+        lineOf.delete(no); // taken out of the sequence, so any line may do it again
+      }
+    }
   }
   const hoursLeft = (job) => sum(job.ops.slice(job.step), (op) => op.setup + job.q / op.rate);
   /** The job a free line takes from those it can do now: the player's sequence, then the rule. */
@@ -680,6 +691,18 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     });
     let free = plant.crew - sum(machines, (machine, line) => (machine.crewed ? need(line) : 0));
     let units = plant.cleaners - machines.filter((machine) => machine.cleaner).length;
+    // After a cut in people or cleaning units, the lines furthest from the customer stop first.
+    for (const line of [...FLOW].reverse()) {
+      const machine = machines[line];
+      if (machine.crewed && (free < 0 || (units < 0 && machine.cleaner))) {
+        machine.crewed = false;
+        free += need(line);
+      }
+      if (units < 0 && machine.cleaner) {
+        machine.cleaner = false;
+        units++;
+      }
+    }
     for (const line of FLOW) {
       const machine = machines[line];
       if (machine.crewed || !onShift[line] || !wantsPeople(machine) || need(line) > free) {
@@ -709,7 +732,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const plant = plantNow();
     const clean = plant && machine.last ? FLAVOURS.indexOf(machine.last) : -1;
     const hours = clean < 0 ? 0 : plant.clean[line][clean][FLAVOURS.indexOf(flavour)];
-    if (plant) {
+    if (plant && !hours) {
       machine.last = flavour;
     }
     machine.job = job;
@@ -726,6 +749,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       pause.to = now;
     }
   }
+  /** One batch per blend at a time: two half-filled ones could fill the tank and never finish. */
+  const waitsForBatch = (job) =>
+    batches.some((batch) => batch.state === "Filling" && batch.m === job.m && batch.id !== job.id);
   /** The first job a free line can work on now. */
   const nextJob = (line, suits = () => true) =>
     choose(
@@ -735,6 +761,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           job.at <= now + EPS &&
           fits(job, line) &&
           !missingComponent(job, cycleQty(job)) &&
+          !waitsForBatch(job) &&
           suits(job),
       ),
       line,
@@ -788,6 +815,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     const job = machine.job;
     if (machine.phase === "Cleaning") {
+      machine.last = MATERIALS[job.m].flavour; // only now: a cleaning cut short does not count
       machine.phase = "Setup";
       machine.remaining = job.ops[job.step].setup * HOUR;
       return;

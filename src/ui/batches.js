@@ -3,7 +3,7 @@ import { MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { traceBatch } from "../engine/trace.js";
 import { formatNumber, dayCode } from "../engine/util.js";
 import { button, chip } from "./dom.js";
-import { dialogActions, openDialog } from "./dialogs.js";
+import { dialogActions, lotsLeft, openDialog } from "./dialogs.js";
 import { timestamp } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
@@ -46,7 +46,10 @@ function actions(batch) {
   const list = [];
   if (held) {
     list.push(act("release", "Release"));
-  } else if (["Filling", "Testing", "Rework", "Released"].includes(now.name)) {
+  } else if (
+    ["Filling", "Testing", "Rework"].includes(now.name) ||
+    (now.name === "Released" && lotsLeft(batch.m).some(([lot]) => lot === batch.id))
+  ) {
     list.push(act("hold", "Hold"));
   }
   if (now.name === "Failed") {
