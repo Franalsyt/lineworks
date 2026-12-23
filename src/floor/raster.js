@@ -1,4 +1,5 @@
 import { Matrix4 } from "three";
+import { START, frameOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 
 // The fallback without a graphics card: triangles are drawn into a 2D canvas by the processor.
@@ -123,10 +124,7 @@ export function createRenderer(canvas, scenery) {
   let draft;
   let dirty = true;
   function home() {
-    yaw = 0.55;
-    pitch = 0.565;
-    zoomLevel = 1;
-    panX = panY = 0;
+    ({ yaw, pitch, zoomLevel, panX, panY } = START);
     dirty = true;
   }
   home();
@@ -231,11 +229,7 @@ export function createRenderer(canvas, scenery) {
     const width = (canvas.width = Math.round(viewWidth * density));
     const height = (canvas.height = Math.round(viewHeight * density));
     view = viewMatrix(yaw, pitch);
-    const spanX = 17.8 * Math.abs(view[0]) + 10.65 * Math.abs(view[2]);
-    const spanY = 17 * Math.abs(view[3]) + 10 * Math.abs(view[5]) + 2.25 * view[4];
-    scale = zoomLevel * Math.min(viewWidth / (spanX + 0.75), viewHeight / (spanY + 0.85));
-    centreX = viewWidth * 0.5 + panX;
-    centreY = viewHeight * 0.505 + 1.07 * scale + panY;
+    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight));
     layer = null;
     layerKey = null;
     background = {
@@ -328,8 +322,11 @@ export function createRenderer(canvas, scenery) {
     resize() {
       dirty = true;
     },
-    zoom(factor) {
-      zoomLevel = Math.max(0.6, Math.min(3.2, zoomLevel * factor));
+    /** With a point of the screen, what is there stays there. */
+    zoom(factor, x, y) {
+      const before = { zoomLevel, panX, panY };
+      const turned = viewMatrix(yaw, pitch);
+      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y));
       dirty = true;
     },
     drag(dx, dy, pan) {

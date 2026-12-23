@@ -502,13 +502,30 @@ export async function createFloorView(firstCanvas, onPick) {
   }
   let gliding = 0;
   let aim = null; // where a glide under way will end
+  let wheel = null; // { left, x, y, clock }: zoom still to come (as a logarithm) and around what
+  let wheelFrame = 0;
   function stopGlide() {
     cancelAnimationFrame(gliding);
-    aim = null;
+    cancelAnimationFrame(wheelFrame);
+    aim = wheel = null;
+    wheelFrame = 0;
+  }
+  const calmly = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  /** The wheel comes in hard steps: each frame does a share of what is left, 95% within 120 ms. */
+  function wheelStep() {
+    const clock = performance.now();
+    const rest = calmly() ? 0 : wheel.left * Math.exp(-(clock - wheel.clock) / 40);
+    const left = Math.abs(rest) < 0.002 ? 0 : rest;
+    renderer.zoom(Math.exp(wheel.left - left), wheel.x, wheel.y);
+    Object.assign(wheel, { left, clock });
+    redraw();
+    wheelFrame = left ? requestAnimationFrame(wheelStep) : 0;
   }
   /** Moves the camera smoothly to where `change` puts it. */
   function glide(change) {
     cancelAnimationFrame(gliding);
+    cancelAnimationFrame(wheelFrame);
+    wheelFrame = 0;
     renderer.render(true); // so that the current view can be measured
     const from = renderer.camera();
     if (aim) {
@@ -516,7 +533,7 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     change();
     const to = (aim = renderer.camera());
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (calmly()) {
       aim = null;
       redraw();
       return;
@@ -631,7 +648,8 @@ export async function createFloorView(firstCanvas, onPick) {
           const [a, b] = Array.from(pointers.values());
           const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
           if (spread > 0) {
-            renderer.zoom(distance / spread);
+            const { left, top } = canvas.getBoundingClientRect();
+            renderer.zoom(distance / spread, (a[0] + b[0]) / 2 - left, (a[1] + b[1]) / 2 - top);
           }
           spread = distance;
         } else {
@@ -671,10 +689,16 @@ export async function createFloorView(firstCanvas, onPick) {
       "wheel",
       (event) => {
         event.preventDefault();
+        const left = wheelFrame ? wheel.left : 0;
         stopGlide();
         stopLooking();
-        renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
-        redraw();
+        wheel = {
+          left: left - Math.max(-100, Math.min(100, event.deltaY)) * 0.0018,
+          x: event.offsetX,
+          y: event.offsetY,
+          clock: performance.now() - 16, // the first step is taken at once
+        };
+        wheelStep();
       },
       { passive: false },
     );
@@ -720,7 +744,8 @@ export async function createFloorView(firstCanvas, onPick) {
       } else if (command === "home") {
         glide(() => renderer.home());
       } else {
-        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21));
+        const middle = [stage.clientWidth * 0.5, stage.clientHeight * 0.5];
+        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21, ...middle));
       }
     },
   };
