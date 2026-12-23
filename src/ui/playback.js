@@ -14,12 +14,12 @@ import {
   stateTone,
   timestamp,
 } from "./format.js";
-import { currentStore, manualNow, secondsIntoDay, state } from "./state.js";
+import { currentStore, lineNames, manualNow, secondsIntoDay, state } from "./state.js";
 import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
-import { goalStatus, toast } from "./dialogs.js";
+import { endDialog, goalStatus, toast } from "./dialogs.js";
 
 /** Plant seconds per second, and how that reads on a wide and on a narrow screen. */
 export const SPEEDS = [
@@ -224,6 +224,9 @@ export function drawRail() {
             Starved: "#e9ae42",
             Idle: "#d5e0dc",
             Indexing: "#b2c6c6",
+            Cleaning: "#6fb4e0", // as on the schedule board
+            "No crew": "#c9a0dc",
+            "No cleaner": "#c9a0dc",
           }[period.state] || "#eaf0ef";
         context.fillRect(
           ((period.a - state.day * DAY) / DAY) * rail.width,
@@ -234,7 +237,10 @@ export function drawRail() {
       }
     }
   }
-  rail.title = "Blend, fill, pack · Green running · Red blocked · Gold starved";
+  rail.title =
+    lineNames().join(", ") +
+    " · Green running · Red blocked · Gold waiting for stock" +
+    (state.config.plant ? " · Blue cleaning · Purple no crew or no cleaning unit" : "");
 }
 
 export function refreshLive(force = false) {
@@ -295,29 +301,55 @@ export function refreshLive(force = false) {
       unit +
       "</b>";
   }
-  const stateText = byId("stateText");
-  if (stateText) {
-    const blocked = state.now.stations.find((station) => station.state === "Blocked");
-    const starved = state.now.stations.find((station) => station.state === "Starved");
-    let message = state.replay
-      ? "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a)
-      : blocked
-        ? LINE_NAMES[blocked.l] + " blocked · " + STORE_NAMES[blocked.m] + " full"
-        : state.now.truck
-          ? state.now.truck.kind + " truck at dock"
-          : starved
-            ? LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m]
-            : "";
-    const inStore = blocked && state.now.stock[blocked.m] + (state.now.quarantine?.[blocked.m] ?? 0);
-    if (blocked && !state.replay && inStore < state.run.des.limit[blocked.m]) {
-      message = LINE_NAMES[blocked.l] + " blocked · conveyor full";
-    }
-    if (!message && state.now.stations.every((station) => station.state === "Off shift")) {
-      message = "Off shift · Play skips overnight gaps";
-    }
-    stateText.textContent = message;
-    stateText.className = blocked ? "jammed" : "";
+  showAlert();
+}
+
+/** What stands in the corner of the plant: the replay, what stops the lines, a truck, or the night. */
+function alertText() {
+  const { stations, truck } = state.now;
+  if (state.replay) {
+    return "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a);
   }
+  const blocked = stations.filter((station) => station.state === "Blocked");
+  if (blocked.length) {
+    const { l: line, m: store } = blocked.at(-1); // a stop spreads upstream, so the last line has the cause
+    const inStore = state.now.stock[store] + (state.now.quarantine?.[store] ?? 0);
+    const full = inStore >= state.run.des.limit[store];
+    return blocked.length > 1
+      ? (full ? STORE_NAMES[store] : LINE_NAMES[line] + " conveyor") +
+          " full · " +
+          blocked.length +
+          " lines blocked"
+      : LINE_NAMES[line] + " blocked · " + (full ? STORE_NAMES[store] : "conveyor") + " full";
+  }
+  if (truck) {
+    return truck.kind + " truck at dock";
+  }
+  const starved = stations.find((station) => station.state === "Starved");
+  if (starved) {
+    return LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m];
+  }
+  if (state.time > HORIZON - 2) {
+    return "End of the 28 days";
+  }
+  return stations.every((station) => station.state === "Off shift")
+    ? "Off shift · Play skips overnight gaps"
+    : "";
+}
+
+let alertSince = 0;
+
+/** While playing, an alert stays long enough to be read. */
+function showAlert() {
+  const box = byId("stateText");
+  const text = alertText();
+  if (box.textContent === text || (state.playing && performance.now() - alertSince < 700)) {
+    return;
+  }
+  alertSince = performance.now();
+  box.textContent = text;
+  const tone = !state.replay && state.now.stations.some((station) => station.state === "Blocked");
+  box.className = tone ? "jammed" : "";
 }
 
 export function stopPlayback() {
@@ -381,6 +413,7 @@ export function tick(timestamp) {
     stopPlayback();
     state.day = 27;
     renderTimeline();
+    endDialog();
     return;
   }
   if (Math.floor(state.time / DAY) !== state.day) {
