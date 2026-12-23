@@ -38,18 +38,28 @@ test("the robot takes a pack exactly when the engine says it leaves the belt", (
   }
 });
 
-test("the plant never shows more or fewer packs than the stock", () => {
+test("the plant never shows more or fewer packs than the stock, but for a truck being loaded", () => {
   for (const des of runs) {
+    const outbound = des.trucks.filter((truck) => truck.kind === "Outbound");
     for (let t = 0; t < 28 * DAY; t += 97) {
       const { rack, outfeed, robot, lift } = motionAt(des, t);
       for (const m of Object.keys(rack).map(Number)) {
-        const carried = (lift.load?.packs ?? []).filter((other) => other === m).length;
+        const carried = (lift.load?.sold ? [] : (lift.load?.packs ?? [])).filter(
+          (other) => other === m,
+        ).length;
         const shown =
           rack[m] +
           outfeed.filter((pack) => pack.m === m).length +
           (robot.holding?.m === m ? 1 : 0) +
           carried;
         const stock = des.stockAt(m, t);
+        const truck = outbound.findLast((visit) => visit.t <= t);
+        if (truck && t < truck.t + 300) {
+          // What was there just before the truck, and what has been packed since.
+          const most = des.stockAt(m, truck.t - 0.01) + stock - des.stockAt(m, truck.t);
+          assert.ok(shown >= stock - 1e-6 && shown <= most + 1e-6, `${m} at ${t}, truck`);
+          continue;
+        }
         assert.ok(shown >= stock - 1e-6 && (rack[m] === 0 || Math.abs(shown - stock) < 1e-6), `${m} at ${t}`);
       }
     }
@@ -89,5 +99,38 @@ test("a pack made at the bench goes over to the belt without a jump", () => {
       last = now;
     }
     assert.ok(last.x >= BELT_START && Math.abs(last.z - 1.304) < 1e-9);
+  }
+});
+
+test("goods leave with the forklift and arrive with it, not at the moment of the booking", () => {
+  for (const scenario of [0, 1, 4, 5]) {
+    const { des } = simulate(createScenario(scenario));
+    const morning = 2 * DAY + 6 * 3600; // the forklift brings all of this delivery in time
+    assert.deepEqual(
+      [morning - 600, morning - 1, morning].map((t) => motionAt(des, t).landed),
+      [0, 1, 0],
+    );
+    const stacks = (t) => Math.min(4, Math.ceil(des.stockAt(4, t) / 800) + motionAt(des, t).landed);
+    for (const truck of des.trucks) {
+      const at = `scenario ${scenario}, truck at ${truck.t}`;
+      if (truck.kind === "Inbound") {
+        if (truck.items.some((item) => item.m === 4)) {
+          assert.ok(stacks(truck.t + 1) - stacks(truck.t - 0.01) <= 1, at);
+        }
+        continue;
+      }
+      for (const m of new Set(truck.items.map((item) => item.m))) {
+        const sold = truck.items.reduce((total, item) => total + (item.m === m ? item.q : 0), 0);
+        const before = motionAt(des, truck.t - 0.01);
+        let last = before;
+        for (let t = truck.t; t < truck.t + 300; t++) {
+          const now = motionAt(des, t);
+          const broughtNew = last.lift.load?.packs && !last.lift.load.sold && !now.lift.load; // from the robot
+          assert.ok(now.rack[m] <= last.rack[m] || broughtNew, `${at}: the rack grows`);
+          assert.ok(t > truck.t + 10 || before.rack[m] - now.rack[m] <= 2 + sold / 20, `${at}: gone at once`);
+          last = now;
+        }
+      }
+    }
   }
 });

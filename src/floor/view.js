@@ -453,7 +453,8 @@ export async function createFloorView(firstCanvas, onPick) {
     for (let k = 0; k < loadsOf(5); k++) {
       place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
     }
-    for (let k = 0; k < loadsOf(4); k++) {
+    const bottles = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
+    for (let k = 0; k < bottles; k++) {
       place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
     }
     if (mixed) {
