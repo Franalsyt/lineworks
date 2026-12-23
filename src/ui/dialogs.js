@@ -627,7 +627,7 @@ export function onFloorPick(hit) {
   if (typeof hit == "object") {
     return unitDialog(hit);
   }
-  if (hit >= 1 && hit <= 3) {
+  if (hit >= 1 && hit <= 4) {
     return selectLine(hit - 1);
   }
   const store = pickedStore(hit);

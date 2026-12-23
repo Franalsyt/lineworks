@@ -16,6 +16,7 @@ import {
 } from "./motion.js";
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
+import { nameOf } from "./names.js";
 import { BOARD, buildPlant } from "./plant.js";
 
 /**
@@ -48,6 +49,8 @@ export async function createFloorView(firstCanvas, onPick) {
   let settleTimer;
   let press = null;
   let pickables = [];
+  let hovered = null; // what the mouse is over: a pick number or the thing itself
+  let movedAt = -Infinity; // when the plant's clock last went on, in real time
   let ready = false;
   let timeline;
   const stage = firstCanvas.parentElement;
@@ -98,16 +101,10 @@ export async function createFloorView(firstCanvas, onPick) {
         }
         const share = Math.min(1, (clock - spot.hop) / 700);
         moving ||= share < 1 || spot.x !== target;
-        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share);
-        place(
-          models.cards[card.tone],
-          spot.x,
-          y,
-          BOARD_Z + 0.02,
-          card.no ? { order: card.no } : { board },
-          1,
-          [0, BOARD.tilt, 0],
-        );
+        const pick = card.no ? { order: card.no } : { board, card: card.key };
+        const under = hovered && (card.no ? hovered.order === card.no : hovered.card === card.key);
+        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share) + (under ? 0.05 : 0);
+        place(models.cards[card.tone], spot.x, y, BOARD_Z + 0.02, pick, 1, [0, BOARD.tilt, 0]);
       });
     });
     if (moving && !settling) {
@@ -173,6 +170,9 @@ export async function createFloorView(firstCanvas, onPick) {
           ? "warn"
           : "off";
   function update(run, state, manual) {
+    if (now && state.t > now.t) {
+      movedAt = performance.now();
+    }
     now = state;
     updateBoards(run, manual, state.t);
     timeline = run.des;
@@ -218,6 +218,7 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     if (ready && !hidden) {
       drawMoving();
+      lookSoon();
     }
   }
   function draw(quick = false) {
@@ -538,18 +539,92 @@ export async function createFloorView(firstCanvas, onPick) {
     };
     step();
   }
+  // ---- What the mouse is over: a hand and a short name ----
+  const hint = document.createElement("div");
+  Object.assign(hint.style, {
+    position: "absolute",
+    zIndex: 2,
+    padding: "4px 9px",
+    borderRadius: "7px",
+    background: "white",
+    border: "1px solid #cdded9",
+    boxShadow: "0 2px 8px #233c4226",
+    color: "#173b38",
+    fontSize: ".75rem",
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+  });
+  hint.hidden = true;
+  tagLayer.append(hint);
+  let mouse = null; // where the mouse is on the canvas
+  let lookRequest = 0;
+  let lookedAt = -Infinity;
+  let lookCost = 0; // milliseconds the last look took
+  function setHover(hit) {
+    const before = hovered;
+    hovered = hit;
+    canvas.style.cursor = hit ? "pointer" : "";
+    hint.hidden = !hit;
+    if (hit) {
+      hint.textContent = nameOf(hit, now.stock);
+      const { offsetWidth: width, offsetHeight: height } = hint;
+      const right = mouse.x + 14 + width < stage.clientWidth - 4;
+      const above = mouse.y - height - 10 > 4;
+      hint.style.left = Math.max(4, right ? mouse.x + 14 : mouse.x - width - 10) + "px";
+      hint.style.top = (above ? mouse.y - height - 10 : mouse.y + 20) + "px";
+    }
+    if ((hit?.order ?? hit?.card) !== (before?.order ?? before?.card)) {
+      drawMoving(); // its card rises a little
+    }
+  }
+  function look() {
+    lookRequest = 0;
+    if (!mouse || !now || press) {
+      return;
+    }
+    const clock = performance.now();
+    if (clock - lookedAt < 60) {
+      lookSoon();
+      return;
+    }
+    if (clock - movedAt < 300 && lookCost > 8) {
+      setHover(null); // finding it would make the running plant stutter
+      return;
+    }
+    lookedAt = clock;
+    const hit = renderer.pick(mouse.x, mouse.y);
+    lookCost = performance.now() - clock;
+    setHover(hit > 0 ? (hit >= 100 ? pickables[hit - 100] : hit) : null);
+  }
+  function lookSoon() {
+    if (mouse && !lookRequest) {
+      lookRequest = requestAnimationFrame(look);
+    }
+  }
+  function stopLooking() {
+    mouse = null;
+    if (hovered) {
+      setHover(null);
+    }
+  }
   const pointers = new Map();
   let spread = 0;
   function listen() {
     canvas.onpointerdown = (event) => {
       canvas.setPointerCapture(event.pointerId);
       stopGlide();
+      stopLooking();
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
       press = { x: event.clientX, y: event.clientY, moved: false };
       spread = 0;
     };
     canvas.onpointermove = (event) => {
       const last = pointers.get(event.pointerId);
+      if (!press && event.pointerType === "mouse") {
+        mouse = { x: event.offsetX, y: event.offsetY };
+        lookSoon();
+      }
       if (last && press) {
         pointers.set(event.pointerId, [event.clientX, event.clientY]);
         if (pointers.size > 1) {
@@ -590,12 +665,14 @@ export async function createFloorView(firstCanvas, onPick) {
       pointers.clear();
       press = null;
     };
+    canvas.onpointerleave = stopLooking;
     canvas.oncontextmenu = (event) => event.preventDefault();
     canvas.addEventListener(
       "wheel",
       (event) => {
         event.preventDefault();
         stopGlide();
+        stopLooking();
         renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
         redraw();
       },
