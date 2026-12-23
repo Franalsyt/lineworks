@@ -2,6 +2,7 @@ import { LINE_NAMES } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
+import { BAYS, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
 import { buildPlant } from "./plant.js";
 
 /**
@@ -161,8 +162,9 @@ export async function createFloorView(firstCanvas, onPick) {
     const plant = now;
     const items = [];
     const stations = plant.stations;
-    const place = (model, x, y, z, pick, stretch = 1) =>
-      items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch]);
+    const motion = motionAt(timeline, plant.t);
+    const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
+      items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
       place(models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
@@ -182,9 +184,55 @@ export async function createFloorView(firstCanvas, onPick) {
     if (stations[2].part && stations[2].part.j.m === 0) {
       place(models.pack, 3.964, 0.88, 1.304, stations[2].part);
     }
-    const leading = plant.conveyors[0].at(0);
-    const lowered = leading ? Math.max(0, Math.min(1, (leading.pos - 0.89) / 0.11)) : 0;
-    place(models.grip, 0, -0.348 * lowered, 0, 3);
+    const { robot, lift } = motion;
+    place(models.upperArm, ROBOT.x, ROBOT.y, ROBOT.z, 3, 1, [robot.turn, 0, robot.upper]);
+    place(models.foreArm, robot.elbow.x, robot.elbow.y, robot.elbow.z, 3, 1, [robot.turn, 0, robot.fore]);
+    place(models.grip, robot.wrist.x, robot.wrist.y, robot.wrist.z, 3);
+    if (robot.holding) {
+      place(models.pack, robot.holding.x, robot.holding.y, robot.holding.z, 10);
+    }
+    for (let k = 0; k < Math.min(16, motion.outfeed); k++) {
+      const { x, y, z } = slot(k);
+      place(models.pack, OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, 10);
+    }
+    place(models.lift, lift.x, 0.027, lift.z, 20, 1, [lift.turn, 0, 0]);
+    place(models.forks, lift.x, 0.027 + lift.h, lift.z, 20, 1, [lift.turn, 0, 0]);
+    if (lift.load) {
+      const at = loadSpot(lift);
+      if (lift.load.kind === "pack") {
+        place(models.palletObj, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+        const cos = Math.cos(lift.turn);
+        const sin = Math.sin(lift.turn);
+        for (let k = 0; k < Math.min(16, lift.load.q); k++) {
+          const { x, y, z } = slot(k);
+          place(models.pack, at.x + x * cos + z * sin, at.y + 0.19 + y, at.z - x * sin + z * cos, 20, 1, [
+            lift.turn,
+            0,
+            0,
+          ]);
+        }
+      } else {
+        place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+      }
+    }
+    motion.workers.forEach(({ x, z, turn, step, spot, here }, line) => {
+      if (!here) {
+        return;
+      }
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      place(models.bodies[line], x, 0.02, z, line + 1, 1, [turn, 0, 0]);
+      for (const side of [-1, 1]) {
+        const swing = 0.55 * step * side;
+        // One hand on the panel while the line runs, one hand up when it is stuck.
+        const raised = side === 1 ? { panel: -1.2, setup: -1.4, blocked: -2.8, starved: -2.8 }[spot] : 0;
+        const working = spot !== "panel" || stations[line].state === "Running";
+        const limb = (model, offset, y, angle) =>
+          place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
+        limb(models.leg, 0.09, 0.39, swing);
+        limb(models.arms[line], 0.23, 0.7, (working && raised) || -swing);
+      }
+    });
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
       const fill = Math.max(0, Math.min(1, (2 * plant.stock[2]) / timeline.limit[2] - tank));
@@ -196,7 +244,7 @@ export async function createFloorView(firstCanvas, onPick) {
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
     }
     const movingCount = items.length;
-    const cases = Math.ceil((48 * plant.stock[0]) / timeline.limit[0] - 1e-8);
+    const cases = Math.ceil((48 * motion.rack) / timeline.limit[0] - 1e-8);
     const crates = Math.ceil((24 * plant.stock[1]) / timeline.limit[1] - 1e-8);
     for (let k = 0; k < cases; k++) {
       const level = Math.floor(k / 24);
@@ -204,7 +252,7 @@ export async function createFloorView(firstCanvas, onPick) {
       const layer = Math.floor((k % 8) / 4);
       place(
         models.cases,
-        -1.68 + 1.74 * bay + (k % 2 ? 0.337 : -0.337),
+        BAYS[bay] + (k % 2 ? 0.337 : -0.337),
         0.342 + level * 1.22 + layer * 0.535,
         -3.61 + (k % 4 > 1 ? 0.3 : -0.3),
         10,
@@ -244,13 +292,10 @@ export async function createFloorView(firstCanvas, onPick) {
       ),
     );
     const truck = plant.truck;
-    let liftX = 0;
     if (truck) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
       place(models.truck, away * 5.5, 0, 0, 20);
-      liftX = -4.5 * Math.sin((Math.PI * (plant.t - truck.in)) / (truck.out - truck.in));
     }
-    place(models.lift, liftX, 0, 0, 20);
     renderer.animate(items, stored);
     countFrame(renderer.name);
   }
@@ -268,11 +313,51 @@ export async function createFloorView(firstCanvas, onPick) {
       settleTimer = setTimeout(() => redraw(false), 140);
     }
   }
+  let gliding = 0;
+  let aim = null; // where a glide under way will end
+  function stopGlide() {
+    cancelAnimationFrame(gliding);
+    aim = null;
+  }
+  /** Moves the camera smoothly to where `change` puts it. */
+  function glide(change) {
+    cancelAnimationFrame(gliding);
+    renderer.render(true); // so that the current view can be measured
+    const from = renderer.camera();
+    if (aim) {
+      renderer.camera(aim); // a second click adds to the first
+    }
+    change();
+    const to = (aim = renderer.camera());
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      aim = null;
+      redraw();
+      return;
+    }
+    from.yaw -= Math.round((from.yaw - to.yaw) / (2 * Math.PI)) * 2 * Math.PI; // the short way round
+    renderer.camera(from);
+    const began = performance.now();
+    const step = () => {
+      const share = Math.min(1, (performance.now() - began) / 700);
+      const eased = share * share * (3 - 2 * share);
+      renderer.camera(
+        Object.fromEntries(Object.keys(to).map((key) => [key, from[key] + (to[key] - from[key]) * eased])),
+      );
+      redraw();
+      if (share < 1) {
+        gliding = requestAnimationFrame(step);
+      } else {
+        aim = null;
+      }
+    };
+    step();
+  }
   const pointers = new Map();
   let spread = 0;
   function listen() {
     canvas.onpointerdown = (event) => {
       canvas.setPointerCapture(event.pointerId);
+      stopGlide();
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
       press = { x: event.clientX, y: event.clientY, moved: false };
       spread = 0;
@@ -324,6 +409,7 @@ export async function createFloorView(firstCanvas, onPick) {
       "wheel",
       (event) => {
         event.preventDefault();
+        stopGlide();
         renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
         redraw();
       },
@@ -340,18 +426,19 @@ export async function createFloorView(firstCanvas, onPick) {
   return {
     update,
     focus(line) {
-      renderer.home();
-      renderer.zoom(1.82);
-      renderer.render(true);
-      const [x, y] = renderer.project(
-        ...[
-          [-5.3, 1.67, -0.3],
-          [1.15, 1.25, 1.1],
-          [5.3, 1.35, 1.04],
-        ][line],
-      );
-      renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
-      redraw();
+      glide(() => {
+        renderer.home();
+        renderer.zoom(1.82);
+        renderer.render(true);
+        const [x, y] = renderer.project(
+          ...[
+            [-5.3, 1.67, -0.3],
+            [1.15, 1.25, 1.1],
+            [5.3, 1.35, 1.04],
+          ][line],
+        );
+        renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
+      });
     },
     show(visible) {
       hidden = !visible;
@@ -363,12 +450,12 @@ export async function createFloorView(firstCanvas, onPick) {
     control(command) {
       if (command === "tags") {
         tagsVisible = !tagsVisible;
+        redraw(false);
       } else if (command === "home") {
-        renderer.home();
+        glide(() => renderer.home());
       } else {
-        renderer.zoom(command === "in" ? 1.21 : 1 / 1.21);
+        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21));
       }
-      redraw(command !== "tags");
     },
   };
 }

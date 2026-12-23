@@ -21,22 +21,34 @@ import {
   Vector3,
   WebGPURenderer,
 } from "three/webgpu";
-import { Fn, attribute, screenUV, shadow, texture, uniform, uniformArray, vec3, vec4 } from "three/tsl";
+import {
+  Fn,
+  attribute,
+  normalWorld,
+  screenUV,
+  shadow,
+  texture,
+  uniform,
+  uniformArray,
+  vec3,
+  vec4,
+} from "three/tsl";
+import { placement } from "./mesh.js";
 import { viewMatrix } from "./raster.js";
 
 const FAR = 80;
-const CAPACITY = 64; // most copies of one model at a time
+const CAPACITY = 96; // most copies of one model at a time
 const SUN = new Vector3(...viewMatrix(-0.955, 1.03).slice(6)); // the same sun as the first renderer
 const AO_SAMPLES = 24;
 
-function geometryOf({ p, n, c }) {
+function geometryOf({ p, n, c }, colors = c) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position", new BufferAttribute(p, 3));
   geometry.setAttribute("normal", new BufferAttribute(n, 3));
   geometry.setAttribute(
     "tint",
     new BufferAttribute(
-      c.map((value) => value / 255),
+      colors.map((value) => value / 255),
       3,
     ),
   );
@@ -123,13 +135,30 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   contactMaterial.colorNode = contact();
   const contactQuad = new QuadMesh(contactMaterial);
 
+  /** The same shading as in mesh.js, for things that turn. */
+  function litTint() {
+    const base = attribute("tint", "vec3");
+    const normal = normalWorld;
+    const light = normal.dot(vec3(-0.47, 0.82, 0.33)).max(0);
+    const shade = normal.y.mul(0.135).add(0.845).add(light.mul(0.108)).sub(normal.x.mul(0.055));
+    return vec3(
+      base.r.mul(shade),
+      base.g.mul(shade.mul(0.87).add(0.13)),
+      base.b.mul(shade.mul(0.72).add(0.28)),
+    ).add(
+      light
+        .mul(vec3(9, 7, 3))
+        .sub(vec3(5, 4, 2))
+        .div(255),
+    );
+  }
   function paint(withContact) {
     const material = new MeshBasicNodeMaterial();
     const shaded = shadow(sun, sun.shadow).oneMinus();
     const tone = shaded.mul(0.135).oneMinus();
     const depth = withContact ? texture(contactTarget.texture, screenUV).r : 0;
     const red = tone.sub(depth);
-    material.colorNode = attribute("tint", "vec3").mul(
+    material.colorNode = (withContact ? attribute("tint", "vec3") : litTint()).mul(
       vec3(red, red.add(shaded.mul(0.016)), red.add(shaded.mul(0.04))),
     );
     return material;
@@ -144,7 +173,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   const copies = new Map();
   function copiesOf(model) {
     if (!copies.has(model)) {
-      const mesh = new InstancedMesh(geometryOf(model), movingMaterial, CAPACITY);
+      const mesh = new InstancedMesh(geometryOf(model, model.paint), movingMaterial, CAPACITY);
       mesh.instanceMatrix.setUsage(DynamicDrawUsage);
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.frustumCulled = false;
@@ -259,7 +288,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   }
 
   const matrix = new Matrix4();
-  /** Draws a frame. Each item is [model, x, y, z, what a click finds, stretch]. */
+  /** Draws a frame. Each item is [model, x, y, z, what a click finds, stretch, turn]. */
   function animate(moving, stored = []) {
     if (!view) {
       return;
@@ -268,11 +297,11 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
       entry.picks.length = 0;
     }
     for (const list of [moving, stored]) {
-      for (const [model, x, y, z, pick, stretch] of list) {
-        const { mesh, picks } = copiesOf(model);
+      for (const item of list) {
+        const { mesh, picks } = copiesOf(item[0]);
         if (picks.length < CAPACITY) {
-          mesh.setMatrixAt(picks.length, matrix.makeScale(1, stretch, 1).setPosition(x, y, z));
-          picks.push(pick);
+          mesh.setMatrixAt(picks.length, placement(matrix, item));
+          picks.push(item[4]);
         }
       }
     }
@@ -306,6 +335,14 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     animate,
     home,
     resize,
+    /** Where the camera is; give a view to move it there. */
+    camera(next) {
+      if (next) {
+        ({ yaw, pitch, zoomLevel, panX, panY } = next);
+        dirty = true;
+      }
+      return { yaw, pitch, zoomLevel, panX, panY };
+    },
     zoom(factor) {
       zoomLevel = Math.max(0.6, Math.min(3.2, zoomLevel * factor));
       dirty = true;

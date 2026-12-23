@@ -1,0 +1,63 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { createScenario } from "../src/engine/scenarios.js";
+import { simulate } from "../src/engine/simulate.js";
+import { motionAt } from "../src/floor/motion.js";
+import { randomConfig } from "./helpers.js";
+
+const runs = [createScenario(), createScenario(1), randomConfig(3), randomConfig(8)].map(
+  (config) => simulate(config).des,
+);
+const DAY = 86400;
+const wrap = (angle) => Math.abs(Math.atan2(Math.sin(angle), Math.cos(angle)));
+
+test("nothing jumps: robot, forklift and workers move smoothly from second to second", () => {
+  for (const des of runs) {
+    let last = motionAt(des, 0);
+    for (let t = 1; t < 4 * DAY; t++) {
+      const now = motionAt(des, t);
+      const { lift, robot } = now;
+      assert.ok(Math.hypot(lift.x - last.lift.x, lift.z - last.lift.z) < 0.2, `forklift at ${t}`);
+      assert.ok(wrap(lift.turn - last.lift.turn) < 0.35, `forklift turn at ${t}`);
+      const { x, y, z } = robot.wrist;
+      assert.ok([x, y, z, robot.upper, robot.fore].every(Number.isFinite), `robot at ${t}`);
+      now.workers.forEach((worker, line) => {
+        const before = last.workers[line];
+        assert.ok(Math.hypot(worker.x - before.x, worker.z - before.z) < 0.1, `worker ${line} at ${t}`);
+      });
+      last = now;
+    }
+  }
+});
+
+test("the robot takes a pack exactly when the engine says it leaves the belt", () => {
+  const [des] = runs;
+  for (const unit of des.units[0].filter(({ out }) => out != null).slice(0, 300)) {
+    const { holding } = motionAt(des, unit.out + 0.001).robot;
+    assert.ok(Math.hypot(holding.x - 7.37, holding.y - 0.882, holding.z - 1.304) < 0.01);
+  }
+});
+
+test("the plant never shows more or fewer packs than the stock", () => {
+  for (const des of runs) {
+    for (let t = 0; t < 28 * DAY; t += 97) {
+      const { rack, outfeed, robot, lift } = motionAt(des, t);
+      const carried = lift.load?.kind === "pack" ? lift.load.q : 0;
+      const shown = rack + outfeed + (robot.holding ? 1 : 0) + carried;
+      const stock = des.stockAt(0, t);
+      assert.ok(shown >= stock - 1e-6 && (rack === 0 || Math.abs(shown - stock) < 1e-6), `at ${t}`);
+    }
+  }
+});
+
+test("jumping in time shows the same as playing", () => {
+  const [des] = runs;
+  const times = [27000, 200000, 26000, 900000, 27000];
+  const first = times.map((t) => JSON.stringify(motionAt(des, t)));
+  assert.equal(first[0], first[4]);
+  const fresh = simulate(createScenario()).des;
+  assert.deepEqual(
+    times.toReversed().map((t) => JSON.stringify(motionAt(fresh, t))),
+    first.toReversed(),
+  );
+});

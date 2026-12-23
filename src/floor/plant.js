@@ -24,6 +24,7 @@ import {
   YELLOW,
 } from "./colors.js";
 import { createMeshBuilder } from "./mesh.js";
+import { OUTFEED, ROBOT } from "./motion.js";
 
 export function buildPlant() {
   const plant = createMeshBuilder();
@@ -186,21 +187,14 @@ export function buildPlant() {
       cylinder(x - 0.15 + 0.143 * k, y - 0.14, z + 0.084, 0.038, 0.036, [GREEN, YELLOW, RED][k], PI / 2);
     }
   }
-  function worker(x, z, turn, color = GREEN) {
-    mesh.group(x, 0, z, turn, () => {
-      for (const side of [-1, 1]) {
-        box(side * 0.088, 0.2, 0, 0.132, 0.36, 0.15, INK, 0.029);
-        box(side * 0.09, 0.06, 0.03, 0.146, 0.11, 0.21, TYRE, 0.026);
-        cylinder(side * 0.218, 0.51, 0.02, 0.061, 0.32, color, 0.18);
-        ball(side * 0.219, 0.345, 0.056, 0.064, 0xc9855c);
-      }
-      box(0, 0.55, 0, 0.36, 0.42, 0.252, color, 0.069);
-      box(0, 0.545, 0, 0.37, 0.06, 0.259, TAPE, 0.018);
-      cylinder(0, 0.843, 0, 0.147, 0.219, 0xda976a);
-      box(0, 0.86, 0.121, 0.254, 0.073, 0.06, INK, 0.018);
-      ball(0, 0.958, 0, 0.182, YELLOW, 0.139, 0.182);
-      cylinder(0, 0.934, 0.025, 0.202, 0.048, YELLOW);
-    });
+  /** A worker without arms and legs, standing on y = 0. */
+  function torso(color) {
+    box(0, 0.55, 0, 0.36, 0.42, 0.252, color, 0.069);
+    box(0, 0.545, 0, 0.37, 0.06, 0.259, TAPE, 0.018);
+    cylinder(0, 0.843, 0, 0.147, 0.219, 0xda976a);
+    box(0, 0.86, 0.121, 0.254, 0.073, 0.06, INK, 0.018);
+    ball(0, 0.958, 0, 0.182, YELLOW, 0.139, 0.182);
+    cylinder(0, 0.934, 0.025, 0.202, 0.048, YELLOW);
   }
   box(0, -0.38, 0, 16.9, 0.38, 9.86, 0xaac7c7, 0.16);
   box(0, -0.19, 0, 17, 0.39, 10, WHITE, 0.15);
@@ -469,47 +463,22 @@ export function buildPlant() {
   cylinder(5.65, 0.33, -0.148, 0.571, 0.639, WHITE);
   cylinder(5.65, 0.721, -0.148, 0.49, 0.156, INK);
   cylinder(5.65, 0.91, -0.148, 0.382, 0.314, YELLOW);
-  function armSegment(x0, y0, x1, y1, z, width) {
-    const angle = Math.atan2(y1 - y0, x1 - x0);
-    box(
-      (x0 + x1) / 2,
-      (y0 + y1) / 2,
-      z,
-      Math.hypot(y1 - y0, x1 - x0),
-      width,
-      0.355,
-      ORANGE,
-      0.079,
-      0,
-      0,
-      angle,
-    );
-    cylinder(x0, y0, z, width * 0.626, 0.428, YELLOW, PI / 2);
-    cylinder(x0, y0, z + 0.237, width * 0.333, 0.076, INK, PI / 2);
-  }
-  armSegment(5.65, 1, 5.32, 2.24, -0.09, 0.421);
-  armSegment(5.32, 2.24, 7.36, 2.503, -0.09, 0.346);
-  cylinder(7.36, 2.494, -0.09, 0.195, 0.38, INK, PI / 2);
-  cylinder(7.36, 2.494, 0.598, 0.102, 1.22, ORANGE, PI / 2);
   railing(5.15, 0.04, 2.371, 2.638, 0.618);
+  mesh.tag(10);
+  pallet(OUTFEED.x, 0.04, OUTFEED.z, 0);
   mesh.tag(20);
   box(5.71, 0.022, -3.339, 5.244, 0.031, 2.569, 0xa6c2c8);
   for (const z of [-4.559, -2.146]) {
     box(5.75, 0.057, z, 5.04, 0.02, 0.063, WHITE);
   }
   mesh.tag(0);
-  worker(-3.667, 2.77, -0.394);
-  worker(0.089, 2.758, 2.754, ORANGE);
-  worker(7.539, -1.259, -1.2);
-  worker(-0.195, -1.653, 2.664);
   railing(-2.841, 0.018, 3.12, 1.58);
   railing(-4.79, 0.018, 4.671, 4.023);
   for (const x of [-7.87, -5.551, 5.31, 7.877]) {
     bollard(x, 3.2);
   }
-  for (const x of [2.87, 7.842]) {
-    bollard(x, -2.22);
-  }
+  bollard(2.95, -2.62); // clear of the forklift's aisle
+  bollard(7.842, -2.62);
   tree(-7.614, 3.939, 0.553);
   tree(-6.41, 4.004, 0.429);
   tree(7.716, 3.981, 0.523);
@@ -562,36 +531,68 @@ export function buildPlant() {
     });
   });
   const lift = part(() => {
-    mesh.group(2.862, 0.027, 3.835, 0.09, () => {
-      box(-0.075, 0.366, 0, 1.298, 0.422, 0.863, YELLOW, 0.074);
-      box(-0.533, 0.615, 0, 0.456, 0.356, 0.823, ORANGE, 0.075);
-      for (const x of [-0.45, 0.378]) {
-        for (const side of [-0.425, 0.425]) {
-          cylinder(x, 0.217, side, 0.219, 0.164, TYRE, PI / 2);
-          cylinder(x, 0.217, side * 1.2, 0.104, 0.035, PALE, PI / 2);
-        }
+    box(-0.075, 0.366, 0, 1.298, 0.422, 0.863, YELLOW, 0.074);
+    box(-0.533, 0.615, 0, 0.456, 0.356, 0.823, ORANGE, 0.075);
+    for (const x of [-0.45, 0.378]) {
+      for (const side of [-0.425, 0.425]) {
+        cylinder(x, 0.217, side, 0.219, 0.164, TYRE, PI / 2);
+        cylinder(x, 0.217, side * 1.2, 0.104, 0.035, PALE, PI / 2);
       }
-      box(-0.044, 0.661, 0, 0.361, 0.162, 0.452, INK, 0.044);
-      box(-0.221, 0.791, 0, 0.12, 0.337, 0.44, INK, 0.045);
-      for (const z of [-0.362, 0.362]) {
-        for (const x of [-0.367, 0.339]) {
-          box(x, 0.93, z, 0.063, 0.87, 0.061, INK);
-        }
+    }
+    box(-0.044, 0.661, 0, 0.361, 0.162, 0.452, INK, 0.044);
+    box(-0.32, 0.791, 0, 0.09, 0.337, 0.44, INK, 0.04);
+    for (const z of [-0.362, 0.362]) {
+      for (const x of [-0.367, 0.339]) {
+        box(x, 1.045, z, 0.063, 1.1, 0.061, INK);
       }
-      box(-0.04, 1.37, 0, 0.933, 0.095, 0.873, YELLOW, 0.043);
+    }
+    box(-0.04, 1.6, 0, 0.933, 0.095, 0.873, YELLOW, 0.043);
+    for (const side of [-1, 1]) {
+      box(0.6, 0.93, side * 0.233, 0.069, 1.78, 0.071, INK);
+    }
+    mesh.group(-0.09, 0.4, 0, PI / 2, () => {
+      torso(GREEN);
       for (const side of [-1, 1]) {
-        box(0.631, 0.793, side * 0.233, 0.069, 1.502, 0.071, INK);
-        box(1.083, 0.177, side * 0.233, 0.91, 0.066, 0.081, INK);
+        cylinder(side * 0.2, 0.56, 0.13, 0.058, 0.3, GREEN, 1.25);
       }
-      box(0.668, 0.606, 0, 0.083, 0.194, 0.723, SLATE);
     });
   });
-  const grip = part(() => {
-    cylinder(7.36, 2.306, 1.186, 0.099, 0.441, INK);
-    box(7.36, 2.055, 1.186, 0.673, 0.118, 0.591, ORANGE, 0.043);
+  const forks = part(() => {
     for (const side of [-1, 1]) {
-      box(7.36 + side * 0.31, 1.927, 1.186, 0.061, 0.259, 0.522, INK);
+      box(1.083, 0.177, side * 0.233, 0.91, 0.066, 0.081, INK);
     }
+    box(0.668, 0.3, 0, 0.083, 0.3, 0.723, SLATE);
+  });
+  const palletObj = part(() => pallet(0, 0, 0, 0));
+  /** A robot arm segment along x, turning around its thick end. */
+  const armSegment = (length, width) =>
+    part(() => {
+      box(length / 2, 0, 0, length, width, 0.355, ORANGE, 0.079);
+      cylinder(0, 0, 0, width * 0.626, 0.428, YELLOW, PI / 2);
+      for (const side of [-1, 1]) {
+        cylinder(0, 0, side * 0.237, width * 0.333, 0.076, INK, PI / 2);
+      }
+    });
+  const upperArm = armSegment(ROBOT.upper, 0.421);
+  const foreArm = armSegment(ROBOT.fore, 0.346);
+  const grip = part(() => {
+    cylinder(0, 0, 0, 0.195, 0.42, INK, PI / 2);
+    cylinder(0, -0.2, 0, 0.099, 0.441, INK);
+    box(0, -0.44, 0, 0.7, 0.118, 0.591, ORANGE, 0.043);
+    for (const side of [-1, 1]) {
+      box(side * 0.375, -0.57, 0, 0.061, 0.3, 0.522, INK);
+    }
+  });
+  const bodies = [GREEN, ORANGE, GREEN].map((color) => part(() => torso(color)));
+  const arms = [GREEN, ORANGE, GREEN].map((color) =>
+    part(() => {
+      cylinder(0, -0.15, 0, 0.061, 0.32, color);
+      ball(0, -0.32, 0, 0.064, 0xc9855c);
+    }),
+  );
+  const leg = part(() => {
+    box(0, -0.17, 0, 0.132, 0.36, 0.15, INK, 0.029);
+    box(0, -0.31, 0.03, 0.146, 0.11, 0.21, TYRE, 0.026);
   });
   const juice = part(() => {
     cylinder(0, 0.5, 0, 0.941, 1, 0xffac41, 0, 0, 0.941, 40);
@@ -643,7 +644,14 @@ export function buildPlant() {
     motor,
     truck,
     lift,
+    forks,
+    palletObj,
+    upperArm,
+    foreArm,
     grip,
+    bodies,
+    arms,
+    leg,
     juice,
     gauge,
     crate,
