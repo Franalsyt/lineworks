@@ -1,0 +1,42 @@
+const PREFIXES = ["SO", "FC", "RS", "PO", "PR", "ST", "SN", "PL", "MO", "PC"];
+
+/**
+ * Completes a config for runFactory: every demand line and fixed receipt gets a lasting id
+ * (SO-1, FC-2, PO-3...), never reused. Changes the config in place and returns it.
+ */
+export function prepareConfig(config) {
+  config.limits ??= [320, 720, 640];
+  config.manual ??= { buy: false, make: false };
+  config.lastLine ??= 0;
+  for (const line of config.orders) {
+    line.id ??= PREFIXES[line.type] + "-" + ++config.lastLine;
+  }
+  return config;
+}
+
+/** Decisions still valid when the player acts at `time`: everything up to that moment. */
+export const decisionsUntil = (decisions, time) => decisions.filter((decision) => decision.t <= time);
+
+/** The planning data in force at `time`. */
+export const configAt = (opening, decisions, time) =>
+  decisionsUntil(decisions, time).findLast((decision) => decision.config)?.config ?? opening;
+
+/** Where an order stands at `time`. Orders not yet proposed, or already dropped, give null. */
+export function orderStatus(order, time) {
+  if (order.made > time || (order.dropped != null && order.dropped <= time)) {
+    return null;
+  }
+  if (order.invalid) {
+    return "Invalid";
+  }
+  if (order.finishAt != null && order.finishAt <= time) {
+    return "Received";
+  }
+  if (order.placed == null || order.placed > time) {
+    return order.fixed ? "Fixed proposal" : "Proposal";
+  }
+  if (order.ops) {
+    return order.startAt != null && order.startAt <= time ? "Running" : "Released";
+  }
+  return order.docked != null && order.docked <= time ? "Unloading" : "Placed";
+}

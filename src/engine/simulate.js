@@ -1,24 +1,54 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { createPlanner } from "./planning.js";
-import { dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
+import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
 
 /**
- * Runs one 28-day plan and its execution, always from day 1. Pure: same config, same result.
+ * Runs one 28-day plan and its execution. Pure: same input, same result.
  *
- * Two steps. First MRP: explode demand into requirements, then cover shortages with
- * purchase and production orders. Then a discrete-event run, second by second, on three
+ * Two steps. First MRP (planning.js): explode demand into requirements, then cover shortages
+ * with purchase and production orders. Then a discrete-event run, second by second, on three
  * lines with finite stores and belts; it also replans each morning.
  *
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
  * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
  *
- * Known limits: every proposal is released automatically, there is no checkpoint, and
- * order ids are plain counters, so any change to demand can renumber later orders.
+ * There are two ways in:
+ * - simulate(config): fully automatic, exactly the results of the original app.
+ * - runFactory(opening, { decisions }): the same engine with the player in charge.
  */
-export function simulate(config) {
-  const { mats } = config;
-  const planner = createPlanner(config);
-  const { openHours, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
+export const simulate = (config) => run(config).result;
+
+/**
+ * Runs opening data plus the player's decisions. Replanning at 10:00 is one more decision at
+ * 10:00, so whatever happened before cannot change.
+ *
+ * opening: a config from prepareConfig() (every demand line and fixed receipt has an id).
+ *   `manual: { buy, make }` says which orders wait for the player.
+ * decisions, in time order, each { t, type, ... }:
+ *   place  { orders: [no] }   place purchases, release jobs
+ *   move   { order: no, d, q } change a proposal and fix it
+ *   reject { orders: [no] }   leave the need open until the next replan
+ *   replan { config }         plan again from the actual state, with new data if given
+ * capture: times at which to record the whole factory state and its fingerprint.
+ *
+ * On top of simulate(): `orders` (every order ever proposed, with its number, life and demand
+ * links), `versions` (each plan as it was made) and `captured`.
+ */
+export function runFactory(opening, { decisions = [], capture = [] } = {}) {
+  decisions.forEach((decision, k) => {
+    if (!(decision.t >= (k ? decisions[k - 1].t : 0) && decision.t < 28 * 86400)) {
+      throw Error("Decisions must be in time order, within the 28 days.");
+    }
+  });
+  const { result, planner, captured } = run(opening, { decisions, capture, numbered: true });
+  const orders = planner.book.map(({ order, value, ...life }) => Object.assign(order, life));
+  const config = decisions.findLast((decision) => decision.config)?.config ?? opening; // now in force
+  return { ...result, config, orders, versions: planner.versions, captured };
+}
+
+function run(config, { decisions = [], capture = [], numbered = false } = {}) {
+  const planner = createPlanner(config, { numbered });
+  const { mats, openHours, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
   const { sales, reservations, gross, supply, projected, load, capacity } = planner;
   const stock = mats.map((mat) => mat.stock);
   const inspection = mats.map((mat) => mat.quality);
@@ -157,7 +187,7 @@ export function simulate(config) {
       const entry = staging[k];
       const qty = Math.min(entry.q, freeSpace(entry.m));
       if (qty > EPS) {
-        moveStock(entry.m, qty, entry.why, entry.lot ? "Order " + entry.lot : "", entry.lot, entry.index);
+        moveStock(entry.m, qty, entry.why, entry.r ? planner.label(entry.r) : "", entry.lot, entry.index);
         entry.q = minus(entry.q, qty);
         entry.index = round6(entry.index + qty);
         fillReservations();
@@ -179,8 +209,10 @@ export function simulate(config) {
   }
   function receiveTrucks() {
     const items = [];
+    planner.at(now, today, false);
+    planner.placeDue();
     for (const receipt of receipts) {
-      if (!receipt.unloaded && receipt.arrival <= today) {
+      if (planner.isPlaced(receipt) && !receipt.unloaded && receipt.arrival <= today) {
         receipt.unloaded = true;
         receipt.docked = now;
         if (receipt.kind === "Quality release") {
@@ -219,6 +251,7 @@ export function simulate(config) {
       const position =
         stock[material] +
         openSupply +
+        planner.declinedQty(material) +
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
       if (mat.mrp === "VB") {
         if (position < mat.rop - EPS) {
@@ -243,7 +276,17 @@ export function simulate(config) {
       }
     });
     receiveTrucks();
+    if (planner.lastOrder() > lastPlanned) {
+      planner.link(onHand());
+    }
   }
+  /** Free stock now, including opening stock still staged at the dock. */
+  const onHand = () =>
+    mats.map((_, material) =>
+      round6(
+        stock[material] + sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
+      ),
+    );
   function shipOrders() {
     const items = [];
     for (const sale of sales) {
@@ -297,7 +340,7 @@ export function simulate(config) {
   }
   function receiveUnit(unit, qty) {
     const job = unit.j;
-    moveStock(job.m, qty, job.kind, "Order " + job.id, job.id, round6(unit.index + unit.q - unit.left));
+    moveStock(job.m, qty, job.kind, planner.label(job), job.id, round6(unit.index + unit.q - unit.left));
     unit.left = minus(unit.left, qty);
     job.posted = round6(job.posted + qty);
     if (MATERIALS[job.m].finished) {
@@ -428,7 +471,7 @@ export function simulate(config) {
         const need = round6(componentNeed(job, item, qty));
         if (need > EPS) {
           inputs.push(
-            ...moveStock(item.m, -need, "Component issue", "Order " + job.id, job.id, job.processed),
+            ...moveStock(item.m, -need, "Component issue", planner.label(job), job.id, job.processed),
           );
         }
       }
@@ -490,14 +533,61 @@ export function simulate(config) {
       starvations.push(period);
     }
   }
+  const waiting = [...decisions];
+  const checkpoints = [...new Set(capture)].sort((a, b) => a - b);
+  const captured = [];
+  let lineStats;
   let queue = [];
+  /**
+   * Everything that decides what happens next, plus a digest of what already happened. Two runs
+   * with the same fingerprint are in the same state.
+   */
+  function factoryState() {
+    const orderNo = (order) => planner.recordOf(order).no;
+    const plain = (unit) => unit && { ...unit, j: orderNo(unit.j) };
+    const state = structuredClone({
+      today,
+      stock,
+      held,
+      inspection,
+      lots: lots.map((list, material) => list.slice(lotHead[material])),
+      belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
+      machines: machines.map(({ job, part, remaining, phase }) => ({
+        job: job && orderNo(job),
+        part: plain(part),
+        remaining,
+        phase,
+      })),
+      resting: resting.map(plain),
+      staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
+      queue: queue.map(orderNo),
+      sales,
+      reservations,
+      orders: planner.book.map(({ order, ...life }) => ({ ...life, order })),
+      requirements,
+      totals: { packed, delivered, onTimeQty, lateQty, backlog, lastUnit },
+      lines: lineStats,
+      usage,
+    });
+    let history = "";
+    for (const list of [movements, ...periods]) {
+      history = hashText(history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)));
+    }
+    state.history = history;
+    return { state, fingerprint: hashText(JSON.stringify(state)) };
+  }
   for (today = 0; today < 28; today++) {
     const releaseJobs = function () {
+      planner.at(now, today, received);
+      planner.placeDue();
       for (const job of jobs) {
-        if (job.release <= day && job.at == null) {
+        if (planner.isPlaced(job) && job.release <= day && job.at == null) {
           const line = job.ops[0].line;
           const offset = job.ready - Math.floor(job.ready);
           job.at = opens[line] + offset * openHours(line, day) * HOUR;
+          if (planner.recordOf(job).byHand) {
+            job.at = job.release < day ? now : Math.max(now, job.at); // never before the decision
+          }
           job.processed = 0;
           job.posted = 0;
           job.issued = 0;
@@ -516,7 +606,7 @@ export function simulate(config) {
     const shipping = Math.min(dayEnd - 0.01, Math.max(dayStart + 17 * HOUR, ...closes));
     let received = false;
     let shipped = false;
-    const lineStats = LINE_NAMES.map((_, line) => ({
+    lineStats = LINE_NAMES.map((_, line) => ({
       jobs: [],
       wait: [],
       starved: 0,
@@ -529,9 +619,34 @@ export function simulate(config) {
       setup: 0,
     }));
     const byUrgency = (a, b) => a.d - b.d || Number(b.fixed) - Number(a.fixed) || a.id - b.id;
+    const decide = ({ type, orders: numbers, order, d, q, config: next }) => {
+      planner.at(now, today, received);
+      const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });
+      if (type === "place") {
+        numbers.forEach(planner.place);
+      } else if (type === "move") {
+        planner.move(order, d, q);
+        replan({ why: "Moved " + order });
+      } else if (type === "reject") {
+        numbers.forEach(planner.reject);
+        replan({ why: "Rejected " + numbers.join(", ") });
+      } else if (type === "replan") {
+        replan({ next, forgetRejected: true, why: "Replanned" });
+      } else {
+        throw Error("Unknown decision " + type);
+      }
+      queue = queue.filter((job) => jobs.includes(job));
+      releaseJobs();
+    };
     for (releaseJobs(); now < dayEnd - EPS;) {
       if (++steps > 285000) {
         throw Error("This run exceeds 285,000 events. Reduce order quantities or line rates.");
+      }
+      while (waiting.length && waiting[0].t <= now) {
+        decide(waiting.shift());
+      }
+      while (checkpoints.length && checkpoints[0] <= now) {
+        captured.push({ t: checkpoints.shift(), ...factoryState() });
       }
       if (now >= morning - EPS && !received) {
         morningReplan();
@@ -601,6 +716,12 @@ export function simulate(config) {
           nextTime = time;
         }
       };
+      for (const time of [waiting[0]?.t, checkpoints[0]]) {
+        // Exact, without the usual tolerance: a decision never acts before its time.
+        if (time > now && time < nextTime) {
+          nextTime = time;
+        }
+      }
       if (!received) {
         consider(morning);
       }
@@ -704,7 +825,7 @@ export function simulate(config) {
     });
   }
   for (const job of jobs) {
-    if (job.finish == null && job.step < job.ops.length) {
+    if (job.at != null && job.finish == null && job.step < job.ops.length) {
       const missing = missingComponent(job, cycleQty(job));
       if (missing) {
         job.block = missing.m;
@@ -795,13 +916,7 @@ export function simulate(config) {
   const totalSales = sum(sales, (sale) => sale.q);
   const service = totalSales ? round6((100 * onTimeQty) / totalSales) : null;
   const avgStock = sum(snapshots, (snap) => sum(snap.stock, (qty, m) => (MATERIALS[m].finished ? qty : 0))) / 28;
-  mats.forEach((mat, material) => {
-    let balance = mat.stock;
-    for (let day = 0; day < 28; day++) {
-      balance = round6(balance + supply[material][day] - gross[material][day]);
-      projected[material][day] = balance;
-    }
-  });
+  planner.project();
   const starvedHours = sum(snapshots, (snap) => sum(snap.lines, (line) => line.starved));
   const kpi = {
     blocked: blockedHours,
@@ -827,7 +942,7 @@ export function simulate(config) {
         (hours) => hours,
       ),
   );
-  return {
+  const result = {
     des,
     snap: snapshots,
     plan,
@@ -844,4 +959,5 @@ export function simulate(config) {
     config,
     sales,
   };
+  return { result, planner, captured };
 }

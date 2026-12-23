@@ -1,13 +1,29 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS } from "./catalog.js";
+import { linkSupply } from "./links.js";
 import { dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
+
+const EPS = 1e-6;
 
 /**
  * MRP: explodes demand into requirements, then covers shortages with purchase and production
  * orders. Execution keeps the returned planner and calls it again when new needs appear.
+ *
+ * Every order has a record in `book` with its number and its life: made (proposed), placed
+ * (purchase placed or job released), dropped. Nothing arrives or runs before it is placed. In
+ * automatic mode the planner places each order itself on its release day.
+ *
+ * With `numbered`, texts use the stable number (PK420-D09-1: material, due day, rank) and each
+ * order is linked to its demand. Without it they use the plain counter of the original app.
  */
-export function createPlanner(config) {
-  const { mats, orders, shifts } = config;
+export function createPlanner(config, { numbered = false } = {}) {
+  const mats = [...config.mats];
+  let { orders, shifts, manual } = config;
+  let origin = 0; // first day the current plan covers; moves forward when replanning
+  let hoursFixedTo = -1;
   const openHours = (line, day) => {
+    if (day >= 0 && day <= hoursFixedTo) {
+      return capacity[line][day]; // a shift that has begun keeps its hours
+    }
     const shift = shifts[line];
     return (shift.weekend || ((day % 7) + 7) % 7 < 5) &&
       !(shift.out >= 0 && day >= shift.out && day < shift.out + shift.span)
@@ -43,23 +59,42 @@ export function createPlanner(config) {
   const requirements = [];
   const issues = [];
   let lastOrder = 0;
-  let spend = 0;
+  // Where execution stands. Set by at().
+  let clock = 0;
+  let today = 0;
+  let trucksDone = false;
+  const book = [];
+  const taken = new Set(); // numbers in use
+  const declined = []; // rejected proposals, until the next replan
+  const versions = [];
   const reservations = [];
   const sales = [];
   const gross = mats.map(() => times(28));
   const supply = mats.map(() => times(28));
   const projected = mats.map(() => times(28));
   const load = LINE_NAMES.map(() => times(28));
-  const usage = LINE_NAMES.map(() => times(28));
   const capacity = LINE_NAMES.map((_, line) => times(28, (day) => openHours(line, day)));
+  const recordOf = (order) => book[order.id - 1];
+  const label = (order) => "Order " + (numbered ? recordOf(order).no : order.id);
+  const isPlaced = (order) => recordOf(order).placed != null;
+  const isManual = (order) => !!(order.ops ? manual?.make : manual?.buy);
+  const find = (no) => book.findLast((record) => record.no === no && record.dropped == null);
+  function freeNumber(material, day) {
+    const stem = MATERIALS[material].code.replace("-", "") + "-" + dayCode(day) + "-";
+    let rank = 1;
+    while (taken.has(stem + rank)) {
+      rank++;
+    }
+    return stem + rank;
+  }
   function addRequirement(material, day, qty, why, ref = "") {
-    day = Math.max(0, day);
+    day = Math.max(origin, day);
     if (day < 28) {
       gross[material][day] = round6(gross[material][day] + qty);
       requirements.push({ m: material, d: day, q: qty, why, ref });
     }
   }
-  function addSupply(material, day, qty, kind, fixed, extra = {}) {
+  function addSupply(material, day, qty, kind, fixed, extra = {}, no = freeNumber(material, day)) {
     const order = {
       id: ++lastOrder,
       m: material,
@@ -72,19 +107,31 @@ export function createPlanner(config) {
       ...extra,
     };
     plan.push(order);
+    taken.add(no);
+    book.push({ order, no, made: clock, placed: null, byHand: false, dropped: null });
     if (day < 28) {
-      supply[material][day] = round6(supply[material][day] + order.q);
+      const bucket = Math.max(origin, day);
+      supply[material][bucket] = round6(supply[material][bucket] + order.q);
     }
     return order;
   }
-  function addReceipt(material, day, qty, kind, fixed, extra = {}) {
-    const receipt = addSupply(material, day, qty, kind, fixed, { arrival: day, release: null, ...extra });
+  function addReceipt(material, day, qty, kind, fixed, extra = {}, no) {
+    const arrival = truckDay(extra.arrival ?? day);
+    const receipt = addSupply(material, day, qty, kind, fixed, { release: null, ...extra, arrival }, no);
     receipts.push(receipt);
-    if (receipt.price != null) {
-      spend += qty * receipt.price;
+    const record = recordOf(receipt);
+    record.value = receipt.price == null ? 0 : qty * receipt.price;
+    if (fixed && kind !== "Purchase req.") {
+      record.placed = clock; // already with the supplier, or in the building
     }
     return receipt;
   }
+  /** Trucks unload once a day, so nothing can arrive on a day whose trucks have been. */
+  const truckDay = (day) => (trucksDone && day <= today ? today + 1 : day);
+  const leadOf = (material, vendor) => {
+    const mat = mats[material];
+    return (mat.usePIR ? mat.vendors[vendor].lead : mat.lead) + mat.vendors[vendor].delay;
+  };
   function planPurchase(material, day, qty, earliest, why) {
     const mat = mats[material];
     const vendors = mat.vendors
@@ -124,7 +171,22 @@ export function createPlanner(config) {
       });
     }
   }
-  function planJob(material, day, qty, kind, fixed, earliest, why) {
+  function addLoad(ready, ops) {
+    let cursor = ready;
+    for (const op of ops) {
+      let hours = op.hrs;
+      for (; hours > 1e-8 && cursor < 28;) {
+        const onDay = Math.floor(cursor);
+        const open = openHours(op.line, onDay);
+        const worked = Math.min(hours, open * (1 + onDay - cursor));
+        load[op.line][onDay] += worked;
+        hours -= worked;
+        cursor = hours > 1e-8 || !open ? onDay + 1 : cursor + worked / open;
+      }
+      cursor += op.wait / 8;
+    }
+  }
+  function planJob(material, day, qty, kind, fixed, earliest, why, no) {
     const mat = mats[material];
     const version = mat.versions[mat.version];
     if (!(day >= version.from && day <= version.to && qty >= version.min && qty <= version.max) && !fixed) {
@@ -164,24 +226,12 @@ export function createPlanner(config) {
       step: 0,
       left: ops[0].hrs,
       why,
-    });
+    }, no);
     for (const item of bom) {
-      addRequirement(item.m, release, item.q, "Dependent req.", "Order " + job.id);
+      addRequirement(item.m, release, item.q, "Dependent req.", label(job));
     }
     jobs.push(job);
-    let cursor = ready;
-    for (const op of ops) {
-      let hours = op.hrs;
-      for (; hours > 1e-8 && cursor < 28;) {
-        const onDay = Math.floor(cursor);
-        const open = openHours(op.line, onDay);
-        const worked = Math.min(hours, open * (1 + onDay - cursor));
-        load[op.line][onDay] += worked;
-        hours -= worked;
-        cursor = hours > 1e-8 || !open ? onDay + 1 : cursor + worked / open;
-      }
-      cursor += op.wait / 8;
-    }
+    addLoad(ready, ops);
     return job;
   }
   function coverShortage(material, day, qty, earliest, why) {
@@ -204,6 +254,34 @@ export function createPlanner(config) {
       addReceipt(material, mat.release, mat.quality, "Quality release", true);
     }
   });
+  /** Receipts and jobs entered by hand. They keep their date and quantity. */
+  function addFixed(line, earliest) {
+    const { m: material, d: day, q: qty, type, id } = line;
+    if (type >= 7) {
+      return planJob(material, day, qty, ELEMENT_NAMES[type], true, earliest, "Firm receipt", id);
+    }
+    const receipt = addReceipt(
+      material,
+      day,
+      qty,
+      ELEMENT_NAMES[type],
+      true,
+      {
+        price: type === 5 ? 0 : (line.price ?? mats[material].vendors[0].price),
+        vendor: line.vendor,
+      },
+      id,
+    );
+    if (type === 4 && manual?.buy) {
+      receipt.release = Math.max(0, day - leadOf(material, line.vendor ?? 0)); // when to place it
+    }
+    return receipt;
+  }
+  orders.forEach((order) => {
+    if (order.type >= 3 && order.id) {
+      taken.add(order.id);
+    }
+  });
   orders.forEach((order) => {
     const { m: material, d: day, q: qty, type } = order;
     if (type === 0) {
@@ -213,26 +291,22 @@ export function createPlanner(config) {
       reservations.push({ ...order, left: qty });
       addRequirement(material, 0, qty, "Reservation", dayCode(day) + " issue");
     } else if (type >= 3 && order.locked) {
-      if (type < 7) {
-        addReceipt(material, day, qty, ELEMENT_NAMES[type], true, {
-          price: type === 5 ? 0 : (order.price ?? mats[material].vendors[0].price),
-          vendor: order.vendor,
-        });
-      } else {
-        planJob(material, day, qty, ELEMENT_NAMES[type], true, 0, "Firm receipt");
-      }
+      addFixed(order, 0);
     }
   });
-  mats.forEach((_, material) =>
-    times(28, (day) => {
-      const net =
-        sum(orders, (order) => (order.type === 1 && order.m === material && order.d === day ? order.q : 0)) -
-        sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0));
-      if (net > 0) {
-        addRequirement(material, day, net, "Net forecast");
+  const netForecast = (material, day) =>
+    sum(orders, (order) => (order.type === 1 && order.m === material && order.d === day ? order.q : 0)) -
+    sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0));
+  const addForecast = (from) =>
+    mats.forEach((_, material) => {
+      for (let day = from; day < 28; day++) {
+        const net = netForecast(material, day);
+        if (net > 0) {
+          addRequirement(material, day, net, "Net forecast");
+        }
       }
-    }),
-  );
+    });
+  addForecast(0);
   sales.sort((a, b) => a.d - b.d);
   reservations.sort((a, b) => a.d - b.d);
   mats.forEach((mat, material) => {
@@ -253,9 +327,390 @@ export function createPlanner(config) {
       projected[material][day] = balance;
     }
   });
+  // ---- From proposal to commitment ----
+  /** Tells the planner the time before anything below is called. */
+  function at(time, day, trucksHaveBeen) {
+    clock = time;
+    today = day;
+    trucksDone = trucksHaveBeen;
+  }
+  /** Automatic mode: place every order whose release day has come. */
+  function placeDue() {
+    for (const order of plan) {
+      if (!order.invalid && !isPlaced(order) && !isManual(order) && (order.release ?? 0) <= today) {
+        recordOf(order).placed = clock;
+      }
+    }
+  }
+  function openProposal(no) {
+    const record = find(no);
+    if (!record || record.placed != null || record.order.invalid) {
+      throw Error("Order " + no + (record?.placed != null ? " is already placed." : " is not an open proposal."));
+    }
+    return record;
+  }
+  /** The player's decision. A late purchase arrives late: its lead time starts now. */
+  function place(no) {
+    const record = openProposal(no);
+    const { order } = record;
+    record.placed = clock;
+    record.byHand = true;
+    if (!order.ops) {
+      order.arrival = truckDay(Math.max(order.arrival, today + leadOf(order.m, order.vendor ?? 0)));
+    }
+  }
+  function drop(record, reason) {
+    const { order } = record;
+    record.dropped = clock;
+    record.reason = reason;
+    taken.delete(record.no);
+    for (const list of [plan, jobs, receipts]) {
+      const index = list.indexOf(order);
+      if (index >= 0) {
+        list.splice(index, 1);
+      }
+    }
+    for (let k = requirements.length - 1; k >= 0; k--) {
+      if (requirements[k].ref === label(order)) {
+        requirements.splice(k, 1);
+      }
+    }
+  }
+  /** The need stays open, but is not proposed again before the next replan. */
+  function reject(no) {
+    const record = openProposal(no);
+    const { m, d, q } = record.order;
+    drop(record, "Rejected");
+    declined.push({ m, d, q });
+  }
+  /** Changes a proposal and fixes it: replanning no longer touches it. */
+  function move(no, day, qty) {
+    const { order } = openProposal(no);
+    if (!(Number.isInteger(day) && day >= today && day < 28)) {
+      throw Error("Choose a day from " + dayCode(today) + " to " + dayCode(27) + ".");
+    }
+    if (!(qty > 0)) {
+      throw Error("The quantity must be above zero.");
+    }
+    if (order.ops) {
+      const { from, to, min, max } = mats[order.m].versions[mats[order.m].version];
+      if (day < from || day > to || qty < min || qty > max) {
+        throw Error("The production version does not allow this quantity on " + dayCode(day) + ".");
+      }
+    }
+    const why = "Moved from " + formatNumber(order.q) + " on " + dayCode(order.d);
+    drop(find(no), "Moved");
+    if (order.ops) {
+      planJob(order.m, day, qty, order.kind, true, today, why, no);
+    } else {
+      const lead = leadOf(order.m, order.vendor ?? 0);
+      const { delay } = mats[order.m].vendors[order.vendor ?? 0];
+      const release = Math.max(today, day - lead + delay);
+      const { vendor, price } = order;
+      const extra = { vendor, price, release, arrival: release + lead, why };
+      addReceipt(order.m, day, qty, "Purchase req.", true, extra, no);
+    }
+  }
+
+  // ---- Replanning from the actual state ----
+  const lineKey = ({ type, m, d, q, locked, price, vendor }) =>
+    JSON.stringify([type, m, d, q, type < 3 || !!locked, price, vendor]);
+  /** Takes over new planning data. Refuses to rewrite what has already happened. */
+  function adopt(next, firstDay) {
+    const refuse = (what) => {
+      throw Error(what + " Run MRP from day 1 to change it.");
+    };
+    next.mats.forEach((mat, material) => {
+      const before = mats[material];
+      if (["stock", "quality", "release"].some((key) => mat[key] !== before[key])) {
+        refuse("The opening stock of " + MATERIALS[material].name + " is already on the floor.");
+      }
+    });
+    if (JSON.stringify(next.limits) !== JSON.stringify(config.limits)) {
+      refuse("Store capacities are fixed once the plant runs.");
+    }
+    const before = new Map(orders.map((line) => [line.id, line]));
+    const after = new Map(next.orders.map((line) => [line.id, line]));
+    const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
+      (id) => !before.has(id) || !after.has(id) || lineKey(before.get(id)) !== lineKey(after.get(id)),
+    );
+    const name = (line) => ELEMENT_NAMES[line.type] + " " + line.id;
+    for (const id of changed) {
+      const was = before.get(id);
+      const line = after.get(id);
+      for (const version of [was, line]) {
+        if (version && version.d < (version.type < 3 ? firstDay : today)) {
+          refuse(name(version) + " is due on " + dayCode(version.d) + ", which is over.");
+        }
+      }
+      if (was?.type < 3) {
+        const entry = [...sales, ...reservations].find((candidate) => candidate.id === id);
+        const used = entry ? minus(entry.q, entry.left) : 0;
+        if (used > EPS && (!line || line.type !== was.type || line.m !== was.m || line.q < used - EPS)) {
+          refuse(name(was) + " has already used " + formatNumber(used) + " " + UNITS[was.m] + ".");
+        }
+      } else {
+        const record = find(id);
+        if (record && !was && record.placed != null) {
+          refuse("Order " + id + " is already placed.");
+        }
+        const order = record?.order;
+        if (order && (order.unloaded || order.start != null || order.finish != null)) {
+          refuse(name(was ?? line) + " has already started or arrived.");
+        }
+      }
+    }
+    mats.splice(0, mats.length, ...next.mats);
+    ({ orders, shifts, manual } = next);
+    for (const id of changed) {
+      const was = before.get(id);
+      const line = after.get(id);
+      for (const list of [sales, reservations]) {
+        const index = list.findIndex((entry) => entry.id === id);
+        const keep = index >= 0 && line && line.type === (list === sales ? 0 : 2);
+        if (keep) {
+          const entry = list[index];
+          Object.assign(entry, line, { left: round6(entry.left + line.q - entry.q) });
+          if (entry.left > EPS) {
+            delete entry.finished;
+          }
+        } else if (index >= 0) {
+          list.splice(index, 1);
+        }
+        if (!keep && line && line.type === (list === sales ? 0 : 2)) {
+          list.push({ ...line, left: line.q });
+        }
+      }
+      if (was?.type >= 3 || line?.type >= 3) {
+        const record = find(id);
+        if (record) {
+          drop(record, "Changed");
+        }
+      }
+    }
+    sales.sort((a, b) => a.d - b.d);
+    reservations.sort((a, b) => a.d - b.d);
+    for (let line = 0; line < capacity.length; line++) {
+      for (let day = today + 1; day < 28; day++) {
+        capacity[line][day] = openHours(line, day);
+      }
+    }
+    return changed.map((id) => after.get(id)).filter((line) => line && line.type >= 3 && line.locked);
+  }
+  const issuedShare = (job) => (job.step === 0 ? (job.issued || 0) / job.q : 1);
+  const openQty = (order) => (order.finish == null ? round6(order.q - (order.posted || 0)) : 0);
+  let start = { day: 0, stock: mats.map((mat) => mat.stock) };
+  /** Planned balance: from the last plan's starting stock, with all needs and supplies since. */
+  function project() {
+    mats.forEach((_, material) => {
+      let balance = start.stock[material];
+      for (let day = start.day; day < 28; day++) {
+        balance = round6(balance + supply[material][day] - gross[material][day]);
+        projected[material][day] = balance;
+      }
+    });
+  }
+  /**
+   * Plans again from now. Kept: everything placed, everything fixed, stock on hand and work in
+   * progress. Other proposals are dropped and proposed again where a need is still open.
+   * onHand: free stock now, per material, including opening stock still staged at the dock.
+   * shipped: today's deliveries have left, so new demand starts tomorrow.
+   */
+  function replan({ next = null, onHand, shipped, forgetRejected = false, why }) {
+    const firstDay = shipped ? today + 1 : today;
+    hoursFixedTo = today;
+    for (const record of book) {
+      if (record.dropped == null && record.placed == null && !record.order.fixed) {
+        drop(record, "Replanned");
+      }
+    }
+    project();
+    const added = next ? adopt(next, firstDay) : [];
+    if (forgetRejected) {
+      declined.length = 0;
+    }
+    issues.length = 0;
+    origin = today;
+    start = { day: today, stock: onHand };
+    for (const table of [gross, supply, load]) {
+      table.forEach((row) => row.fill(0, today));
+    }
+    const history = requirements.filter((need) => need.d < today);
+    requirements.splice(0, requirements.length, ...history);
+    // Needs and supplies overdue at this point keep their own day, so an order that is still
+    // needed keeps its number. In the daily tables they are added to today.
+    const overdue = mats.map(() => times(today));
+    const owe = (material, day, qty, reason, ref) => {
+      if (day >= today) {
+        addRequirement(material, day, qty, reason, ref);
+      } else {
+        overdue[material][day] = round6(overdue[material][day] - qty);
+        gross[material][today] = round6(gross[material][today] + qty);
+      }
+    };
+    for (const sale of sales) {
+      if (sale.left > EPS) {
+        owe(sale.m, sale.d, sale.left, "Sales order");
+      }
+    }
+    for (const entry of reservations) {
+      if (entry.left > EPS) {
+        addRequirement(entry.m, today, entry.left, "Reservation", dayCode(entry.d) + " issue");
+      }
+    }
+    for (const order of plan) {
+      const qty = openQty(order);
+      if (qty > EPS) {
+        const bucket = Math.max(today, order.d);
+        supply[order.m][bucket] = round6(supply[order.m][bucket] + qty);
+        if (order.d < today) {
+          overdue[order.m][order.d] = round6(overdue[order.m][order.d] + qty);
+        }
+      }
+    }
+    for (const job of jobs) {
+      const share = 1 - issuedShare(job);
+      if (share > EPS && job.finish == null) {
+        for (const item of job.bom) {
+          owe(item.m, job.release, round6(item.q * share), "Dependent req.", label(job));
+        }
+      }
+      if (job.step < job.ops.length) {
+        const left = job.ops.slice(job.step).map((op, k) => ({
+          ...op,
+          hrs: k ? op.hrs : (job.begun ? 0 : op.setup) + (job.q - (job.processed || 0)) / op.rate,
+        }));
+        addLoad(Math.max(today, job.ready), left);
+      }
+    }
+    for (const line of added) {
+      addFixed(line, today);
+    }
+    addForecast(firstDay);
+    mats.forEach((mat, material) => {
+      const late = overdue[material];
+      const skipped = times(28);
+      for (const entry of declined) {
+        if (entry.m === material) {
+          skipped[entry.d] += entry.q;
+        }
+      }
+      let balance = onHand[material];
+      for (let day = 0; day < 28; day++) {
+        const bucket = Math.max(today, day);
+        balance += skipped[day];
+        if (day < today) {
+          balance += late[day];
+        } else {
+          balance += supply[material][day] - gross[material][day];
+          if (day === today) {
+            balance -= sum(late, (qty) => qty);
+          }
+        }
+        balance = round6(balance);
+        const floor = day < today ? 0 : mat.ss; // safety stock is refilled from today on
+        if (mat.mrp === "PD" && balance < floor - 1e-7) {
+          const before = supply[material][bucket];
+          const text = "Net need " + formatNumber(floor - balance) + " on " + dayCode(day);
+          coverShortage(material, day, floor - balance, today, text);
+          const added = round6(supply[material][bucket] - before);
+          balance = round6(balance + added);
+          if (day < today) {
+            late[day] = round6(late[day] + added);
+          }
+        }
+      }
+    });
+    saveVersion(why);
+    link(onHand, firstDay);
+  }
+  function saveVersion(why) {
+    if (numbered) {
+      const lines = plan.map((order) => ({
+        no: recordOf(order).no,
+        m: order.m,
+        d: order.d,
+        q: order.q,
+        kind: order.kind,
+      }));
+      versions.push({ t: clock, why, lines });
+    }
+  }
+  /** Links every open order to its demand; see links.js. */
+  function link(onHand, firstDay = today) {
+    if (!numbered) {
+      return;
+    }
+    const needs = [];
+    mats.forEach((mat, material) => {
+      if (mat.mrp === "PD") {
+        needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
+      }
+      for (let day = firstDay; day < 28; day++) {
+        // Sales consume the first forecast lines of their day.
+        let consumed = sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0));
+        for (const line of orders) {
+          if (line.type === 1 && line.m === material && line.d === day) {
+            const net = Math.max(0, line.q - consumed);
+            consumed = Math.max(0, consumed - line.q);
+            needs.push({ m: material, d: day, q: net, kind: "Forecast", id: line.id });
+          }
+        }
+      }
+    });
+    for (const sale of sales) {
+      needs.push({ m: sale.m, d: sale.d, q: sale.left, kind: "Sales order", id: sale.id });
+    }
+    for (const entry of reservations) {
+      needs.push({ m: entry.m, d: entry.d, q: entry.left, kind: "Reservation", id: entry.id });
+    }
+    for (const job of jobs) {
+      const share = issuedShare(job);
+      if (job.finish == null && share < 1) {
+        for (const item of job.bom) {
+          needs.push({
+            m: item.m,
+            d: job.release,
+            q: item.q * (1 - share),
+            kind: "Order",
+            id: recordOf(job).no,
+            parent: job,
+            done: item.q * share,
+            per: item.q / job.q,
+          });
+        }
+      }
+    }
+    const supplies = mats.map((_, material) => ({ m: material, d: 0, q: onHand[material], order: null }));
+    for (const order of plan) {
+      supplies.push({ m: order.m, d: order.d, q: openQty(order), order, done: order.posted || 0 });
+    }
+    const spare = (material) => (mats[material].mrp === "VB" ? "Reorder level" : "Extra stock");
+    for (const [order, { done, covers, feeds }] of linkSupply(mats.length, needs, supplies, spare)) {
+      const received = done > EPS ? [{ kind: "Already received", id: null, d: null, q: round6(done) }] : [];
+      Object.assign(recordOf(order), { covers: [...received, ...covers], feeds });
+    }
+  }
+  saveVersion("Opening plan");
+  link(start.stock, 0);
   return {
+    mats,
     openHours,
     coverShortage,
+    at,
+    placeDue,
+    place,
+    move,
+    reject,
+    replan,
+    project,
+    link,
+    label,
+    recordOf,
+    isPlaced,
+    declinedQty: (material) => sum(declined, (entry) => (entry.m === material ? entry.q : 0)),
+    book,
+    versions,
     plan,
     jobs,
     receipts,
@@ -269,6 +724,6 @@ export function createPlanner(config) {
     load,
     capacity,
     lastOrder: () => lastOrder,
-    spend: () => spend,
+    spend: () => sum(receipts, (receipt) => (isPlaced(receipt) ? recordOf(receipt).value : 0)),
   };
 }
