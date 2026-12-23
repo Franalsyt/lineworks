@@ -1,8 +1,12 @@
 // Rules of the plant view that need no browser.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { createCalm, mostIn } from "../src/floor/calm.js";
 import { START, frameOf, zoomed } from "../src/floor/camera.js";
+import { placeLabels, stemOf } from "../src/floor/labels.js";
 import { nameOf } from "../src/floor/names.js";
+import { createScenario } from "../src/engine/scenarios.js";
+import { simulate } from "../src/engine/simulate.js";
 import { viewMatrix } from "../src/floor/raster.js";
 
 test("everything that can be clicked on the floor has a name", () => {
@@ -43,5 +47,68 @@ test("a zoom keeps the point under the pointer where it is, and back again", () 
     assert.equal(zoomed(start, 100, view, width, height, x, y).zoomLevel, 3.2);
     const plain = zoomed(start, 1.1, view, width, height);
     assert.deepEqual([plain.panX, plain.panY], [start.panX, start.panY]); // focus depends on this
+  }
+});
+
+test("at high speed a shown state stays half a second; after a pause or a jump it is exact", () => {
+  const { des } = simulate(createScenario());
+  const calm = createCalm();
+  const start = 7 * 86400 + 10 * 3600;
+  let [clock, changes, exact] = [0, 0, 0];
+  let last = calm(des, des.at(start), clock).states[1];
+  let lastExact = last;
+  for (; clock < 5000; clock += 16) {
+    const state = des.at(start + (900 * clock) / 1000);
+    const { states } = calm(des, state, clock);
+    changes += states[1] === last ? 0 : 1;
+    exact += state.stations[1].state === lastExact ? 0 : 1;
+    [last, lastExact] = [states[1], state.stations[1].state];
+  }
+  assert.ok(exact > 11 && changes <= 11, `${exact} real changes, ${changes} shown`);
+  const same = (t, at) => {
+    const state = des.at(t);
+    const { playing, states } = calm(des, state, at);
+    assert.ok(!playing);
+    assert.deepEqual(
+      states,
+      state.stations.map((station) => station.state),
+    );
+  };
+  const end = start + 4500;
+  calm(des, des.at(end), clock);
+  same(end, clock + 16); // paused
+  same(end - 500, clock + 32); // back
+  same(end + 90000, clock + 48); // a jump
+  same(end + 90100, clock + 4000); // on after a rest
+  assert.equal(mostIn(des, 0, 0, 3600), "Off shift");
+});
+
+test("labels never cover each other while there is room, and stay on the stage", () => {
+  for (const [width, height, w, h] of [
+    [1067, 606, 180, 63],
+    [390, 500, 112, 50],
+  ]) {
+    for (let turn = 0; turn < 6.3; turn += 0.05) {
+      const points = [-5, -1, 3, 4].map((far, line) => ({
+        x: width / 2 + (width / 16) * far * Math.cos(turn),
+        y: height / 2 + (height / 24) * far * Math.sin(turn),
+        width: w,
+        height: h,
+        beside: line === 3 ? [width * 0.85, height * 0.8] : undefined,
+      }));
+      const spots = placeLabels(points, { width, height });
+      spots.forEach((a, k) => {
+        assert.ok(a.left >= w / 2 && a.left <= width - w / 2 && a.top >= h / 2 && a.top <= height - h / 2);
+        for (const b of spots.slice(k + 1)) {
+          assert.ok(Math.abs(a.left - b.left) >= w || Math.abs(a.top - b.top) >= h, `turned ${turn}`);
+        }
+        // The stem ends exactly at the machine.
+        const { x, y, length, turn: angle } = stemOf(a, points[k].x, points[k].y);
+        if (length) {
+          assert.ok(Math.abs(a.left + x - length * Math.sin(angle) - points[k].x) < 1e-6);
+          assert.ok(Math.abs(a.top + y + length * Math.cos(angle) - points[k].y) < 1e-6);
+        }
+      });
+    }
   }
 });

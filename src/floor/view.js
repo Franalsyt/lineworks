@@ -17,6 +17,8 @@ import {
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
+import { createCalm } from "./calm.js";
+import { placeLabels, stemOf } from "./labels.js";
 import { BOARD, buildPlant } from "./plant.js";
 
 /**
@@ -58,6 +60,7 @@ export async function createFloorView(firstCanvas, onPick) {
   const models = buildPlant();
   let { canvas, renderer } = await startRenderer(firstCanvas, models.main, replaceRenderer);
   const countFrame = createCounter(stage);
+  const calmly = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** The graphics card was taken away: carry on with the next way to draw. */
   async function replaceRenderer(lost, from) {
     if (lost !== renderer) {
@@ -154,13 +157,41 @@ export async function createFloorView(firstCanvas, onPick) {
     [4.83, 2.58, 1.05],
     [BENCH.x, 1.6, BENCH.z],
   ];
+  const BESIDE = { 3: [9.96, 0.84, 1.5] }; // over the empty edge of the floor, right of the bench
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
     label.className = "tag";
     tagLayer.append(label);
-    label.onclick = () => onPick(line + 1);
+    label.onclick = () => pickAnything(line + 1);
     return label;
   });
+  let selected = null;
+  /** A green outline around the label of one line, or around none. */
+  function select(line) {
+    selected = line;
+    labels.forEach((label, k) => {
+      if (k === line) {
+        if (!label.style.outline) {
+          label.style.outline = "2px solid transparent";
+          void label.offsetWidth; // so that the colour fades in from here
+        }
+        label.style.outlineColor = "#1eb48c";
+      } else if (label.style.outline) {
+        label.style.outlineColor = "transparent";
+        setTimeout(() => {
+          if (selected !== k) {
+            label.style.outline = ""; // free for the outline of the keyboard focus
+          }
+        }, 220);
+      }
+    });
+  }
+  function pickAnything(hit) {
+    if (hit >= 1 && hit <= labels.length) {
+      select(hit - 1);
+    }
+    onPick(hit);
+  }
   const toneOf = (state) =>
     state === "Running"
       ? "ok"
@@ -169,7 +200,17 @@ export async function createFloorView(firstCanvas, onPick) {
         : state === "Starved" || ["Setup", "Indexing", "Cleaning", "No crew", "No cleaner"].includes(state)
           ? "warn"
           : "off";
+  const calm = createCalm();
+  let shownStates = []; // per line, for labels and lamps
+  let calmTimer;
   function update(run, state, manual) {
+    let playing;
+    ({ playing, states: shownStates } = calm(run.des, state, performance.now()));
+    clearTimeout(calmTimer);
+    if (playing) {
+      // If time stops without a word, show the exact states soon after.
+      calmTimer = setTimeout(() => update(run, state, manual), 900);
+    }
     if (now && state.t > now.t) {
       movedAt = performance.now();
     }
@@ -182,7 +223,8 @@ export async function createFloorView(firstCanvas, onPick) {
       if (!station) {
         return;
       }
-      const tone = toneOf(station.state);
+      const word = shownStates[line];
+      const tone = toneOf(word);
       const mixed = run.config.mats.length > 6;
       const stores = madeOn(line, run.config.mats.length);
       const made = station.job && run.orders[station.job - 1].m;
@@ -192,13 +234,16 @@ export async function createFloorView(firstCanvas, onPick) {
           '<div class="tagtop"><i class="dot"></i>' +
           LINE_NAMES[line] +
           ' <strong></strong></div><small></small><div class="mini"><i></i></div><span></span>';
+        label.style.transition = "border-color .2s, outline-color .2s";
+        label.querySelector(".dot").style.transition = "color .2s";
+        label.querySelector("strong").style.transition = "color .2s";
       }
       const inTest = state.quarantine?.[store] ?? 0;
       const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / timeline.limit[store]);
       label.classList.toggle("jam", tone === "bad");
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
-      label.querySelector("strong").textContent = station.state;
+      label.querySelector("strong").textContent = word;
       label.querySelector("small").textContent =
         (mixed ? MATERIALS[store].flavour + " · " : "") +
         formatNumber(state.stock[store]) +
@@ -221,51 +266,64 @@ export async function createFloorView(firstCanvas, onPick) {
       lookSoon();
     }
   }
+  const offsets = []; // per line: from its point on the machine to the middle of its label
+  let tagFrame = 0;
+  let tagClock = 0;
+  /** Labels follow the camera at once; a change of side takes about 150 ms. */
+  function placeTags() {
+    cancelAnimationFrame(tagFrame);
+    tagFrame = 0;
+    const [width, height] = [stage.clientWidth, stage.clientHeight];
+    const clock = performance.now();
+    const share = calmly() ? 1 : 1 - Math.exp(-Math.min(100, clock - tagClock) / 50);
+    tagClock = clock;
+    const lines = labels.flatMap((label, line) => (label.hidden ? [] : [line]));
+    const points = lines.map((line) => {
+      const [x, y] = renderer.project(...anchors[line]);
+      const beside = BESIDE[line] && renderer.project(...BESIDE[line]);
+      return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
+    });
+    placeLabels(points, { width, height }).forEach((spot, k) => {
+      const line = lines[k];
+      const label = labels[line];
+      const { x, y } = points[k];
+      const goal = [spot.left - x, spot.top - y];
+      const at = (offsets[line] ??= [...goal]);
+      goal.forEach((value, axis) => {
+        at[axis] += (value - at[axis]) * share;
+        if (Math.abs(value - at[axis]) < 0.5) {
+          at[axis] = value;
+        } else {
+          tagFrame ||= requestAnimationFrame(placeTags);
+        }
+      });
+      spot.left = x + at[0];
+      spot.top = Math.round(y + at[1]);
+      label.style.left = spot.left + "px";
+      label.style.top = spot.top + "px";
+      const stem = label.lastElementChild;
+      if (stem) {
+        const line = stemOf(spot, x, y);
+        Object.assign(stem.style, {
+          display: line.length ? "" : "none",
+          left: spot.width / 2 - 1.75 + line.x + "px",
+          top: spot.height / 2 - 1 + line.y + "px",
+          height: line.length + "px",
+          transformOrigin: "50% 0",
+          transform: `rotate(${line.turn}rad)`,
+        });
+      }
+      label.style.visibility =
+        tagsVisible && x > 0 && x < width && y > 0 && y < height ? "visible" : "hidden";
+    });
+  }
   function draw(quick = false) {
     if (hidden || !canvas.clientWidth) {
       return;
     }
     renderer.render(quick);
     ready = true;
-    const placed = [];
-    labels.forEach((label, line) => {
-      if (label.hidden) {
-        return;
-      }
-      const [x, y] = renderer.project(...anchors[line]);
-      const half = label.offsetWidth * 0.5 + 3;
-      const left = Math.min(Math.max(x, half), stage.clientWidth - half);
-      let top = Math.round(y - 82);
-      if (stage.clientWidth < 660) {
-        top = Math.round(y - 58);
-      }
-      if (top < 36) {
-        top = 36;
-      }
-      if (top > stage.clientHeight - 42) {
-        top = stage.clientHeight - 42;
-      }
-      for (const [otherLeft, otherTop, otherHalf] of placed) {
-        if (Math.abs(left - otherLeft) < otherHalf + half + 3 && Math.abs(top - otherTop) < 69) {
-          top = otherTop + 71;
-        }
-      }
-      placed.push([left, top, half]);
-      label.style.left = left + "px";
-      label.style.top = top + "px";
-      const stem = label.lastElementChild;
-      if (stem) {
-        stem.style.height = Math.max(0, Math.abs(y - top) - label.offsetHeight / 2) + "px";
-        stem.style.top = top < y ? "100%" : "auto";
-        stem.style.bottom = top < y ? "auto" : "100%";
-        stem.style.left = half - 4 + Math.max(14 - half, Math.min(half - 14, x - left)) + "px";
-        stem.style.transform = top < y ? "" : "rotate(180deg)";
-      }
-      label.style.visibility =
-        tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
-          ? "visible"
-          : "hidden";
-    });
+    placeTags();
     chips.forEach((chip, board) => {
       const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
       chip.style.left = Math.round(x) + "px";
@@ -472,9 +530,9 @@ export async function createFloorView(firstCanvas, onPick) {
       [4.822, 2.173, 0.732],
       [BENCH.x + 0.52, 1.24, BENCH.z - 0.29],
     ];
-    stations.forEach((station, line) =>
+    stations.forEach((_, line) =>
       place(
-        models.beacons[["ok", "bad", "warn", "off"].indexOf(toneOf(station.state))],
+        models.beacons[["ok", "bad", "warn", "off"].indexOf(toneOf(shownStates[line]))],
         ...beaconSpots[line],
         line + 1,
       ),
@@ -511,7 +569,6 @@ export async function createFloorView(firstCanvas, onPick) {
     aim = wheel = null;
     wheelFrame = 0;
   }
-  const calmly = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** The wheel comes in hard steps: each frame does a share of what is left, 95% within 120 ms. */
   function wheelStep() {
     const clock = performance.now();
@@ -673,7 +730,7 @@ export async function createFloorView(firstCanvas, onPick) {
       if (press && !press.moved && event.button === 0) {
         const hit = renderer.pick(event.offsetX, event.offsetY);
         if (hit > 0) {
-          onPick(hit >= 100 ? pickables[hit - 100] : hit);
+          pickAnything(hit >= 100 ? pickables[hit - 100] : hit);
         }
       }
       if (!pointers.size) {
@@ -713,6 +770,7 @@ export async function createFloorView(firstCanvas, onPick) {
   }).observe(stage);
   return {
     update,
+    select,
     focus(line) {
       const spot = [
         [-5.3, 1.67, -0.3],
