@@ -1,13 +1,13 @@
+import { decisionsUntil, prepareConfig } from "../engine/prepare.js";
 import { clone } from "../engine/util.js";
 import { createScenario } from "../engine/scenarios.js";
-import { simulate } from "../engine/simulate.js";
 import { dialogEl } from "./dom.js";
-import { oneDecimal, percent } from "./format.js";
-import { sameData, saveSession, state } from "./state.js";
+import { oneDecimal, percent, timestamp } from "./format.js";
+import { adoptGame, currentGame, runGame, sameData, saveSession, state } from "./state.js";
 import { SERVICE_GOALS } from "./metrics.js";
 import { renderHeader } from "./header.js";
 import { renderDesk } from "./desk.js";
-import { renderTimeline, replayBlock, stopPlayback } from "./playback.js";
+import { goToTime, renderTimeline, replayBlock, stopPlayback } from "./playback.js";
 import { renderReport } from "./reports.js";
 import { confirmDialog, dialogActions, goalDialog, issuesDialog, openDialog, toast } from "./dialogs.js";
 
@@ -40,15 +40,45 @@ export function refreshAll(keepPlace = true) {
   saveSession();
 }
 
-export function runMrp(replay = false) {
+/** Edits without the receipts the player unlocked: the plan makes its own supply for those. */
+function readyDraft() {
+  const config = clone(state.draft);
+  config.orders = config.orders.filter((order) => order.type < 3 || order.locked);
+  return prepareConfig(config);
+}
+
+/** Asks first when a change would erase decisions; `confirmed` skips the question. */
+function eraseCheck(count, message, action) {
+  if (!count) {
+    return true;
+  }
+  const decisions = count === 1 ? "1 decision" : count + " decisions";
+  state.pending = action;
+  confirmDialog("Remove " + decisions + "?", message.replace("#", decisions), "pendingNow", "Continue");
+  return false;
+}
+
+/** Runs the 28 days again from the start with the edited data. */
+export function runMrp(replay = false, confirmed = false) {
+  const erased = confirmed ? 0 : state.decisions.length;
+  const warning =
+    "Running from day 1 starts a new factory and removes #. To keep them, replan from the clock position instead.";
+  if (!eraseCheck(erased, warning, () => runMrp(replay, true))) {
+    return;
+  }
+  dialogEl.close();
   try {
-    const config = clone(state.draft);
-    config.orders = config.orders.filter((order) => order.type < 3 || order.locked);
-    const run = simulate(config);
+    const game = { opening: readyDraft(), decisions: [] };
+    const run = runGame(game);
     const change = run.kpi.service - state.run.kpi.service;
-    state.config = config;
-    state.draft = clone(state.config);
-    state.run = run;
+    adoptGame(game, run);
+    const { buy, make } = game.opening.manual;
+    if (buy || make) {
+      // The player decides now, so nothing is due before the clock starts.
+      state.time = 0;
+      state.day = 0;
+      state.tab = 3;
+    }
     refreshAll();
     let message =
       "MRP complete · " +
@@ -58,6 +88,9 @@ export function runMrp(replay = false) {
       " on time";
     if (Math.abs(change) > 0.05) {
       message += " (" + (change > 0 ? "+" : "") + oneDecimal(change) + " pp)";
+    }
+    if (buy || make) {
+      message = "Planned. Nothing you took over moves until you place or release it.";
     }
     if (replay && !run.issues.length) {
       const block = run.des.blocks.find((candidate) => candidate.l === 1 && candidate.b - candidate.a >= 5);
@@ -88,4 +121,80 @@ export function runMrp(replay = false) {
   } catch (error) {
     openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
   }
+}
+
+/**
+ * Adds a decision at the clock position and runs the plan again. Everything before that moment
+ * stays as it is; decisions made later are removed, after asking.
+ */
+export function decide(decision, message, confirmed = false) {
+  stopPlayback();
+  const t = state.time;
+  const kept = decisionsUntil(state.decisions, t);
+  const erased = confirmed ? 0 : state.decisions.length - kept.length;
+  const warning = "You are deciding at " + timestamp(t) + ". This removes # made after that moment.";
+  if (!eraseCheck(erased, warning, () => decide(decision, message, true))) {
+    return;
+  }
+  dialogEl.close();
+  try {
+    const { opening } = currentGame();
+    const game = { opening, decisions: [...clone(kept), { t, ...decision }] };
+    const edited = !sameData(state.config, state.draft);
+    adoptGame(game, runGame(game), edited && decision.type !== "replan");
+    refreshAll();
+    toast(message);
+    if (decision.type === "replan" && state.run.issues.length) {
+      issuesDialog();
+    }
+  } catch (error) {
+    openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
+  }
+}
+
+export const replanNow = () =>
+  decide({ type: "replan", config: readyDraft() }, "Replanned from " + timestamp(state.time));
+
+export function undoDecision() {
+  const game = currentGame();
+  const last = game.decisions.pop();
+  if (last) {
+    const edited = !sameData(state.config, state.draft);
+    adoptGame(game, runGame(game), edited);
+    refreshAll();
+    toast("Undone · " + timestamp(last.t));
+  }
+}
+
+/** A checkpoint is the game up to now, with a fingerprint of the factory state. */
+export function saveCheckpoint() {
+  const t = state.time;
+  const { opening, decisions } = currentGame();
+  const game = { opening, decisions: decisionsUntil(decisions, t) };
+  const { fingerprint } = runGame(game, [t]).captured[0];
+  state.checkpoints.push({ t, ...game, fingerprint });
+  refreshAll();
+  toast("Checkpoint saved · " + timestamp(t));
+}
+
+export function restoreCheckpoint(index) {
+  dialogEl.close();
+  const { t, opening, decisions, fingerprint } = clone(state.checkpoints[index]);
+  let run = null;
+  try {
+    run = runGame({ opening, decisions }, [t]);
+  } catch {}
+  if (run?.captured[0].fingerprint !== fingerprint) {
+    openDialog(
+      "Checkpoint not restored",
+      "<p>This version of Lineworks rebuilds a different factory state from it. Your current run is unchanged.</p>" +
+        dialogActions(""),
+    );
+    return;
+  }
+  adoptGame({ opening, decisions }, run);
+  refreshAll(false);
+  goToTime(t);
+  renderDesk();
+  toast("Checkpoint restored · " + timestamp(t));
 }

@@ -2,11 +2,13 @@ import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_CODES, MATERIAL_NAMES, UNITS } from
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, options } from "./dom.js";
-import { DAY_LABELS, STORE_NAMES, duration, oneDecimal } from "./format.js";
-import { sameData, state } from "./state.js";
+import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
+import { isManual, openProposals, sameData, state } from "./state.js";
 import {
   DIVIDER,
   checkboxField,
+  demandSummary,
+  field,
   note,
   numberField,
   pair,
@@ -240,7 +242,7 @@ export function ordersTab() {
       .map((order) =>
         button(
           "edit:" + order.i,
-          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
+          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}${order.id ? " · " + order.id : ""}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
           "listitem",
         ),
       )
@@ -325,13 +327,149 @@ export function linesTab() {
   return html;
 }
 
+const DECISION_NAMES = { place: "Placed", move: "Moved", reject: "Rejected", replan: "Replanned" };
+
+const lineItem = (action, title, detail, side) =>
+  button(
+    action,
+    `<div>${title}<small>${detail}</small></div>${side ? '<div class="right">' + side + "</div>" : ""}`,
+    "listitem",
+  );
+
+/** Proposals at the clock position. Redrawn when the clock passes a release. */
+export function proposalList() {
+  const today = Math.floor(state.time / DAY);
+  const open = openProposals();
+  const mine = open.filter(isManual);
+  const due = mine.filter((order) => (order.release ?? order.d) <= today);
+  const rows = (orders) =>
+    orders
+      .slice(0, 60)
+      .map((order) => {
+        const release = order.release ?? order.d;
+        const detail = `${MATERIAL_NAMES[order.m]} · for ${demandSummary(order)}`;
+        const when = (order.ops ? "Release " : "Place ") + dayCode(release);
+        return (
+          '<div class="incident">' +
+          lineItem(
+            "order:" + order.no,
+            order.no,
+            detail,
+            `${formatNumber(order.q)} ${UNITS[order.m]}<small class="${release < today ? "bad" : ""}">${when}</small>`,
+          ) +
+          (isManual(order)
+            ? button(
+                "place:" + order.no,
+                ICONS.Check,
+                "icon ok",
+                (order.ops ? "Release " : "Place ") + order.no + " now",
+              )
+            : "") +
+          "</div>"
+        );
+      })
+      .join("") + (orders.length > 60 ? note("Showing the first 60 of " + orders.length + ".") : "");
+  let html = "";
+  if (mine.length) {
+    html +=
+      '<div class="duo stacked">' +
+      (due.length
+        ? button("placeDue", "Place & release due · " + due.length, "secondary")
+        : '<button class="secondary" disabled>Nothing due yet</button>') +
+      button("placeAll", "All open · " + mine.length, "secondary") +
+      "</div>";
+  }
+  html += rows(mine);
+  const automatic = open.filter((order) => !isManual(order));
+  if (automatic.length) {
+    html += section("autolist", "Placed automatically · " + automatic.length, "Clock3", rows(automatic));
+  }
+  return html || pane("No open proposals at this moment.");
+}
+
+export function releaseTab() {
+  const choice = (label, key) =>
+    field(
+      label,
+      '<div class="segments">' +
+        ["Automatic", "By hand"]
+          .map((name, k) =>
+            button("manual:" + key + ":" + k, name, state.draft.manual[key] === !!k ? "selected" : ""),
+          )
+          .join("") +
+        "</div>",
+      key === "buy" ? "release" : "",
+    );
+  const log = state.decisions
+    .map((decision, k) => {
+      const orders = decision.orders ?? (decision.order ? [decision.order] : []);
+      const what =
+        orders.slice(0, 2).join(", ") + (orders.length > 2 ? " +" + (orders.length - 2) : "") ||
+        "From the state at that time";
+      return lineItem(
+        "goto:" + k,
+        DECISION_NAMES[decision.type],
+        what,
+        `<small>${timestamp(decision.t)}</small>`,
+      );
+    })
+    .reverse();
+  const checkpoints = state.checkpoints
+    .map(
+      (point, k) =>
+        '<div class="incident">' +
+        lineItem(
+          "restorePoint:" + k,
+          timestamp(point.t),
+          (point.decisions.length === 1 ? "1 decision" : point.decisions.length + " decisions") + " so far",
+          "<small>Restore</small>",
+        ) +
+        button("deletePoint:" + k, ICONS.Trash2, "icon", "Delete this checkpoint") +
+        "</div>",
+    )
+    .reverse();
+  return (
+    choice("Purchases", "buy") +
+    choice("Production orders", "make") +
+    (sameData(state.draft.manual, state.config.manual)
+      ? ""
+      : note("Run MRP or replan to apply this change.")) +
+    DIVIDER +
+    '<h3>Open at <span id="releaseClock">' +
+    clock(state.time) +
+    "</span></h3>" +
+    '<div id="proposals">' +
+    proposalList() +
+    "</div>" +
+    '<div class="fold">' +
+    section(
+      "points",
+      "Checkpoints" + (checkpoints.length ? " · " + checkpoints.length : ""),
+      "Save",
+      note("Saves the factory at the clock position. Restoring brings back its exact state.") +
+        button("savePoint", ICONS.Plus + " Save checkpoint", "secondary wide") +
+        checkpoints.join(""),
+    ) +
+    section(
+      "log",
+      "Your decisions" + (log.length ? " · " + log.length : ""),
+      "History",
+      log.length
+        ? button("undo", ICONS.RotateCcw + " Undo the last decision", "secondary wide") +
+            log.slice(0, 60).join("")
+        : note("Placing, moving, rejecting and replanning are recorded here."),
+    ) +
+    "</div>"
+  );
+}
+
 export function renderDesk(keepPlace = false) {
   const scroll = fieldsEl.scrollTop;
   const open = keepPlace ? [...fieldsEl.querySelectorAll("details[open]")].map((details) => details.id) : [];
-  byId("tabs").innerHTML = ["Material", "Orders", "Lines"]
+  byId("tabs").innerHTML = ["Material", "Orders", "Lines", "Release"]
     .map((name, tab) => button("tab:" + tab, name, tab === state.tab ? "selected" : ""))
     .join("");
-  fieldsEl.innerHTML = [materialTab, ordersTab, linesTab][state.tab]();
+  fieldsEl.innerHTML = [materialTab, ordersTab, linesTab, releaseTab][state.tab]();
   open.forEach((id) => {
     if (byId(id)) {
       byId(id).open = true;
@@ -349,5 +487,6 @@ export function renderPending() {
     : "";
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";
+    byId("run").title = "Plan and run the 28 days from day 1";
   }
 }

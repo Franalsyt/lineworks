@@ -37,6 +37,10 @@ export const HINTS = {
     "Orders and forecasts",
     "On each date, confirmed sales consume the forecast for the same material. Only the excess forecast is added to the plan. Forecasts never ship. Reservations are set aside as soon as possible.",
   ],
+  release: [
+    "Who places the orders",
+    "Automatic places every purchase and releases every job on its release day. By hand, they wait for you: a purchase that is not placed never arrives, and a job that is not released never runs. Place a purchase late and it arrives late, because the supplier's lead time starts when you order.",
+  ],
   stock: [
     "Opening stock",
     "The opening balance includes unrestricted stock and any units in quality inspection. Only unrestricted units can be consumed. A dated quality release transfers held units into available stock.",
@@ -88,6 +92,17 @@ export const section = (id, title, icon, content) =>
 export const statRow = (label, value) => `<div class="row"><span>${label}</span><b>${value}</b></div>`;
 
 export const pane = (content) => '<div class="pane">' + content + "</div>";
+
+export const orderLink = (no) => button("order:" + no, "Order " + no, "link");
+
+/** "SO-3, SO-4 +2" or "Safety stock": the demand an order is for, in a few words. */
+export function demandSummary(order, limit = 2) {
+  const names = (order.covers || [])
+    .filter((piece) => piece.kind !== "Already received")
+    .map((piece) => piece.id || piece.kind);
+  const more = names.length - limit;
+  return names.slice(0, limit).join(", ") + (more > 0 ? " +" + more : "") || "—";
+}
 
 export const DIVIDER = '<div class="divider"></div>';
 

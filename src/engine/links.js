@@ -86,7 +86,9 @@ function slice(parent, from, qty, per) {
 }
 
 function add(list, piece) {
-  const same = list.find((entry) => entry.kind === piece.kind && entry.id === piece.id && entry.d === piece.d);
+  const same = list.find(
+    (entry) => entry.kind === piece.kind && entry.id === piece.id && entry.d === piece.d,
+  );
   if (same) {
     same.q += piece.q;
   } else {

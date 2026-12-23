@@ -66,7 +66,7 @@ export function createFloorView(canvas, onPick) {
         LINE_NAMES[line] +
         " · " +
         station.state +
-        (station.job ? " · Order " + station.job : "") +
+        (station.job ? " · Order " + run.orderNo(station.job) : "") +
         ". Inspect this line.";
     });
     if (ready && !hidden) {

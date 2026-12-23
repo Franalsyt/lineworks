@@ -37,7 +37,7 @@ export function exportEvents() {
       MATERIAL_NAMES[stop.m],
       "",
       "",
-      "Order " + stop.job,
+      "Order " + state.run.orderNo(stop.job),
       LINE_NAMES[stop.l],
       Math.round(stop.b - stop.a),
     ]);

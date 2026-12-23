@@ -31,8 +31,8 @@ export const simulate = (config) => run(config).result;
  *   replan { config }         plan again from the actual state, with new data if given
  * capture: times at which to record the whole factory state and its fingerprint.
  *
- * On top of simulate(): `orders` (every order ever proposed, with its number, life and demand
- * links), `versions` (each plan as it was made) and `captured`.
+ * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
+ * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`.
  */
 export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   decisions.forEach((decision, k) => {
@@ -43,7 +43,8 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   const { result, planner, captured } = run(opening, { decisions, capture, numbered: true });
   const orders = planner.book.map(({ order, value, ...life }) => Object.assign(order, life));
   const config = decisions.findLast((decision) => decision.config)?.config ?? opening; // now in force
-  return { ...result, config, orders, versions: planner.versions, captured };
+  const orderNo = (id) => orders[id - 1].no;
+  return { ...result, config, orders, orderNo, versions: planner.versions, captured };
 }
 
 function run(config, { decisions = [], capture = [], numbered = false } = {}) {
@@ -96,7 +97,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   function takeLots(material, qty) {
     const taken = [];
     let head = lotHead[material];
-    for (; qty > EPS;) {
+    for (; qty > EPS; ) {
       const lot = lots[material][head];
       if (!lot) {
         throw Error("Missing input in " + MATERIAL_NAMES[material]);
@@ -183,7 +184,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
   }
   function unloadStaging() {
-    for (let k = 0; k < staging.length;) {
+    for (let k = 0; k < staging.length; ) {
       const entry = staging[k];
       const qty = Math.min(entry.q, freeSpace(entry.m));
       if (qty > EPS) {
@@ -283,9 +284,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   /** Free stock now, including opening stock still staged at the dock. */
   const onHand = () =>
     mats.map((_, material) =>
-      round6(
-        stock[material] + sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
-      ),
+      round6(stock[material] + sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0))),
     );
   function shipOrders() {
     const items = [];
@@ -320,10 +319,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const shiftStart = (line, day) => day * DAY + Math.min(6, 24 - openHours(line, day)) * HOUR;
   const shiftEnd = (line, day) => shiftStart(line, day) + openHours(line, day) * HOUR;
   const cycleQty = (job) =>
-    Math.min(
-      MATERIALS[job.m].cycle ?? Math.max(1, Math.min(25, job.q)),
-      minus(job.q, job.processed),
-    );
+    Math.min(MATERIALS[job.m].cycle ?? Math.max(1, Math.min(25, job.q)), minus(job.q, job.processed));
   const componentNeed = (job, item, qty) =>
     round6(((job.processed + qty) * item.q) / job.q) - round6((job.processed * item.q) / job.q);
   function missingComponent(job, qty) {
@@ -571,7 +567,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     });
     let history = "";
     for (const list of [movements, ...periods]) {
-      history = hashText(history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)));
+      history = hashText(
+        history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)),
+      );
     }
     state.history = history;
     return { state, fingerprint: hashText(JSON.stringify(state)) };
@@ -638,7 +636,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       queue = queue.filter((job) => jobs.includes(job));
       releaseJobs();
     };
-    for (releaseJobs(); now < dayEnd - EPS;) {
+    for (releaseJobs(); now < dayEnd - EPS; ) {
       if (++steps > 285000) {
         throw Error("This run exceeds 285,000 events. Reduce order quantities or line rates.");
       }
@@ -671,7 +669,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const unitsBefore = lastUnit;
         const movesBefore = movements.length;
         runBelts();
-        for (let k = 0; k < resting.length;) {
+        for (let k = 0; k < resting.length; ) {
           if (resting[k].due <= now + EPS && leaveMachine(resting[k])) {
             resting.splice(k, 1);
           } else {
@@ -837,7 +835,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   function upper(list, value, key) {
     let low = 0;
     let high = list.length;
-    for (; low < high;) {
+    for (; low < high; ) {
       const mid = (low + high) >> 1;
       if (list[mid][key] <= value) {
         low = mid + 1;
@@ -915,7 +913,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   };
   const totalSales = sum(sales, (sale) => sale.q);
   const service = totalSales ? round6((100 * onTimeQty) / totalSales) : null;
-  const avgStock = sum(snapshots, (snap) => sum(snap.stock, (qty, m) => (MATERIALS[m].finished ? qty : 0))) / 28;
+  const avgStock =
+    sum(snapshots, (snap) => sum(snap.stock, (qty, m) => (MATERIALS[m].finished ? qty : 0))) / 28;
   planner.project();
   const starvedHours = sum(snapshots, (snap) => sum(snap.lines, (line) => line.starved));
   const kpi = {

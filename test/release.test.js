@@ -46,7 +46,8 @@ function checkPhysics(run, name) {
   for (const order of run.orders) {
     const qty = received.get(order.id) || 0;
     assert.ok(qty <= order.q + EPS, `${name}: ${order.no} received twice`);
-    if (qty) assert.ok(order.placed != null && order.dropped == null, `${name}: ${order.no} was never placed`);
+    if (qty)
+      assert.ok(order.placed != null && order.dropped == null, `${name}: ${order.no} was never placed`);
     if (order.startAt != null) assert.ok(order.startAt >= order.placed, `${name}: ${order.no} ran early`);
     if (order.docked != null) assert.ok(order.docked >= order.placed, `${name}: ${order.no} came early`);
   }
@@ -105,7 +106,12 @@ test("manual mode: a purchase not placed never arrives, a job not released never
 
 test("manual mode: fixed requisitions and fixed jobs also wait for the player", () => {
   const config = manualOpening();
-  for (const [type, m] of [[4, 5], [7, 0], [8, 1], [9, 2]])
+  for (const [type, m] of [
+    [4, 5],
+    [7, 0],
+    [8, 1],
+    [9, 2],
+  ])
     config.orders.push({ type, m, d: 3, q: 50, locked: true });
   const run = runFactory(prepareConfig(config));
   for (const kind of ["Purchase req.", "Planned order", "Production order", "Process order"]) {
@@ -151,7 +157,11 @@ const EDITS = {
   "nothing changed": () => {},
   "rush order": (config, day) => config.orders.push({ type: 0, m: 0, d: day + 2, q: 300, locked: true }),
   "smaller order": (config) => (config.orders.findLast((line) => line.type === 0).q = 5),
-  "cancelled order": (config) => config.orders.splice(config.orders.findLastIndex((l) => l.type === 0), 1),
+  "cancelled order": (config) =>
+    config.orders.splice(
+      config.orders.findLastIndex((l) => l.type === 0),
+      1,
+    ),
   "new lot size": (config) => Object.assign(config.mats[1], { lot: "FX", size: 1440 }),
   "reorder point": (config) => (config.mats[5].mrp = "VB"),
   "shutdown and shifts": (config, day) => {
@@ -210,7 +220,11 @@ test("order numbers stay the same when demand changes", () => {
     for (const order of run.orders) groups.set(key(order), [...(groups.get(key(order)) ?? []), order]);
     return groups;
   };
-  for (const [day, qty] of [[2, 40], [12, 50], [26, 300]]) {
+  for (const [day, qty] of [
+    [2, 40],
+    [12, 50],
+    [26, 300],
+  ]) {
     const config = opening();
     config.orders.unshift({ type: 0, m: 0, d: day, q: qty, locked: true });
     const after = runFactory(prepareConfig(config));
@@ -260,7 +274,10 @@ test("a proposal can be moved or rejected, and only while it is a proposal", () 
   const rejected = runFactory(start, { decisions: [reject] });
   const open = (run) => run.orders.some((entry) => entry.no === order.no && entry.dropped == null);
   assert.ok(!open(rejected), "not proposed again by itself");
-  assert.ok(open(runFactory(start, { decisions: [reject, { t: TEN, type: "replan" }] })), "back after a replan");
+  assert.ok(
+    open(runFactory(start, { decisions: [reject, { t: TEN, type: "replan" }] })),
+    "back after a replan",
+  );
   checkAll(rejected, "rejected");
 
   const place = { t: TEN, type: "place", orders: [order.no] };
@@ -335,7 +352,10 @@ test("each proposal shows the demand it is for", () => {
   // 40 packs on hand: 20 stay as safety stock, 20 go to the sale of 120.
   assert.deepEqual(of(0), [["Sales order 100", "Forecast 80"]]);
   // 120 bottles on hand go to the sale, two lots of 720 cover the other 960.
-  assert.deepEqual(of(1), [["Sales order 480", "Forecast 240"], ["Forecast 240", "Extra stock 480"]]);
+  assert.deepEqual(of(1), [
+    ["Sales order 480", "Forecast 240"],
+    ["Forecast 240", "Extra stock 480"],
+  ]);
   assert.deepEqual(of(5), [["Sales order 100", "Forecast 80"]]);
   assert.deepEqual(run.orders.find((order) => order.m === 5).feeds, [
     { kind: "Order", id: "FG100-D01-1", d: 0, q: 180 },
@@ -359,7 +379,10 @@ test("no demand is covered twice", () => {
 test("random plants: random decisions keep the rules", () => {
   let ran = 0;
   for (let seed = 301; seed <= 308; seed++) {
-    const start = prepareConfig({ ...randomConfig(seed), manual: { buy: seed % 2 === 0, make: seed % 3 === 0 } });
+    const start = prepareConfig({
+      ...randomConfig(seed),
+      manual: { buy: seed % 2 === 0, make: seed % 3 === 0 },
+    });
     try {
       let run = runFactory(start);
       const decisions = [];

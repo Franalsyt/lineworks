@@ -32,7 +32,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   };
   const workdaysBefore = (day, count) => {
     let date = day;
-    for (; count > 0;) {
+    for (; count > 0; ) {
       date--;
       if (((date % 7) + 7) % 7 < 5) {
         count--;
@@ -175,7 +175,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     let cursor = ready;
     for (const op of ops) {
       let hours = op.hrs;
-      for (; hours > 1e-8 && cursor < 28;) {
+      for (; hours > 1e-8 && cursor < 28; ) {
         const onDay = Math.floor(cursor);
         const open = openHours(op.line, onDay);
         const worked = Math.min(hours, open * (1 + onDay - cursor));
@@ -218,15 +218,23 @@ export function createPlanner(config, { numbered = false } = {}) {
     const bom = version.bom
       .map((item) => ({ m: item.m, q: round6(qty * item.q) }))
       .filter((item) => item.q > 0);
-    const job = addSupply(material, day, qty, kind, fixed, {
-      release,
-      ready,
-      bom,
-      ops,
-      step: 0,
-      left: ops[0].hrs,
-      why,
-    }, no);
+    const job = addSupply(
+      material,
+      day,
+      qty,
+      kind,
+      fixed,
+      {
+        release,
+        ready,
+        bom,
+        ops,
+        step: 0,
+        left: ops[0].hrs,
+        why,
+      },
+      no,
+    );
     for (const item of bom) {
       addRequirement(item.m, release, item.q, "Dependent req.", label(job));
     }
@@ -345,7 +353,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   function openProposal(no) {
     const record = find(no);
     if (!record || record.placed != null || record.order.invalid) {
-      throw Error("Order " + no + (record?.placed != null ? " is already placed." : " is not an open proposal."));
+      throw Error(
+        "Order " + no + (record?.placed != null ? " is already placed." : " is not an open proposal."),
+      );
     }
     return record;
   }

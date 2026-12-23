@@ -1,15 +1,18 @@
+import { orderStatus } from "../engine/prepare.js";
 import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { DAY_LABELS, STORE_NAMES, clock, duration, percent, quantity, timestamp } from "./format.js";
-import { state } from "./state.js";
+import { isManual, state } from "./state.js";
 import {
   DIVIDER,
   HINTS,
   checkboxField,
   note,
   numberField,
+  orderLink,
+  pair,
   pane,
   section,
   segments,
@@ -105,12 +108,14 @@ export function helpDialog() {
  <h3>Try a first experiment</h3><p>On Filled bottle, select Try a 1,440-bottle lot. Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>
  <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing. Green means running, red blocked, yellow starved and blue setup. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
  <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
+ <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
+ <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
       section(
         "rules",
         "Simulation rules",
         "BookOpen",
-        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume same-day forecasts. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. Purchase requisitions are assumed placed automatically. The first operation issues components per cycle. A running job keeps its machine until complete. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
+        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume same-day forecasts. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
       ) +
       dialogActions(""),
   );
@@ -166,19 +171,64 @@ export function elementDialog(index = -1) {
   );
 }
 
-export function orderDialog(id) {
-  const order = state.run.plan.find((entry) => entry.id === id);
+/** The order with this number at the clock position, else the one that stayed in the plan. */
+export function findOrder(no) {
+  const matches = state.run.orders.filter((order) => order.no === no);
+  return (
+    matches.find((order) => orderStatus(order, state.time)) ??
+    matches.find((order) => order.dropped == null) ??
+    matches.at(-1)
+  );
+}
+
+function demandPane(order) {
+  const rows = (order.covers || []).map((piece) =>
+    statRow(
+      piece.kind +
+        (piece.id ? " " + piece.id : "") +
+        (piece.id && piece.d != null ? " · " + dayCode(piece.d) : ""),
+      formatNumber(piece.q) + " " + UNITS[order.m],
+    ),
+  );
+  const parents = (order.feeds || [])
+    .slice(0, 8)
+    .map((piece) => button("order:" + piece.id, piece.id, "link"))
+    .join(" ");
+  return (
+    DIVIDER +
+    "<h3>For which demand</h3>" +
+    pane(rows.join("") || "No open demand.") +
+    (parents ? '<div class="small parents">Goes into ' + parents + "</div>" : "")
+  );
+}
+
+export function orderDialog(no) {
+  const order = findOrder(no);
   if (!order) {
     return;
   }
+  const status = orderStatus(order, state.time);
+  const isOpen = status === "Proposal" || status === "Fixed proposal";
+  const verb = order.ops ? "Release" : "Place";
   let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + " " + UNITS[order.m] + "</p>";
   html += pane(
-    statRow("Required", dayCode(order.d)) +
+    statRow(
+      "Status at " + timestamp(state.time),
+      status ?? (order.dropped != null ? order.reason : "Not planned yet"),
+    ) +
+      (order.placed != null
+        ? statRow(
+            order.ops ? "Released" : "Placed",
+            timestamp(order.placed) + (order.byHand ? " · by you" : ""),
+          )
+        : "") +
+      statRow("Required", dayCode(order.d)) +
       statRow("Release", order.release == null ? "Fixed" : dayCode(order.release)) +
       statRow("Actual receipt", order.finish == null ? "Unfulfilled" : dayCode(order.finish)) +
-      statRow("Planning status", order.fixed ? "Fixed" : "Proposal") +
+      (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
+  html += demandPane(order);
   if (order.vendor != null) {
     html += pane(
       statRow("Supplier", order.vendor ? "B" : "A") +
@@ -232,7 +282,23 @@ export function orderDialog(id) {
   if (order.invalid) {
     html += note("Review the selected production version or supplier validity.");
   }
-  if (!order.fixed && !order.invalid) {
+  const mine = isOpen && isManual(order);
+  if (mine) {
+    state.editing = { no, d: order.d, q: order.q };
+    html +=
+      DIVIDER +
+      "<h3>Change this proposal</h3>" +
+      pair(
+        selectField("Due date", "edit.d", DAY_LABELS),
+        numberField("Quantity", "edit.q", UNITS[order.m], 1, 1, 99999, "", 10),
+      ) +
+      '<div class="duo stacked">' +
+      button("moveOrder", ICONS.CalendarDays + " Apply and fix", "secondary") +
+      button("rejectOrder:" + no, ICONS.X + " Reject", "secondary") +
+      "</div>" +
+      note("A fixed proposal is left alone by replanning. A rejected one returns only when you replan.");
+  }
+  if (!mine && !order.fixed && !order.invalid) {
     html += note(
       order.ops
         ? "Firming keeps this quantity and target date. The job still competes for line capacity."
@@ -240,13 +306,15 @@ export function orderDialog(id) {
     );
   }
   openDialog(
-    "Order " + id + " · " + order.kind,
+    "Order " + no + " · " + order.kind,
     html +
-      dialogActions(
-        !order.fixed && !order.invalid && !(order.arrival >= 28)
-          ? button("firm:" + id, ICONS.LockKeyhole + " Fix receipt", "secondary")
-          : "",
-      ),
+      (mine
+        ? dialogActions(button("close", "Close", "link"), "place:" + no, verb + " now")
+        : dialogActions(
+            !order.fixed && !order.invalid && order.dropped == null && !(order.arrival >= 28)
+              ? button("firm:" + no, ICONS.LockKeyhole + " Fix receipt", "secondary")
+              : "",
+          )),
   );
 }
 
@@ -269,7 +337,7 @@ export function componentList(inputs) {
         .map((input) =>
           button(
             "from:" + input.m + ":" + input.lot + ":" + input.index,
-            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + input.lot : "Opening stock"} · ${input.m < 2 ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
+            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + state.run.orderNo(input.lot) : "Opening stock"} · ${input.m < 2 ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
             "listitem",
           ),
         )
@@ -294,7 +362,7 @@ export function unitDialog(unit) {
             : "Awaiting transfer";
   let html = pane(
     statRow("Position at " + clock(state.time), position) +
-      statRow("Lot", button("order:" + job.id, "Order " + job.id, "link")) +
+      statRow("Lot", orderLink(job.no)) +
       statRow("Quantity", quantity(job.m, unit.q)) +
       statRow("Cycle started", timestamp(unit.begin)) +
       (unit.done != null ? statRow("Machine finish", timestamp(unit.done)) : "") +
@@ -316,7 +384,7 @@ export function unitDialog(unit) {
 
 export const movementLabel = (movement) =>
   movement.why === "Component issue"
-    ? "Issued to " + movement.ref.toLowerCase()
+    ? "Issued to " + movement.ref.replace("Order", "order")
     : movement.why + (movement.ref ? " · " + movement.ref : "");
 
 export function movementList(movements) {
@@ -372,13 +440,16 @@ export function storeDialog(store) {
   );
   if (store < 3) {
     let staged = Math.max(0, state.config.mats[store].stock - limit);
-    for (const order of state.run.plan) {
+    for (const order of state.run.orders) {
       if (order.m === store && order.docked != null && order.docked <= state.time) {
         staged += order.q;
       }
     }
     for (let k = 1; k < count; k++) {
-      if (movements[k].q > 0 && (!movements[k].lot || state.run.plan[movements[k].lot - 1]?.docked != null)) {
+      if (
+        movements[k].q > 0 &&
+        (!movements[k].lot || state.run.orders[movements[k].lot - 1]?.docked != null)
+      ) {
         staged -= movements[k].q;
       }
     }
@@ -420,9 +491,9 @@ export function storeDialog(store) {
         .slice(0, 20)
         .map(([lot, left]) =>
           button(
-            lot ? "order:" + lot : "ledger:" + store,
+            lot ? "order:" + state.run.orderNo(lot) : "ledger:" + store,
             "<span>" +
-              (lot ? "Order " + lot : "Opening stock") +
+              (lot ? "Order " + state.run.orderNo(lot) : "Opening stock") +
               "</span><b>" +
               formatNumber(left) +
               " " +
@@ -442,7 +513,7 @@ export function storeDialog(store) {
           button(
             "unit:" + unit.id,
             "<span>Order " +
-              unit.j.id +
+              unit.j.no +
               " · #" +
               formatNumber(unit.index + 1) +
               "</span><b>" +
@@ -541,7 +612,7 @@ export function eventsDialog(tab = 0, page = 0) {
                   UNITS[item.m] +
                   " " +
                   MATERIAL_NAMES[item.m] +
-                  (item.id ? " (#" + item.id + ")" : ""),
+                  (item.id ? " (" + state.run.orderNo(item.id) + ")" : ""),
               )
               .join(", ") +
             "</small></div>",

@@ -1,11 +1,22 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES } from "../engine/catalog.js";
 import { clone, formatNumber } from "../engine/util.js";
-import { createScenario } from "../engine/scenarios.js";
-import { simulate } from "../engine/simulate.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, DAY_LABELS } from "./format.js";
-import { recompute, saveSession, state, writePath } from "./state.js";
+import {
+  adoptGame,
+  currentGame,
+  isManual,
+  openProposals,
+  readSaved,
+  recompute,
+  runGame,
+  saveSession,
+  savedGame,
+  startFresh,
+  state,
+  writePath,
+} from "./state.js";
 import { HINTS, note, pane, statRow } from "./parts.js";
 import { METRICS } from "./metrics.js";
 import { renderCamera } from "./header.js";
@@ -27,6 +38,7 @@ import {
   dialogActions,
   elementDialog,
   eventsDialog,
+  findOrder,
   goalDialog,
   helpDialog,
   issuesDialog,
@@ -38,18 +50,45 @@ import {
   toast,
   unitDialog,
 } from "./dialogs.js";
-import { refreshAll, runLotExperiment, runMrp, startLotExperiment } from "./run.js";
+import {
+  decide,
+  refreshAll,
+  replanNow,
+  restoreCheckpoint,
+  runLotExperiment,
+  runMrp,
+  saveCheckpoint,
+  startLotExperiment,
+  undoDecision,
+} from "./run.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
 let scrubbing = false;
 
+const WORDS = ["PD", "VB", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
+const CODE = /^[A-Z0-9-]{1,24}$/;
+
+const assertValid = (ok) => {
+  if (!ok) {
+    throw Error();
+  }
+};
+
+/** Only known words, codes and plain numbers may enter from a file: texts end up in the page. */
+function checkValues(value, key = "") {
+  if (typeof value === "string") {
+    assertValid(key === "id" ? CODE.test(value) : WORDS.includes(value));
+  } else if (typeof value === "number") {
+    assertValid(Number.isFinite(value) && value <= 999999 && value >= -1);
+  } else if (typeof value === "object") {
+    assertValid(value);
+    Object.entries(value).forEach(([name, entry]) => checkValues(entry, name));
+  }
+}
+
 /** Throws unless a loaded file has the structure the engine expects. */
 function checkConfigShape(config) {
-  const assertValid = (ok) => {
-    if (!ok) {
-      throw Error();
-    }
-  };
+  checkValues(config);
   assertValid(config.mats.length === 6 && config.shifts.length === 3 && !(config.orders.length > 300));
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
   config.mats.forEach((mat, material) => {
@@ -73,13 +112,28 @@ function checkConfigShape(config) {
   }
 }
 
+/** Checks a game from a file, then runs it, which throws if a decision does not fit. */
+function checkGame({ opening, decisions }) {
+  const configs = [opening, ...decisions.flatMap((decision) => decision.config ?? [])];
+  configs.forEach(checkConfigShape);
+  for (const { orders } of configs) {
+    assertValid(new Set(orders.map((line) => line.id)).size === orders.length);
+  }
+  assertValid(decisions.length <= 500);
+  for (const { t, type, orders = [], order = "NONE", d = 0, q = 0, config, ...other } of decisions) {
+    assertValid(["place", "move", "reject", "replan"].includes(type) && !Object.keys(other).length);
+    assertValid([...orders, order].every((no) => typeof no === "string" && CODE.test(no)));
+    assertValid([t, d, q].every(Number.isFinite));
+  }
+}
+
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
     writePath({ edit: state.editing }, path, value);
     if (state.editing.type === 0) {
       state.editing.m = 0;
     }
-    if (path !== "edit.q") {
+    if (path !== "edit.q" && !state.editing.no) {
       elementDialog(-2);
     }
   } else {
@@ -186,7 +240,7 @@ export function handleAction(command) {
     if (unit) {
       unitDialog(unit);
     } else if (+second) {
-      orderDialog(+second);
+      orderDialog(state.run.orderNo(+second));
     } else {
       storeDialog(index);
     }
@@ -298,7 +352,7 @@ export function handleAction(command) {
             " packs shipped by their due date. Partial shipments count by quantity.",
           "Total finished packs completed in-house. Excludes opening stock and purchased packs.",
           "Total scheduled line-hours lost because completed output could not leave the machine. Click Events to review each stop.",
-          "Committed purchase value, including planned purchases and priced inbound receipts. It excludes manufacturing, holding and transfer costs.",
+          "Committed purchase value, including planned purchases and priced inbound receipts. It excludes manufacturing, holding and transfer costs, and proposals still waiting for you.",
         ][index] +
         "</p>" +
         dialogActions(
@@ -355,9 +409,13 @@ export function handleAction(command) {
   }
   if (action === "delete" || action === "applyOrder") {
     const { index: position, ...order } = state.editing;
-    if (position >= 0 && order.m !== state.draft.orders[position].m) {
+    const before = state.draft.orders[position];
+    if (before && order.m !== before.m) {
       delete order.vendor;
       delete order.price;
+    }
+    if (before && (order.m !== before.m || order.type !== before.type)) {
+      delete order.id; // a different document, so a new number
     }
     if (action === "delete") {
       state.draft.orders.splice(position, 1);
@@ -375,12 +433,85 @@ export function handleAction(command) {
     return;
   }
   if (action === "order") {
-    orderDialog(index);
+    orderDialog(first);
+    return;
+  }
+  if (action === "manual") {
+    state.draft.manual[first] = !!+second;
+    renderDesk(true);
+    return;
+  }
+  if (action === "place") {
+    const { ops } = findOrder(first);
+    decide({ type: "place", orders: [first] }, first + (ops ? " released" : " placed"));
+    return;
+  }
+  if (action === "placeDue" || action === "placeAll") {
+    const today = Math.floor(state.time / DAY);
+    const orders = openProposals()
+      .filter((order) => isManual(order) && (action === "placeAll" || (order.release ?? order.d) <= today))
+      .map((order) => order.no);
+    if (orders.length) {
+      decide({ type: "place", orders }, orders.length + " orders placed or released");
+    }
+    return;
+  }
+  if (action === "moveOrder") {
+    const { no, d, q } = state.editing;
+    decide({ type: "move", order: no, d, q }, no + " changed and fixed");
+    return;
+  }
+  if (action === "rejectOrder") {
+    decide({ type: "reject", orders: [first] }, first + " rejected");
+    return;
+  }
+  if (action === "replan") {
+    replanNow();
+    return;
+  }
+  if (action === "undo") {
+    undoDecision();
+    return;
+  }
+  if (action === "pendingNow") {
+    const next = state.pending;
+    state.pending = null;
+    next?.();
+    return;
+  }
+  if (action === "goto") {
+    goToTime(state.decisions[index].t);
+    return;
+  }
+  if (action === "savePoint") {
+    saveCheckpoint();
+    return;
+  }
+  if (action === "restorePoint") {
+    state.pending = () => restoreCheckpoint(index);
+    confirmDialog(
+      "Restore this checkpoint?",
+      "This replaces the current run and any pending edits.",
+      "pendingNow",
+      "Restore",
+    );
+    return;
+  }
+  if (action === "deletePoint") {
+    state.checkpoints.splice(index, 1);
+    saveSession();
+    renderDesk(true);
     return;
   }
   if (action === "firm") {
-    const proposal = state.run.plan.find((entry) => entry.id === index);
+    const proposal = findOrder(first);
+    if (state.draft.orders.some((line) => line.id === first)) {
+      dialogEl.close();
+      toast(first + " is already in your draft.");
+      return;
+    }
     state.draft.orders.push({
+      id: first, // the order keeps its number
       type: proposal.ops ? 7 : 4,
       m: proposal.m,
       d: proposal.ops ? proposal.d : proposal.arrival,
@@ -408,7 +539,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "pin") {
-    state.baseConfig = clone(state.config);
+    state.base = currentGame();
     state.baseRun = state.run;
     saveSession();
     renderReport();
@@ -419,7 +550,7 @@ export function handleAction(command) {
   if (action === "restore") {
     confirmDialog(
       "Restore baseline?",
-      "This will replace the active settings and any pending edits.",
+      "This will replace the active settings, your decisions and any pending edits.",
       "restored",
       "Restore",
     );
@@ -427,7 +558,7 @@ export function handleAction(command) {
   }
   if (action === "restored") {
     dialogEl.close();
-    state.config = clone(state.baseConfig);
+    Object.assign(state, clone(state.base));
     recompute();
     refreshAll(false);
     return;
@@ -456,15 +587,13 @@ export function handleAction(command) {
   }
   if (action === "scene") {
     dialogEl.close();
-    state.config = createScenario(index);
-    state.baseConfig = clone(state.config);
+    startFresh(index);
     state.day = 0;
     state.time = 7.5 * 3600;
     state.material = 1;
     state.tab = 0;
     state.line = 1;
     state.orderFilter = -1;
-    recompute();
     showView(0);
     refreshAll(false);
     if (index) {
@@ -485,11 +614,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "backup") {
-    download(
-      "Lineworks.json",
-      JSON.stringify({ v: 4, config: state.config, base: state.baseConfig }),
-      "application/json",
-    );
+    download("Lineworks.json", JSON.stringify(savedGame()), "application/json");
     return;
   }
   if (action === "import") {
@@ -544,38 +669,23 @@ export function bindEvents() {
     }
     if (field.id === "loadfile" && field.files[0]) {
       try {
-        if (field.files[0].size > 800000) {
+        if (field.files[0].size > 5000000) {
           throw Error();
         }
         const saved = JSON.parse(await field.files[0].text());
-        if (saved.v !== 4) {
+        if (saved.v !== 4 && saved.v !== 5) {
           throw Error();
         }
-        for (const config of [saved.config, saved.base]) {
-          const check = (value) => {
-            if (
-              (typeof value == "string" &&
-                !["PD", "VB", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"].includes(
-                  value,
-                )) ||
-              (typeof value == "number" && (!Number.isFinite(value) || value > 999999 || value < -1))
-            ) {
-              throw Error();
-            }
-            if (typeof value == "object") {
-              if (!value) {
-                throw Error();
-              }
-              Object.values(value).forEach(check);
-            }
-          };
-          check(config);
-          checkConfigShape(config);
-          simulate(config);
+        const { game, base, checkpoints } = readSaved(saved);
+        assertValid(Array.isArray(checkpoints) && checkpoints.length <= 200);
+        [game, base, ...checkpoints].forEach(checkGame);
+        for (const { t, fingerprint } of checkpoints) {
+          assertValid(Number.isFinite(t) && /^[a-z0-9]{1,20}$/.test(fingerprint));
         }
-        state.config = saved.config;
-        state.baseConfig = saved.base;
-        recompute();
+        const run = runGame(game);
+        const baseRun = runGame(base);
+        adoptGame(game, run);
+        Object.assign(state, { base, baseRun, checkpoints });
         dialogEl.close();
         state.day = 0;
         state.time = 7.5 * 3600;
