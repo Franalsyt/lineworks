@@ -102,9 +102,10 @@ export function runMrp(replay = false, confirmed = false) {
   }
   dialogEl.close();
   try {
-    const game = { opening: readyDraft(), decisions: [] };
-    const run = runGame(game);
-    const same = !state.decisions.length && sameData(game.opening, readyDraft(state.config));
+    const opening = readyDraft();
+    const same = !state.decisions.length && sameData(opening, readyDraft(state.config));
+    const game = same ? currentGame() : { opening, decisions: [] };
+    const run = same ? state.run : runGame(game);
     const { kpi } = state.run;
     adoptGame(game, run);
     showChange(kpi);

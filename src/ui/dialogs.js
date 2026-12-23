@@ -91,10 +91,10 @@ export const dialogActions = (extra, action = "close", label = "Done") =>
   `<div class="actions">${extra}${button(action, label, "primary")}</div>`;
 
 /** A question before work is lost, so Enter does the safe thing. */
-export function confirmDialog(title, message, action, label) {
+export function confirmDialog(title, message, action, label, extra = "") {
   openDialog(
     title,
-    "<p>" + message + "</p>" + dialogActions(button("close", "Cancel", "secondary"), action, label),
+    "<p>" + message + "</p>" + dialogActions(extra + button("close", "Cancel", "secondary"), action, label),
   );
   dialogEl.querySelector('.actions [data-action="close"]').focus();
 }
@@ -142,7 +142,7 @@ function goalReachedDialog() {
       (next
         ? dialogActions(
             button("close", "Keep improving", "secondary"),
-            "scene:" + (state.scene + 1),
+            "sceneNow:" + (state.scene + 1),
             "Next scenario",
           )
         : dialogActions("", "close", "Keep improving")),
@@ -200,7 +200,7 @@ export function endDialog() {
 export function scenarioDialog() {
   openDialog(
     "Choose a scenario",
-    note("Each scenario starts with its own baseline. Switching replaces your current run and edits.") +
+    note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,

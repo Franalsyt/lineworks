@@ -11,6 +11,7 @@ import {
   openProposals,
   recompute,
   runGame,
+  sameData,
   isChallengeSale,
   materialNames,
   startFresh,
@@ -32,7 +33,7 @@ import {
   togglePlayback,
   watchNextBlock,
 } from "./playback.js";
-import { renderReport, showView } from "./reports.js";
+import { forgetPlaces, renderReport, showView } from "./reports.js";
 import {
   confirmDialog,
   dialogActions,
@@ -82,6 +83,9 @@ function isFull() {
 let scrubbing = false;
 
 let discarded = null; // { draft, config }: the edits thrown away last, and the data they belong to
+
+/** True if another scenario would throw away something the player made. Checkpoints stay either way. */
+const hasChanges = () => !sameData(state.draft, state.config) || !sameData(state.base, currentGame());
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
@@ -585,12 +589,30 @@ export function handleAction(command) {
     confirmDialog(
       "Reset " + SCENARIO_NAMES[state.scene] + "?",
       "This restores the starting data and comparison baseline for this scenario.",
-      "scene:" + state.scene,
+      "sceneNow:" + state.scene,
       "Reset",
     );
     return;
   }
   if (action === "scene") {
+    if (index === state.scene) {
+      dialogEl.close();
+      keepSession();
+    } else if (hasChanges()) {
+      confirmDialog(
+        "Leave " + SCENARIO_NAMES[state.scene] + "?",
+        "Your changes will be lost." +
+          (sameData(state.draft, state.config) ? "" : " A saved file does not hold edits you have not run."),
+        "sceneNow:" + index,
+        "Leave",
+        button("backup", "Save first", "link"),
+      );
+    } else {
+      handleAction("sceneNow:" + index);
+    }
+    return;
+  }
+  if (action === "sceneNow") {
     dialogEl.close();
     startFresh(index);
     state.day = 0;
@@ -599,7 +621,10 @@ export function handleAction(command) {
     state.tab = 0;
     state.line = 1;
     state.orderFilter = -1;
+    state.floorView?.control("home");
+    forgetPlaces();
     showView(0);
+    forgetPlaces(); // and that of the view just left
     refreshAll(false);
     if (index) {
       goalDialog();
@@ -743,6 +768,7 @@ export function bindEvents() {
         adoptGame(game, run);
         Object.assign(state, { base, baseRun, checkpoints, imports });
         dialogEl.close();
+        forgetPlaces();
         state.day = 0;
         state.time = 7.5 * 3600;
         refreshAll(false);

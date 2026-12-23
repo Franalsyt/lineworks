@@ -491,10 +491,18 @@ export function renderReport() {
   reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
 }
 
+let places = []; // how far each view was scrolled when the player left it
+
+export const forgetPlaces = () => (places = []);
+
+/** What scrolls: the report itself, or the whole page on a phone. */
+const scroller = () => (innerWidth <= 800 ? document.scrollingElement : reportEl);
+
 export function showView(view) {
-  if (state.view !== view) {
+  const moved = state.view !== view;
+  if (moved) {
     stopPlayback();
-    reportEl.scrollTop = 0;
+    places[state.view] = scroller().scrollTop;
   }
   state.view = view;
   byId("world").hidden = !!view;
@@ -505,4 +513,7 @@ export function showView(view) {
     state.floorView.show(view === 0);
   }
   renderReport();
+  if (moved) {
+    scroller().scrollTop = places[view] ?? 0;
+  }
 }
