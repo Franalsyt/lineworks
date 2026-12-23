@@ -429,6 +429,14 @@ export function tick(timestamp) {
   frameRequest = requestAnimationFrame(tick);
 }
 
+/** On a phone the plant is at the top of the page, often out of sight. */
+export function showPlant() {
+  if (innerWidth <= 800) {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+  }
+}
+
 export function goToTime(time, keepPlace = true) {
   stopPlayback();
   state.time = Math.max(0, Math.min(HORIZON - 1e-4, time));
@@ -441,6 +449,7 @@ export function goToTime(time, keepPlace = true) {
   if (state.tab === 2) {
     renderDesk(keepPlace);
   }
+  showPlant();
 }
 
 export function goToDay(day) {
@@ -473,6 +482,7 @@ export function replayBlock(block) {
   state.replay = block;
   renderDesk();
   togglePlayback();
+  showPlant();
 }
 
 export function watchNextBlock() {

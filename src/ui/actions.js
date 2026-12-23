@@ -28,6 +28,7 @@ import {
   refreshLive,
   renderTimeline,
   replayBlock,
+  showPlant,
   stepMovement,
   stopPlayback,
   togglePlayback,
@@ -80,7 +81,7 @@ function isFull() {
   return full;
 }
 
-let scrubbing = false;
+let scrub = null; // { x, y, active }: a pointer that went down on the day bars
 
 let discarded = null; // { draft, config }: the edits thrown away last, and the data they belong to
 
@@ -169,6 +170,7 @@ export function handleAction(command) {
   }
   if (action === "focus") {
     state.floorView?.focus(index);
+    showPlant();
     return;
   }
   if (action === "store") {
@@ -860,12 +862,20 @@ export function bindEvents() {
       goToDay(state.day - 1);
     }
   });
-  document.addEventListener("pointerdown", (event) => {
-    scrubbing = !!event.target.closest(".scrub");
+  document.addEventListener("pointerdown", ({ target, clientX: x, clientY: y, pointerType }) => {
+    scrub = target.closest(".scrub") && { x, y, active: pointerType !== "touch" };
   });
   document.addEventListener("pointermove", (event) => {
-    if (!scrubbing) {
+    if (!scrub) {
       return;
+    }
+    if (!scrub.active) {
+      // A finger that goes up or down scrolls the page.
+      const sideways = Math.abs(event.clientX - scrub.x);
+      if (sideways < 8 || sideways <= Math.abs(event.clientY - scrub.y)) {
+        return;
+      }
+      scrub.active = true;
     }
     const box = query(".scrub").getBoundingClientRect();
     const day = Math.max(0, Math.min(27, Math.floor((28 * (event.clientX - box.left)) / box.width)));
@@ -874,7 +884,7 @@ export function bindEvents() {
     }
   });
   for (const type of ["pointerup", "pointercancel"]) {
-    document.addEventListener(type, () => (scrubbing = false));
+    document.addEventListener(type, () => (scrub = null));
   }
   if (isNewPlayer()) {
     welcomeDialog();

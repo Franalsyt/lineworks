@@ -8,7 +8,7 @@ import { beforeLast, lastMoved } from "./board.js";
 import { SERVICE_GOALS, resultText } from "./metrics.js";
 import { renderHeader, showChange } from "./header.js";
 import { renderDesk } from "./desk.js";
-import { goToTime, renderTimeline, replayBlock, stopPlayback } from "./playback.js";
+import { goToTime, renderTimeline, replayBlock, showPlant, stopPlayback } from "./playback.js";
 import { renderReport } from "./reports.js";
 import { confirmDialog, dialogActions, goalDialog, issuesDialog, openDialog, toast } from "./dialogs.js";
 
@@ -126,9 +126,6 @@ export function runMrp(replay = false, confirmed = false) {
       if (block) {
         replayBlock(block);
         toast(message);
-        if (innerWidth <= 800) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
         return;
       }
       message = "No filler blockage with these settings. " + message;
@@ -140,9 +137,7 @@ export function runMrp(replay = false, confirmed = false) {
       goalDialog(true);
     } else {
       toast(message);
-      if (innerWidth <= 800) {
-        window.scrollTo({ top: 0, behavior: "smooth" });
-      }
+      showPlant();
     }
   } catch (error) {
     openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
