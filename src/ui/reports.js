@@ -404,7 +404,7 @@ export function compareView() {
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " pp" : format(change));
+            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
         return tableRow([
           name,
           format(baseline[key]),

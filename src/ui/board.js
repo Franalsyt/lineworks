@@ -256,7 +256,7 @@ export function boardSheets() {
 let plan = null; // the change being previewed
 let plans = [];
 
-function preview(decisions, title) {
+function preview(decisions, title, done) {
   const t = state.time;
   const { opening, decisions: all } = currentGame();
   const kept = decisionsUntil(all, t);
@@ -268,11 +268,12 @@ function preview(decisions, title) {
     return;
   }
   const before = kept.length === all.length ? state.run : runGame({ opening, decisions: kept });
-  showPreview(before, run, decisions, title);
+  showPreview(before, run, decisions, title, done);
 }
 
-function showPreview(before, run, decisions, title) {
-  plan = { decisions, title };
+/** `done` says what happened once the player applies it. */
+function showPreview(before, run, decisions, title, done) {
+  plan = { decisions, done };
   const change = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
   const hours = (value) => formatNumber(Math.round(value * 10) / 10) + " h";
   openDialog(
@@ -300,6 +301,7 @@ function shiftJob(line, no, place) {
   preview(
     [{ type: "sequence", line, orders: numbers.slice(0, last + 1) }],
     `Move ${no} on ${LINE_NAMES[line].toLowerCase()}`,
+    no + " moved",
   );
 }
 
@@ -359,6 +361,7 @@ export function boardAction(action, first, rest) {
         .filter(([, orders]) => orders.length)
         .map(([line]) => ({ type: "sequence", line, orders: [] })),
       "Clear my sequence",
+      "Sequence cleared",
     );
   } else if (action === "comparePlans") {
     comparing();
@@ -369,9 +372,10 @@ export function boardAction(action, first, rest) {
       run,
       decisions.map(({ t, ...entry }) => entry),
       name,
+      "Plan applied",
     );
   } else if (action === "applyPlan") {
-    decide(clone(plan.decisions), plan.title + " · done");
+    decide(clone(plan.decisions), plan.done);
   } else if (action === "closeDialog") {
     dialogEl.close();
   } else {
@@ -382,7 +386,7 @@ export function boardAction(action, first, rest) {
 
 export function boardChange(field) {
   if (field.dataset.rule != null) {
-    preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value]);
+    preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value], "Rule changed");
     field.value = sequencesNow().rule; // until it is applied
   }
 }
