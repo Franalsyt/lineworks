@@ -9,6 +9,7 @@ import {
   BENCH,
   OUTFEED,
   ROBOT,
+  SPOTS,
   benchPack,
   loadSpot,
   motionAt,
@@ -17,7 +18,7 @@ import {
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
-import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS } from "./colors.js";
+import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS, WASH_BLUE } from "./colors.js";
 import { createCalm } from "./calm.js";
 import { placeLabels, stemOf } from "./labels.js";
 import { BOARD, buildPlant } from "./plant.js";
@@ -193,15 +194,18 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     onPick(hit);
   }
+  const WASH_TEXT = "#2a78b0"; // the blue of the lamp, dark enough to read
   const css = (color) => "#" + color.toString(16).padStart(6, "0");
   const toneOf = (state) =>
     state === "Running"
       ? "ok"
       : state === "Blocked"
         ? "bad"
-        : state === "Starved" || ["Setup", "Indexing", "Cleaning", "No crew", "No cleaner"].includes(state)
+        : state === "Starved" || ["Setup", "Indexing", "No crew", "No cleaner"].includes(state)
           ? "warn"
-          : "off";
+          : state === "Cleaning"
+            ? "clean"
+            : "off";
   const calm = createCalm();
   let shownStates = []; // per line, for labels and lamps
   let calmTimer;
@@ -247,6 +251,8 @@ export async function createFloorView(firstCanvas, onPick) {
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
       label.querySelector("strong").textContent = word;
+      label.querySelector(".dot").style.color = tone === "clean" ? css(WASH_BLUE) : "";
+      label.querySelector("strong").style.color = tone === "clean" ? WASH_TEXT : "";
       label.querySelector("small").textContent =
         (mixed ? MATERIALS[store].flavour + " · " : "") +
         formatNumber(state.stock[store]) +
@@ -490,11 +496,26 @@ export async function createFloorView(firstCanvas, onPick) {
         // At the bench the hands pack: two reaches per cycle.
         const reach =
           line === 3 && spot === "panel" ? 0.4 * Math.sin(4 * Math.PI * stations[line].progress) : 0;
+        const scrub =
+          side === 1 && spot === "setup" && stations[line].state === "Cleaning"
+            ? 0.35 * Math.sin(plant.t / 30)
+            : 0;
         const working = spot !== "panel" || stations[line].state === "Running";
         const limb = (model, offset, y, angle) =>
           place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
         limb(models.leg, 0.09, 0.39, swing);
-        limb(models.arms[line], 0.23, 0.7, (working && raised + reach) || -swing);
+        limb(models.arms[line], 0.23, 0.7, (working && raised + reach + scrub) || -swing);
+      }
+    });
+    shownStates.forEach((state, line) => {
+      // Who or what the line waits for is marked where it is missing.
+      const { panel, cart } = SPOTS[line];
+      if (state === "Cleaning") {
+        place(models.washCart, cart.x, 0.03, cart.z, line + 1);
+      } else if (state === "No crew") {
+        place(models.ring, panel.x, 0.045, panel.z, line + 1);
+      } else if (state === "No cleaner") {
+        place(models.ring, cart.x, 0.045, cart.z, line + 1);
       }
     });
     for (const tank of [0, 1]) {
@@ -584,7 +605,7 @@ export async function createFloorView(firstCanvas, onPick) {
     ];
     stations.forEach((_, line) =>
       place(
-        models.beacons[["ok", "bad", "warn", "off"].indexOf(toneOf(shownStates[line]))],
+        models.beacons[["ok", "bad", "warn", "off", "clean"].indexOf(toneOf(shownStates[line]))],
         ...beaconSpots[line],
         line + 1,
       ),

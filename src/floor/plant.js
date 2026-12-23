@@ -24,6 +24,7 @@ import {
   STEEL_BLUE,
   TAPE,
   TYRE,
+  WASH_BLUE,
   WHITE,
   WOOD,
   YELLOW,
@@ -710,13 +711,53 @@ export function buildPlant() {
     box(0, 0.25, 0, 1.32, 0.483, 1.12, STEEL, 0.055);
     box(0, 0.362, 0, 1.345, 0.075, 1.135, WHITE);
   });
-  const beacons = [GREEN, RED, YELLOW, SLATE].map((color) =>
+  const beacons = [GREEN, RED, YELLOW, SLATE, WASH_BLUE].map((color) =>
     part(() => {
       cylinder(0, 0.153, 0, 0.041, 0.302, INK);
       cylinder(0, 0.386, 0, 0.103, 0.221, color);
       cylinder(0, 0.51, 0, 0.094, 0.035, INK);
     }),
   );
+  const washCart = part(() => {
+    box(0, 0.3, 0, 0.5, 0.34, 0.36, WASH_BLUE, 0.04);
+    box(0, 0.485, 0, 0.53, 0.04, 0.39, WHITE);
+    for (const side of [-1, 1]) {
+      cylinder(-0.14, 0.13, side * 0.2, 0.13, 0.05, TYRE, PI / 2);
+      cylinder(-0.14, 0.13, side * 0.23, 0.06, 0.02, PALE, PI / 2);
+    }
+    box(0.2, 0.07, 0, 0.05, 0.14, 0.28, SLATE);
+    cylinder(-0.11, 0.6, 0.03, 0.095, 0.2, YELLOW, 0, 0, 0.12, 14); // the bucket
+    cylinder(-0.11, 0.697, 0.03, 0.105, 0.015, WASH_BLUE, 0, 0, 0.105, 14);
+    pipe(
+      [
+        [0.24, 0.5, -0.15],
+        [0.24, 0.86, -0.15],
+        [0.24, 0.86, 0.15],
+        [0.24, 0.5, 0.15],
+      ],
+      0.022,
+      SLATE,
+    );
+    // The hose hangs over the handle and ends on the floor.
+    pipe(
+      [
+        [0.29, 0.3, 0.02],
+        [0.29, 0.84, 0.02],
+        [0.33, 0.84, 0.09],
+        [0.33, 0.05, 0.09],
+        [0.33, 0.05, 0.4],
+      ],
+      0.026,
+      GREEN,
+    );
+  });
+  /** An empty place: a dashed ring on the floor. */
+  const ring = part(() => {
+    for (let k = 0; k < 10; k++) {
+      const angle = (k * PI) / 5;
+      box(Math.sin(angle) * 0.3, 0, Math.cos(angle) * 0.3, 0.115, 0.014, 0.05, ORANGE, 0, 0, angle);
+    }
+  });
   const empty = part(() => {
     cylinder(0, 0.184, 0, 0.113, 0.368, 0xacd3db, 0, 0, 0.113, 12);
     cylinder(0, 0.403, 0, 0.113, 0.097, FROST, 0, 0, 0.051, 12);
@@ -764,5 +805,7 @@ export function buildPlant() {
     cartons,
     empties,
     beacons,
+    washCart,
+    ring,
   };
 }

@@ -341,10 +341,12 @@ export function benchPack(unit, pos, time) {
 const WALK = 0.045;
 const CORRIDOR = 2.75;
 const BACKWARDS = Math.PI; // facing the machines
-const SPOTS = [
+/** Per line; the cleaning cart stands at `cart`, next to who cleans. */
+export const SPOTS = [
   {
     panel: { x: -5.02, z: 2.35, turn: BACKWARDS },
     setup: { x: -3.7, z: 2.5, turn: BACKWARDS },
+    cart: { x: -4.4, z: 2.55 },
     blocked: { x: -2.75, z: 2.6, turn: 0.4 },
     starved: { x: -6.1, z: 2.6, turn: -Math.PI / 2 },
     gone: { x: -5.1, z: 4.6, turn: 0 },
@@ -352,6 +354,7 @@ const SPOTS = [
   {
     panel: { x: 0.64, z: 2.5, turn: BACKWARDS },
     setup: { x: -0.5, z: 2.5, turn: BACKWARDS },
+    cart: { x: -1.2, z: 2.5 },
     blocked: { x: 2.2, z: 2.5, turn: 0.4 },
     starved: { x: -1.8, z: 2.5, turn: BACKWARDS },
     gone: { x: -5.1, z: 4.6, turn: 0 },
@@ -359,6 +362,7 @@ const SPOTS = [
   {
     panel: { x: 3.76, z: 2.5, turn: BACKWARDS },
     setup: { x: 4.4, z: 2.5, turn: BACKWARDS },
+    cart: { x: 3.7, z: 2.55 },
     blocked: { x: 4.95, z: 2.75, turn: 0.4 },
     starved: { x: 3.05, z: 2.5, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
@@ -367,6 +371,7 @@ const SPOTS = [
     // hand packing, at its own bench
     panel: { x: BENCH.x, z: BENCH.z + 0.62, turn: BACKWARDS },
     setup: { x: BENCH.x + 0.5, z: BENCH.z + 0.62, turn: BACKWARDS },
+    cart: { x: BENCH.x + 1.15, z: BENCH.z + 0.5 },
     blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.4, turn: 0.4 },
     starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.1, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
