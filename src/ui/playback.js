@@ -15,18 +15,30 @@ import {
   timestamp,
 } from "./format.js";
 import { currentStore, manualNow, secondsIntoDay, state } from "./state.js";
+import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
 import { goalStatus, toast } from "./dialogs.js";
 
-export const SPEEDS = [1, 10, 30, 60, 180, 360, 900, 3600, 14400];
+/** Plant seconds per second, and how that reads on a wide and on a narrow screen. */
+export const SPEEDS = [
+  [1, "Real time", "Real time"],
+  [10, "10 s per second", "10 s/s"],
+  [60, "1 min per second", "1 min/s"],
+  [180, "3 min per second", "3 min/s"],
+  [600, "10 min per second", "10 min/s"],
+  [3600, "1 h per second", "1 h/s"],
+  [14400, "4 h per second", "4 h/s"],
+];
 
 let lastFrame = 0;
 
 let frameRequest = null;
 
 let lastRefresh = -1;
+
+let skipping = 0; // real seconds since the clock began to run through a quiet night
 
 export function beltCells(belt) {
   const slots = state.run.des.slots[belt];
@@ -159,7 +171,7 @@ export function renderTimeline() {
   }
   state.now = state.run.des.at(state.time);
   byId("timeline").innerHTML =
-    `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map((speed) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + speed + "×</option>").join("")}</select></div>
+    `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map(([speed, long, short]) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + (innerWidth <= 800 ? short : long) + "</option>").join("")}</select></div>
  <div class="date"><b>${WEEKDAYS[state.day % 7]} · D${pad2(state.day + 1)}</b><small id="clock">${clock(state.time)}</small></div>
  <div class="scrub" aria-label="Daily utilization">${state.run.snap
    .map((snap, day) => {
@@ -325,6 +337,7 @@ export function togglePlayback() {
     state.day = 0;
   }
   state.playing = true;
+  skipping = 0;
   lastFrame = performance.now();
   renderTimeline();
   frameRequest = requestAnimationFrame(tick);
@@ -352,19 +365,15 @@ export function tick(timestamp) {
       renderDesk();
       return;
     }
-  } else if (
-    state.now.stations.every((station) => station.state === "Off shift") &&
-    state.speed >= 60 &&
-    !state.now.truck &&
-    !state.now.conveyors.some((belt) => belt.length)
-  ) {
-    const nextActivity = Math.min(
-      ...state.now.stations.map((station) => station.b),
-      state.run.events[state.now.index]?.t ?? HORIZON,
-      state.run.des.trucks.find((truck) => truck.in > state.time)?.in ?? HORIZON,
-    );
-    if (nextActivity - state.time > 1800) {
-      target = Math.min(nextActivity, state.time + Math.max(1, elapsed * 90000));
+  } else {
+    const quiet = state.speed >= 60 ? quietUntil(state.run, state.now) : null;
+    if (quiet == null) {
+      skipping = 0;
+    } else if (walkingHome(state.run, state.now)) {
+      target = Math.min(quiet, state.time + elapsed * walkRate(state.speed));
+    } else {
+      skipping += elapsed;
+      target = Math.min(quiet, state.time + elapsed * skipRate(state.speed, skipping));
     }
   }
   state.time = Math.min(HORIZON - 1e-4, target);
