@@ -17,6 +17,7 @@ import {
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
+import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS } from "./colors.js";
 import { createCalm } from "./calm.js";
 import { placeLabels, stemOf } from "./labels.js";
 import { BOARD, buildPlant } from "./plant.js";
@@ -192,6 +193,7 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     onPick(hit);
   }
+  const css = (color) => "#" + color.toString(16).padStart(6, "0");
   const toneOf = (state) =>
     state === "Running"
       ? "ok"
@@ -211,6 +213,7 @@ export async function createFloorView(firstCanvas, onPick) {
       // If time stops without a word, show the exact states soon after.
       calmTimer = setTimeout(() => update(run, state, manual), 900);
     }
+    watchReleases(now, state, playing);
     if (now && state.t > now.t) {
       movedAt = performance.now();
     }
@@ -233,7 +236,7 @@ export async function createFloorView(firstCanvas, onPick) {
         label.innerHTML =
           '<div class="tagtop"><i class="dot"></i>' +
           LINE_NAMES[line] +
-          ' <strong></strong></div><small></small><div class="mini"><i></i></div><span></span>';
+          ' <strong></strong></div><small></small><div class="mini"><i></i><i></i></div><span></span>';
         label.style.transition = "border-color .2s, outline-color .2s";
         label.querySelector(".dot").style.transition = "color .2s";
         label.querySelector("strong").style.transition = "color .2s";
@@ -251,9 +254,21 @@ export async function createFloorView(firstCanvas, onPick) {
         formatNumber(timeline.limit[store]) +
         [" L", " bottles", " packs", " packs"][line] +
         (inTest ? " + " + formatNumber(inTest) + " not free" : "");
-      label.querySelector(".mini i").style.width = fill + "%";
-      label.querySelector(".mini i").style.background =
-        fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+      const [bar, rest] = label.querySelectorAll(".mini i");
+      const free = inTest ? (100 * state.stock[store]) / timeline.limit[store] : fill;
+      bar.parentElement.style.display = inTest ? "flex" : "";
+      bar.style.width = free + "%";
+      rest.style.width = fill - free + "%";
+      rest.style.display = inTest ? "" : "none";
+      if (inTest) {
+        const [usable, waiting] = store === 2 ? [BLEND, BLEND_WAITS] : [LEMON, LEMON_WAITS];
+        bar.style.background = css(usable);
+        rest.style.background = css(waiting);
+        bar.style.borderRadius = rest.style.borderRadius = "0";
+      } else {
+        bar.style.borderRadius = "";
+        bar.style.background = fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+      }
       label.title =
         LINE_NAMES[line] +
         " · " +
@@ -335,6 +350,28 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     drawMoving();
   }
+  /** Blend that has just been released keeps its paler colour for a moment and fades out of it. */
+  const released = new Map(); // per material: { qty, since }
+  const FADE = 500;
+  function watchReleases(before, state, playing) {
+    if (!playing) {
+      released.clear(); // a pause or a jump shows what is
+      return;
+    }
+    state.quarantine?.forEach((qty, m) => {
+      const freed = Math.min(before.quarantine[m] - qty, state.stock[m] - before.stock[m]);
+      if (freed > 1e-6) {
+        const clock = performance.now();
+        released.set(m, { qty: freed + fading(m, clock), since: clock });
+      }
+    });
+  }
+  function fading(m, clock) {
+    const { qty, since } = released.get(m) ?? { qty: 0, since: 0 };
+    return qty * Math.max(0, 1 - (clock - since) / FADE);
+  }
+  /** What a tank shows as not free. */
+  const waitsNow = (m) => (now.quarantine?.[m] ?? 0) + Math.min(now.stock[m], fading(m, performance.now()));
   const isLemon = (unit) => MATERIALS[unit.j.m].flavour === "Lemon";
   const packOf = (m) => (m === 0 ? models.pack : models.lemonPack);
   function drawMoving() {
@@ -346,8 +383,21 @@ export async function createFloorView(firstCanvas, onPick) {
     const items = [];
     const stations = plant.stations;
     const motion = motionAt(timeline, plant.t);
-    /** Blend on hand plus what is filling, in test or on hold. */
-    const inTank = (m) => plant.stock[m] + (plant.quarantine?.[m] ?? 0);
+    /** Shares of a store that are free and that are filled at all; the rest is in test or on hold. */
+    const levels = (m) => {
+      const waits = waitsNow(m);
+      const all = plant.stock[m] + (plant.quarantine?.[m] ?? 0);
+      return [all - waits, all].map((qty) => Math.max(0, qty / timeline.limit[m]));
+    };
+    /** Something that fills from the bottom: the free part, and on top of it the paler rest. */
+    const placeFill = (free, waiting, [from, to], x, y, z, pick, height) => {
+      if (from > 0) {
+        place(free, x, y, z, pick, height * from);
+      }
+      if (to > from) {
+        place(waiting, x, y + height * from, z, pick, height * (to - from));
+      }
+    };
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
@@ -449,10 +499,11 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
-      const fill = Math.max(0, Math.min(1, (2 * inTank(2)) / timeline.limit[2] - tank));
-      if (fill > 0) {
-        place(models.juice, x, 1.11, -0.95, 12, 1.767 * fill);
-        place(models.gauge, x, 1.518, 0.053, 12, 1.12 * fill);
+      const fill = levels(2).map((level) => Math.max(0, Math.min(1, 2 * level - tank)));
+      placeFill(models.juice, models.juiceWait, fill, x, 1.11, -0.95, 12, 1.767);
+      placeFill(models.gauge, models.gaugeWait, fill, x, 1.518, 0.053, 12, 1.12);
+      if (fill[1] > fill[0]) {
+        place(models.waitPlate, x + 0.47, 1.76, -0.09, 12, 1, [0.5, 0, 0]);
       }
       const spin = stations[0].state === "Running" && !isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
@@ -461,9 +512,10 @@ export async function createFloorView(firstCanvas, onPick) {
     if (mixed) {
       const [x, y, z] = [-6.34, 1.13, 0.88];
       place(models.smallTank, x, y, z, storePick(8), 0.86);
-      const fill = Math.min(1, inTank(8) / timeline.limit[8]);
-      if (fill > 0) {
-        place(models.lemonJuice, x, y, z, storePick(8), 0.86 * fill);
+      const fill = levels(8).map((level) => Math.min(1, level));
+      placeFill(models.lemonJuice, models.lemonJuiceWait, fill, x, y, z, storePick(8), 0.86);
+      if (fill[1] > fill[0]) {
+        place(models.waitPlate, x + 0.36, y + 0.3, z + 0.67, storePick(8), 0.85, [0.5, 0, 0]);
       }
       const spin = stations[0].state === "Running" && isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);

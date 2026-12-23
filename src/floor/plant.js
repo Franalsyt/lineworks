@@ -1,6 +1,8 @@
 import { BoxGeometry, CylinderGeometry, IcosahedronGeometry, SphereGeometry } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
+  BLEND,
+  BLEND_WAITS,
   CARD,
   FROST,
   GLASS,
@@ -9,6 +11,7 @@ import {
   LEAF,
   LEMON,
   LEMON_LIGHT,
+  LEMON_WAITS,
   LIGHT_MINT,
   MINT,
   ORANGE,
@@ -648,19 +651,34 @@ export function buildPlant() {
       ],
     ),
   );
-  const juice = part(() => {
-    cylinder(0, 0.5, 0, 0.941, 1, 0xffac41, 0, 0, 0.941, 40);
-  });
+  const juiceOf = (color) =>
+    part(() => {
+      cylinder(0, 0.5, 0, 0.941, 1, color, 0, 0, 0.941, 40);
+    });
+  const juice = juiceOf(BLEND);
+  const juiceWait = juiceOf(BLEND_WAITS); // in test or on hold
   // With two products the small tank in front holds the lemon blend; its band becomes a window.
   const smallTank = part(() => {
     cylinder(0, 0.5, 0, 0.711, 1, 0xc1ddd9, 0, 0, 0.711, 40);
     box(0, 0.5, 0.774, 0.13, 0.9, 0.02, WHITE);
   });
-  const lemonJuice = part(() => {
-    cylinder(0, 0.5, 0, 0.717, 1, LEMON, 0, 0, 0.717, 40);
-    box(0, 0.5, 0.788, 0.09, 0.9, 0.02, 0xd9b800);
+  const lemonJuiceOf = (color, window) =>
+    part(() => {
+      cylinder(0, 0.5, 0, 0.717, 1, color, 0, 0, 0.717, 40);
+      box(0, 0.5, 0.788, 0.09, 0.9, 0.02, window);
+    });
+  const lemonJuice = lemonJuiceOf(LEMON, 0xd9b800);
+  const lemonJuiceWait = lemonJuiceOf(LEMON_WAITS, 0xe9dd9a);
+  const gaugeOf = (color) => part(() => box(0, 0.5, 0, 0.125, 1, 0.024, color));
+  const gauge = gaugeOf(0xef791d);
+  const gaugeWait = gaugeOf(0xf7c391);
+  /** Hangs in front of a tank with blend that nobody may use yet: a pause sign on yellow. */
+  const waitPlate = part(() => {
+    box(0, 0, 0, 0.36, 0.36, 0.03, YELLOW, 0.014);
+    for (const x of [-0.065, 0.065]) {
+      box(x, 0, 0.018, 0.055, 0.19, 0.012, INK);
+    }
   });
-  const gauge = part(() => box(0, 0.5, 0, 0.125, 1, 0.024, 0xef791d));
   const crateOf = (color) =>
     part(() => {
       box(0, 0.19, 0, 0.635, 0.37, 0.571, GREEN, 0.027);
@@ -735,7 +753,11 @@ export function buildPlant() {
     arms,
     leg,
     juice,
+    juiceWait,
+    lemonJuiceWait,
     gauge,
+    gaugeWait,
+    waitPlate,
     crate,
     cases,
     drumObj,
