@@ -1,0 +1,353 @@
+import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_CODES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { dayCode, formatNumber } from "../engine/util.js";
+import { ICONS } from "./icons.js";
+import { button, byId, fieldsEl, options } from "./dom.js";
+import { DAY_LABELS, STORE_NAMES, duration, oneDecimal } from "./format.js";
+import { sameData, state } from "./state.js";
+import {
+  DIVIDER,
+  checkboxField,
+  note,
+  numberField,
+  pair,
+  pane,
+  section,
+  segmentField,
+  selectField,
+  statRow,
+} from "./parts.js";
+import { stockPlot } from "./plots.js";
+import { lineStatus, refreshLive } from "./playback.js";
+
+export function materialArt(material) {
+  const bottle = (x, y, color = "#ffa222") =>
+    `<g transform="translate(${x} ${y})"><rect y="2" x="3" width="6" height="8" fill="${color}"/><path d="M3 8h6l3 5v15q0 2-2 2H2q-2 0-2-2V13Z" fill="${color}" stroke="#71411a" stroke-opacity=".15"/><rect x="2" width="8" height="4" rx="1" fill="#16866d"/><path d="M0 16h12v8H0Z" fill="#fffdf3"/><circle cx="6" cy="20" r="2.5" fill="#ffad2e"/><path d="M2 14v-1l2-3" fill="none" stroke="#fff9" stroke-width="1.5"/></g>`;
+  return `<span class="art"><svg viewBox="0 0 48 48">${material === 0 ? bottle(7, 5) + bottle(18, 3) + bottle(29, 6) + bottle(3, 10) + bottle(15, 9) + bottle(27, 10) + '<path d="m3 25 27 3 12-4v14l-12 5-27-4Z" fill="#e0a45b"/><path d="m3 25 27 3v15L3 39Z" fill="#ffce80"/><circle cx="16" cy="34" r="4.3" fill="#fff8d8"/><circle cx="16" cy="34" r="3" fill="#fb942e"/>' : material === 1 || material === 4 ? '<g transform="scale(1.25)">' + bottle(13, 4, material === 1 ? "#ffa222" : "#b8d5dc") + "</g>" : material === 5 ? '<path fill="#f3b869" d="M5 14 24 6l19 8v22l-19 8-19-8Z"/><path fill="#ffda91" d="m5 14 19-8 19 8-19 8Z"/><path fill="#c58345" d="m24 22 19-8v22l-19 8Z"/><path fill="#fff0bd" d="m15 10 5-2 19 8-5 2Z"/>' : '<g fill="' + (material === 2 ? "#51baac" : "#f7a940") + '"><rect x="9" y="10" width="30" height="28"/><ellipse cx="24" cy="38" rx="15" ry="5"/><ellipse cx="24" cy="10" rx="15" ry="5" fill="#9ac8c7"/><path d="M9 19q15 9 30 0v9q-15 9-30 0Z" fill="#fffaf4"/><circle cx="24" cy="26" r="3" fill="#ffa222"/></g>'}</svg></span>`;
+}
+
+export const materialCard = (material, asChoice = false) =>
+  button(
+    asChoice ? "choose:" + material : "materials",
+    materialArt(material) +
+      `<span><strong>${MATERIAL_NAMES[material]}</strong><small>${MATERIAL_CODES[material]} · ${asChoice ? UNITS[material] : ["Finished product", "Semi-finished", "Semi-finished", "Raw material", "Packaging", "Packaging"][material]}</small></span>` +
+      (asChoice ? (state.material === material ? ICONS.Check : "") : ICONS.ChevronDown),
+    "material " + (asChoice && material === state.material ? "selected" : ""),
+  );
+
+export function validityFields(path) {
+  return pair(
+    selectField("Valid from", path + ".from", DAY_LABELS),
+    selectField("Valid to", path + ".to", DAY_LABELS),
+  );
+}
+
+export function materialTab() {
+  const mat = state.draft.mats[state.material];
+  const path = "mats." + state.material + ".";
+  const unit = UNITS[state.material];
+  const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+  let html =
+    materialCard(state.material) +
+    button("store:" + state.material, "", "stockLink").replace(
+      'class="stockLink"',
+      'id="liveStock" class="stockLink"',
+    );
+  if (state.material === 1 && state.scene === 0 && !bought) {
+    html += button(
+      "demo",
+      ICONS.CirclePlay +
+        (mat.lot === "FX" && mat.size === 1440 ? " Replay 1,440-bottle lot" : " Try a 1,440-bottle lot"),
+      "trial",
+      "Set FX to 1,440 bottles, run MRP and replay the buildup",
+    );
+  }
+  html += segmentField("MRP type", path + "mrp", ["PD · Demand", "VB · Reorder"], ["PD", "VB"], "mrp");
+  if (mat.mrp === "VB") {
+    html += numberField("Reorder point", path + "rop", unit, 1, 1, 99999, "", 50);
+  }
+  html += segmentField("Lot size", path + "lot", ["EX · Lot-for-lot", "FX · Fixed"], ["EX", "FX"], "lot");
+  if (mat.lot === "FX") {
+    html += numberField("Fixed lot size", path + "size", unit, 1, 1, 99999, "", 10);
+  }
+  html += selectField(
+    "Procurement type",
+    path + "source",
+    ["E · In-house production", "F · External procurement", "X · Both procurement types"],
+    "source",
+    ["E", "F", "X"],
+  );
+  if (mat.source === "X") {
+    html += checkboxField("Prefer external procurement", path + "buy");
+  }
+  if (state.material < 3) {
+    html += numberField(
+      ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity"][state.material],
+      "limits." + state.material,
+      unit,
+      1,
+      1,
+      99999,
+      "",
+      state.material === 2 ? 20 : state.material === 1 ? 60 : 10,
+    );
+  }
+  if (mat.mrp === "PD") {
+    html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
+  }
+  if (bought) {
+    html += numberField("Planned delivery time", path + "lead", "calendar days", 1, 0, 60, "pir");
+  } else {
+    html += numberField("In-house production time", path + "make", "workdays", 1, 0, 28, "lead");
+    html += selectField(
+      "Scheduling",
+      path + "schedule",
+      ["Basic · Production time", "Routing · Operation times"],
+      "lead",
+      ["Basic", "Routing"],
+    );
+    if (mat.schedule === "Routing") {
+      html += note("Routing times override the basic production time.");
+    }
+  }
+  let stockFields = pair(
+    numberField("Unrestricted", path + "stock", unit, 1, 0, 99999, "", 50),
+    numberField("In quality", path + "quality", unit, 1, 0, 99999, "", 50),
+  );
+  stockFields += selectField("Quality release", path + "release", [...DAY_LABELS, "Keep on hold"]);
+  stockFields +=
+    note("Opening on hand · " + formatNumber(mat.stock + mat.quality) + " " + unit) +
+    button("ledger:" + state.material, ICONS.ChartLine + " Stock history", "link wide");
+  html += '<div class="fold">' + section("stock", "Stock & quality", "Warehouse", stockFields);
+  if (bought) {
+    let sourceFields = selectField(
+      "Source list",
+      path + "allocation",
+      ["Fixed · Supplier A", "Fixed · Supplier B", "Quota arrangement"],
+      "pir",
+      ["A", "B", "Split"],
+    );
+    if (mat.allocation === "Split") {
+      sourceFields +=
+        numberField("Supplier A quota", path + "quota", "%", 1, 0, 100, "", 5) +
+        note("Supplier B receives " + (100 - mat.quota) + "%.");
+    }
+    sourceFields += checkboxField("Use vendor lead times", path + "usePIR");
+    sourceFields += note(
+      "A blocked or expired source is skipped. A single valid source takes the full order.",
+    );
+    for (let k = 0; k < 2; k++) {
+      const vendorPath = path + "vendors." + k;
+      sourceFields +=
+        DIVIDER +
+        "<h3>Supplier " +
+        (k ? "B" : "A") +
+        "</h3>" +
+        checkboxField("Approved source", vendorPath + ".allowed") +
+        validityFields(vendorPath) +
+        pair(
+          numberField("Price", vendorPath + ".price", "€ / unit", 0.01, 0, 9999),
+          numberField("PIR lead", "" + vendorPath + ".lead", "days", 1, 0, 60),
+        ) +
+        numberField("Unexpected delay", vendorPath + ".delay", "calendar days", 1, 0, 60);
+    }
+    html += section("source", "Suppliers & quotas", "Truck", sourceFields);
+  } else {
+    const version = mat.versions[mat.version];
+    const versionPath = path + "versions." + mat.version;
+    let recipe =
+      selectField("Production version", path + "version", ["A · Standard", "B · High speed"], "bom") +
+      validityFields(versionPath);
+    recipe += pair(
+      numberField("Minimum lot", versionPath + ".min", "", 1, 1, 999999),
+      numberField("Maximum lot", versionPath + ".max", "", 1, 1, 999999),
+    );
+    recipe +=
+      DIVIDER +
+      "<h3>Bill of materials</h3>" +
+      note("Quantity per " + ["pack", "bottle", "litre", "litre", "bottle", "carton"][state.material] + ".");
+    if (!version.bom.length) {
+      recipe += note("This operation draws on untracked bulk inputs.");
+    }
+    recipe += version.bom
+      .map((item, k) =>
+        numberField(
+          MATERIAL_NAMES[item.m],
+          versionPath + ".bom." + k + ".q",
+          UNITS[item.m],
+          item.m === 2 || item.m === 3 ? 0.01 : 1,
+          0,
+          100,
+          "",
+          item.m === 2 || item.m === 3 ? 0.05 : 1,
+        ),
+      )
+      .join("");
+    recipe += DIVIDER + "<h3>Routing</h3>";
+    recipe += version.ops
+      .map((op, k) => {
+        const opPath = versionPath + ".ops." + k;
+        return (
+          selectField("Operation " + (k + 1), opPath + ".line", LINE_NAMES) +
+          numberField("Run rate", opPath + ".rate", unit + " / hr", 1, 1, 20000, "", 5) +
+          pair(
+            numberField("Setup", opPath + ".setup", "hours", 0.25, 0, 40),
+            numberField("Wait", opPath + ".wait", "hours", 0.25, 0, 96),
+          ) +
+          (version.ops.length > 1 ? button("delOp:" + k, "Remove operation", "link bad wide") : "")
+        );
+      })
+      .join("");
+    if (version.ops.length < 4) {
+      recipe += button("addOp", ICONS.Plus + " Add operation", "secondary wide");
+    }
+    html += section("recipe", "BOM & routing", "Network", recipe);
+  }
+  return (
+    html +
+    section(
+      "calc",
+      "Planning details",
+      "ClipboardList",
+      note(
+        "The last run generated " +
+          state.run.plan.filter((order) => !order.fixed && order.m === state.material).length +
+          " proposals for this material.",
+      ) + button("ledger:" + state.material, "View requirements & receipts", "secondary wide"),
+    ) +
+    "</div>"
+  );
+}
+
+export function ordersTab() {
+  const rows = state.draft.orders
+    .map((order, index) => ({ ...order, i: index }))
+    .filter(
+      (order) =>
+        (state.orderTab === 0 ? order.type < 3 : order.type >= 3) &&
+        (state.orderFilter < 0 || order.m === state.orderFilter),
+    )
+    .sort((a, b) => a.d - b.d);
+  return (
+    `<div class="segments">${["Demand", "Receipts"].map((label, kind) => button("otype:" + kind, label, kind === state.orderTab ? "selected" : "")).join("")}</div>
+ <div class="field"><select aria-label="Filter orders by material" data-filter="1">${options(["All materials", ...MATERIAL_NAMES], state.orderFilter + 1)}</select></div>` +
+    button("new", ICONS.Plus + " Add " + (state.orderTab ? "receipt" : "demand"), "secondary wide") +
+    note(
+      state.orderTab
+        ? "Locked receipts survive each run. Manage generated proposals in the ledger."
+        : "Sales consume same-day forecasts first. Reservations set aside free stock.",
+    ) +
+    (rows
+      .map((order) =>
+        button(
+          "edit:" + order.i,
+          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
+          "listitem",
+        ),
+      )
+      .join("") || pane("No entries match this filter."))
+  );
+}
+
+export function linesTab() {
+  const stats = state.run.snap[state.day].lines[state.line];
+  const path = "shifts." + state.line + ".";
+  const shift = state.draft.shifts[state.line];
+  const unusedShortage = stats.wait[0];
+  let html =
+    '<div class="segments">' +
+    LINE_NAMES.map((name, k) => button("line:" + k, name, state.line === k ? "selected" : "")).join("") +
+    "</div>";
+  html += '<div id="watchLine" class="pane">' + lineStatus(state.line) + "</div>";
+  if (!state.view) {
+    html += button(
+      "focus:" + state.line,
+      ICONS.ZoomIn + " Focus on " + LINE_NAMES[state.line].toLowerCase(),
+      "link wide",
+    );
+  }
+  html +=
+    '<div class="intrashift"><div class="row"><b>' +
+    STORE_NAMES[2 - state.line] +
+    "</b><small>Red · blocked</small></div>" +
+    stockPlot(2 - state.line) +
+    "</div>";
+  html += pane(
+    "<h3>Day " +
+      (state.day + 1) +
+      " totals</h3>" +
+      statRow("Planned load", oneDecimal(state.run.load[state.line][state.day]) + " h") +
+      statRow("Worked incl. setup", oneDecimal(stats.used) + " / " + stats.cap + " h") +
+      statRow("Blocked", duration(stats.blocked * 3600)) +
+      statRow("Starved", duration(stats.starved * 3600)) +
+      (stats.blocked > 1e-5 ? button("replayLine:" + state.line, "Replay a blockage", "link wide") : ""),
+  );
+  html += numberField(
+    ["Tank capacity", "Bottle buffer capacity", "Warehouse capacity"][state.line],
+    "limits." + (2 - state.line),
+    UNITS[2 - state.line],
+    1,
+    1,
+    99999,
+    "",
+    [20, 60, 10][state.line],
+  );
+  html +=
+    numberField("Capacity per day", path + "hours", "hours", 0.5, 1, 24) +
+    checkboxField("Run on weekends", path + "weekend");
+  html += selectField("Maintenance starts", path + "out", ["No shutdown", ...DAY_LABELS], "", [
+    "-1",
+    ...DAY_LABELS.map((_, day) => String(day)),
+  ]);
+  if (shift.out >= 0) {
+    html += numberField("Shutdown length", path + "span", "days", 1, 1, 28);
+  }
+  html += DIVIDER + "<h3>Operations</h3>";
+  state.draft.mats.forEach((mat, material) => {
+    if (mat.source === "F" || (mat.source === "X" && mat.buy)) {
+      return;
+    }
+    mat.versions[mat.version].ops.forEach((op, k) => {
+      if (op.line === state.line) {
+        html +=
+          numberField(
+            MATERIAL_NAMES[material] + " rate",
+            "mats." + material + ".versions." + mat.version + ".ops." + k + ".rate",
+            UNITS[material] + " / hr",
+            1,
+            1,
+            20000,
+            "",
+            5,
+          ) + button("recipe:" + material, "Edit setup & routing", "link wide");
+      }
+    });
+  });
+  return html;
+}
+
+export function renderDesk(keepPlace = false) {
+  const scroll = fieldsEl.scrollTop;
+  const open = keepPlace ? [...fieldsEl.querySelectorAll("details[open]")].map((details) => details.id) : [];
+  byId("tabs").innerHTML = ["Material", "Orders", "Lines"]
+    .map((name, tab) => button("tab:" + tab, name, tab === state.tab ? "selected" : ""))
+    .join("");
+  fieldsEl.innerHTML = [materialTab, ordersTab, linesTab][state.tab]();
+  open.forEach((id) => {
+    if (byId(id)) {
+      byId(id).open = true;
+    }
+  });
+  fieldsEl.scrollTop = keepPlace ? scroll : 0;
+  renderPending();
+  refreshLive(true);
+}
+
+export function renderPending() {
+  const edited = !sameData(state.config, state.draft);
+  byId("pending").innerHTML = edited
+    ? ICONS.CircleAlert + " Edits pending" + button("discard", "Undo", "link")
+    : "";
+  if (!byId("run").innerHTML) {
+    byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";
+  }
+}

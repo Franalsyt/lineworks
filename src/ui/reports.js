@@ -1,0 +1,422 @@
+import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { dayCode, formatNumber } from "../engine/util.js";
+import { ICONS } from "./icons.js";
+import { button, byId, chip, options, reportEl } from "./dom.js";
+import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
+import { state } from "./state.js";
+import {
+  BASELINE_COLOR,
+  CURRENT_COLOR,
+  TARGET_COLOR,
+  daySelect,
+  legend,
+  lineChart,
+  note,
+  pageHeading,
+  segments,
+  sheet,
+  table,
+  tableRow,
+} from "./parts.js";
+import { COMPARE_MEASURES } from "./metrics.js";
+import { renderHeader } from "./header.js";
+import { inventorySheet } from "./plots.js";
+import { renderTimeline, stopPlayback } from "./playback.js";
+
+export function lateOrdersSheet() {
+  const late = state.run.sales.filter((sale) => sale.late);
+  return sheet(
+    "Late customer orders",
+    table(
+      ["Due", "Ordered", "Late packs", "Last shipment", "Backlog"],
+      late.map((sale) =>
+        tableRow([
+          button("jump:" + sale.d, dayCode(sale.d), "link"),
+          formatNumber(sale.q),
+          formatNumber(sale.late),
+          sale.finished == null ? "Pending" : dayCode(sale.finished),
+          formatNumber(sale.left),
+        ]),
+      ),
+      "All sales shipped on time.",
+    ),
+  );
+}
+
+export function delaySheet() {
+  const lines = LINE_NAMES.map((name, line) => ({ i: line, l: name, hrs: 0, mats: {} }));
+  state.run.snap.forEach((snap) =>
+    snap.lines.forEach((stats, line) => {
+      lines[line].hrs += stats.starved;
+      Object.entries(stats.idleCause).forEach(
+        ([material, hours]) => (lines[line].mats[material] = (lines[line].mats[material] || 0) + hours),
+      );
+    }),
+  );
+  const firstLate = state.run.snap.findIndex((snap) => snap.backlog > 0);
+  const title = firstLate < 0 ? "All sales shipped on time" : "First late delivery · " + dayCode(firstLate);
+  const overdue =
+    firstLate < 0
+      ? ""
+      : formatNumber(state.run.snap[firstLate].backlog) +
+        " packs overdue at the end of " +
+        dayCode(firstLate) +
+        ". ";
+  const starved = state.run.kpi.starved;
+  const summary =
+    starved > 0.001
+      ? oneDecimal(starved) + " line-hours lost waiting for components across the run."
+      : "No open line waited for components during this run.";
+  return sheet(
+    title,
+    '<div class="helper">' +
+      overdue +
+      summary +
+      "</div>" +
+      table(
+        ["Line", "Hours lost", "Main shortage", "Hours used"],
+        lines.map(({ i: line, l: name, hrs: hours, mats: causes }) => {
+          const main = Object.keys(causes).sort((a, b) => causes[b] - causes[a])[0];
+          return tableRow([
+            name,
+            oneDecimal(hours),
+            main == null ? "—" : button("ledger:" + main, MATERIAL_NAMES[main], "link"),
+            oneDecimal(state.run.usage[line].reduce((total, used) => total + used, 0)),
+          ]);
+        }),
+      ),
+    firstLate < 0 ? "" : button("jump:" + firstLate, "Inspect day " + (firstLate + 1), "secondary"),
+  );
+}
+
+export function scheduleView() {
+  let grid =
+    '<div class="scroll"><div class="strip"><span>Day</span>' +
+    DAY_LABELS.map((label, day) => button("day:" + day, day + 1, "day", label)).join("");
+  LINE_NAMES.forEach((name, line) => {
+    grid += button("line:" + line, name, "link");
+    DAY_LABELS.forEach((label, day) => {
+      const stats = state.run.snap[day].lines[line];
+      const hours = state.scheduleMode ? state.run.load[line][day] : stats.used;
+      const ratio = stats.cap ? hours / stats.cap : 0;
+      const color =
+        !state.scheduleMode && stats.blocked > 1e-4
+          ? "#f7b19c"
+          : ratio > 1.00001
+            ? "#f7b578"
+            : !state.scheduleMode && stats.wait.length && !stats.used
+              ? "#fbd99d"
+              : ratio
+                ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
+                : "#eff4f1";
+      grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${oneDecimal(hours)} / ${stats.cap} h">${hours > 0 ? (hours < 0.5 ? "&lt;1" : Math.round(hours)) : ""}</button>`;
+    });
+  });
+  grid +=
+    '</div></div><div class="helper">' +
+    legend([
+      [state.scheduleMode ? "Planned hours" : "Hours used", "#80cbb7"],
+      [state.scheduleMode ? "Above capacity" : "Waiting for stock", "#f8c685"],
+      ["Closed", "#dfe7e4"],
+      ...(state.scheduleMode ? [] : [["Blocked", "#f7b19c"]]),
+    ]) +
+    "</div>";
+  const rows = state.run.snap[state.day].lines.map((stats, line) => {
+    const shortage = stats.wait[0];
+    return tableRow([
+      button("line:" + line, LINE_NAMES[line], "link"),
+      oneDecimal(state.run.load[line][state.day]),
+      oneDecimal(stats.used),
+      stats.cap,
+      stats.blocked
+        ? button(
+            "replay:" +
+              state.run.des.blocks.find((block) => block.d === state.day && block.l === line).a +
+              ":" +
+              line,
+            duration(stats.blocked * 3600),
+            "link bad",
+          )
+        : "—",
+      shortage
+        ? chip(
+            "Needs " +
+              formatNumber(shortage.q) +
+              " " +
+              UNITS[shortage.m] +
+              " · " +
+              MATERIAL_NAMES[shortage.m],
+            "warn",
+          )
+        : stats.cap
+          ? stats.jobs.length
+            ? "Order " + stats.jobs.slice(0, 4).join(", ")
+            : "Idle"
+          : "Closed",
+    ]);
+  });
+  let html = pageHeading(
+    "Line schedule",
+    "Compare planned hours with the work each line can finish.",
+    button("csv", "Export CSV", "secondary"),
+  );
+  html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
+  html += sheet(
+    "Day " + (state.day + 1) + " · Work centers",
+    table(["Line", "Plan (h)", "Used (h)", "Open (h)", "Blocked", "Activity"], rows),
+    daySelect(),
+  );
+  html += sheet(
+    "Daily backlog",
+    lineChart([
+      ["Unshipped packs", state.run.snap.map((snap) => snap.backlog), TARGET_COLOR],
+      ["Baseline", state.baseRun.snap.map((snap) => snap.backlog), BASELINE_COLOR, true],
+    ]),
+  );
+  html += lateOrdersSheet();
+  html += sheet(
+    "Production orders",
+    receiptsTable(
+      state.run.plan.filter((order) => order.ops || order.invalid),
+      true,
+    ),
+  );
+  return html;
+}
+
+export function receiptsTable(receipts, showMaterial) {
+  return table(
+    ["Receipt", showMaterial ? "Material" : "Reason", "Qty", "Release", "Due", "Actual", "Status"],
+    [...receipts]
+      .sort((a, b) => a.d - b.d || a.id - b.id)
+      .map((receipt) => {
+        const status = receipt.invalid
+          ? chip("Invalid", "bad")
+          : receipt.finish == null
+            ? chip("Open", "warn")
+            : receipt.finish > receipt.d
+              ? chip("Late", "warn")
+              : chip("On time", "ok");
+        return tableRow(
+          [
+            button(
+              "order:" + receipt.id,
+              "#" + receipt.id + " " + receipt.kind + (receipt.fixed ? " · Fixed" : ""),
+              "link",
+            ),
+            showMaterial
+              ? MATERIAL_NAMES[receipt.m]
+              : receipt.vendor != null
+                ? "Supplier " + (receipt.vendor ? "B" : "A")
+                : receipt.why || "Fixed",
+            formatNumber(receipt.q),
+            receipt.release == null ? "—" : dayCode(receipt.release),
+            dayCode(receipt.d),
+            receipt.finish == null ? "—" : dayCode(receipt.finish),
+            status,
+          ],
+          "order:" + receipt.id,
+        );
+      }),
+  );
+}
+
+export function ledgerView() {
+  const material = state.material;
+  const mat = state.config.mats[material];
+  let html = pageHeading(
+    "Stock ledger",
+    "Follow one material through requirements, proposals and execution.",
+    `<select data-mat aria-label="Ledger material">${options(MATERIAL_NAMES, material)}</select>`,
+  );
+  const lines = [
+    ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
+    ["Safety stock", Array(28).fill(mat.mrp === "VB" ? mat.rop : mat.ss), TARGET_COLOR, true],
+  ];
+  if (mat.mrp === "PD") {
+    lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
+  } else {
+    lines[1][0] = "Reorder point";
+  }
+  html += sheet(
+    MATERIAL_NAMES[material] + " · " + UNITS[material],
+    lineChart(lines) +
+      '<div class="helper">Opening stock ' +
+      formatNumber(mat.stock) +
+      " · In quality " +
+      formatNumber(mat.quality) +
+      " · Held for reservations on " +
+      dayCode(state.day) +
+      " " +
+      formatNumber(state.run.snap[state.day].held[material]) +
+      "</div>",
+    button("csv", ICONS.FileDown + " CSV", "secondary"),
+  );
+  html += segments("log", ["Daily", "Requirements", "Receipts", "Movements"], state.ledgerTab);
+  let content;
+  if (state.ledgerTab === 0) {
+    content = table(
+      ["Day", "Gross need", "Due in", "Planned", "Actual", "Quality", "Reserved"],
+      DAY_LABELS.map((label, day) =>
+        tableRow(
+          [
+            label,
+            formatNumber(state.run.gross[material][day]),
+            formatNumber(state.run.supply[material][day]),
+            mat.mrp === "PD" ? formatNumber(state.run.projected[material][day]) : "—",
+            formatNumber(state.run.snap[day].stock[material]),
+            formatNumber(state.run.snap[day].quality[material]),
+            formatNumber(state.run.snap[day].held[material]),
+          ],
+          "day:" + day,
+          day === state.day ? "active" : "",
+        ),
+      ),
+    );
+  }
+  if (state.ledgerTab === 1) {
+    content = table(
+      ["Due", "Requirement", "Reference", "Quantity"],
+      state.run.req
+        .filter((need) => need.m === material)
+        .sort((a, b) => a.d - b.d)
+        .map((need) =>
+          tableRow([
+            dayCode(need.d),
+            need.why,
+            need.ref.startsWith("Order") ? button("order:" + need.ref.slice(6), need.ref, "link") : need.ref,
+            formatNumber(need.q),
+          ]),
+        ),
+    );
+  }
+  if (state.ledgerTab === 2) {
+    content = receiptsTable(
+      state.run.plan.filter((receipt) => receipt.m === material),
+      false,
+    );
+  }
+  if (state.ledgerTab === 3) {
+    const movements = state.run.des.series[material]
+      .filter((movement) => movement.d === state.day)
+      .slice(0, 2000);
+    content =
+      '<div class="row" style="padding:12px 16px"><span>First 2,000 entries per day</span>' +
+      daySelect() +
+      button("eventcsv", "Export all", "link") +
+      "</div>" +
+      table(
+        ["Time", "Movement", "Reference", "Change", "Free stock"],
+        movements.map((movement) =>
+          tableRow([
+            button("at:" + movement.t, clock(movement.t), "link"),
+            movement.why,
+            movement.ref,
+            formatNumber(movement.q),
+            formatNumber(movement.after),
+          ]),
+        ),
+      );
+  }
+  html += '<div class="sheet">' + content + "</div>";
+  return (
+    html +
+    note(
+      "Gross needs include forecasts net of sales. Planning targets assume on-time receipts. Actual stock reflects customer shipments, components issued, quality releases and line completions. Click a receipt to trace its order.",
+    )
+  );
+}
+
+export function compareView() {
+  const baseline = state.baseRun.kpi;
+  const current = state.run.kpi;
+  let html = pageHeading(
+    "Compare runs",
+    "Baseline and current plan over the same 28 days.",
+    button("pin", ICONS.Save + " Set baseline", "secondary"),
+  );
+  html += sheet(
+    "Plan outcomes",
+    table(
+      ["Measure", "Baseline", "Current", "Change"],
+      COMPARE_MEASURES.map(([name, key, format]) => {
+        const change = current[key] - baseline[key];
+        const neutral = key === "orders" || key === "packed" || key === "avgStock";
+        const text =
+          current[key] == null || baseline[key] == null
+            ? "—"
+            : (change > 0 ? "+" : "") + (key === "service" ? oneDecimal(change) + " pp" : format(change));
+        return tableRow([
+          name,
+          format(baseline[key]),
+          "<b>" + format(current[key]) + "</b>",
+          chip(text, !change || neutral ? "" : change > 0 == (key === "service") ? "ok" : "warn"),
+        ]);
+      }),
+    ),
+  );
+  html += inventorySheet() + delaySheet();
+  html += sheet(
+    "Daily backlog",
+    lineChart([
+      ["Current", state.run.snap.map((snap) => snap.backlog), CURRENT_COLOR],
+      ["Baseline", state.baseRun.snap.map((snap) => snap.backlog), BASELINE_COLOR, true],
+    ]),
+  );
+  html += sheet(
+    "Line utilization",
+    table(
+      ["Line", "Baseline", "Current", "Blocked (h)", "Waiting days"],
+      LINE_NAMES.map((name, line) => {
+        const utilization = (run) =>
+          percent(
+            (100 * run.usage[line].reduce((total, hours) => total + hours, 0)) /
+              Math.max(
+                1,
+                run.capacity[line].reduce((total, hours) => total + hours, 0),
+              ),
+          );
+        return tableRow([
+          name,
+          utilization(state.baseRun),
+          utilization(state.run),
+          oneDecimal(state.run.snap.reduce((total, snap) => total + snap.lines[line].blocked, 0)),
+          state.run.snap.filter((snap) => snap.lines[line].cap && snap.lines[line].wait.length).length,
+        ]);
+      }),
+    ),
+  );
+  html +=
+    button("restore", ICONS.History + " Restore baseline", "secondary") +
+    note(
+      "A waiting day includes any open shift with a component shortage. Purchase spend includes external orders placed for the horizon.",
+    );
+  return html;
+}
+
+export function renderReport() {
+  if (!state.view) {
+    return;
+  }
+  const scroll = reportEl.scrollTop;
+  const offsets = [...reportEl.querySelectorAll(".scroll")].map((table) => table.scrollLeft);
+  reportEl.innerHTML = [null, scheduleView, ledgerView, compareView][state.view]();
+  reportEl.scrollTop = scroll;
+  reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
+}
+
+export function showView(view) {
+  if (state.view !== view) {
+    stopPlayback();
+    reportEl.scrollTop = 0;
+  }
+  state.view = view;
+  byId("world").hidden = !!view;
+  reportEl.hidden = !view;
+  renderHeader();
+  renderTimeline();
+  if (state.floorView) {
+    state.floorView.show(view === 0);
+  }
+  renderReport();
+}

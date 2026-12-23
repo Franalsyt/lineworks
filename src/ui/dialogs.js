@@ -1,0 +1,623 @@
+import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES, UNITS } from "../engine/catalog.js";
+import { dayCode, formatNumber } from "../engine/util.js";
+import { ICONS } from "./icons.js";
+import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
+import { DAY_LABELS, STORE_NAMES, clock, duration, percent, quantity, timestamp } from "./format.js";
+import { state } from "./state.js";
+import {
+  DIVIDER,
+  HINTS,
+  checkboxField,
+  note,
+  numberField,
+  pane,
+  section,
+  segments,
+  selectField,
+  statRow,
+} from "./parts.js";
+import { SERVICE_GOALS } from "./metrics.js";
+import { renderDesk } from "./desk.js";
+import { renderTimeline, stopPlayback } from "./playback.js";
+
+let toastTimer;
+
+export function toast(message) {
+  clearTimeout(toastTimer);
+  byId("toast").textContent = message;
+  byId("toast").className = "toast show";
+  toastTimer = setTimeout(() => (byId("toast").className = "toast"), 3400);
+}
+
+export function openDialog(title, content) {
+  if (state.playing) {
+    stopPlayback();
+    renderTimeline();
+  }
+  dialogEl.innerHTML = `<div class="heading"><h2>${title}</h2>${iconButton("close", "X", "Close")}</div>${content}`;
+  if (!dialogEl.open) {
+    dialogEl.showModal();
+  }
+  dialogEl.scrollTop = 0;
+}
+
+export const dialogActions = (extra, action = "close", label = "Done") =>
+  `<div class="actions">${extra}${button(action, label, "primary")}</div>`;
+
+export const confirmDialog = (title, message, action, label) =>
+  openDialog(
+    title,
+    "<p>" + message + "</p>" + dialogActions(button("close", "Cancel", "secondary"), action, label),
+  );
+
+export function goalStatus() {
+  return state.run.kpi.service >= SERVICE_GOALS[state.scene] && state.run.kpi.total >= state.baseRun.kpi.total
+    ? "Goal reached · " + percent(state.run.kpi.service)
+    : "Target · " + SERVICE_GOALS[state.scene] + "% on time";
+}
+
+export function goalDialog() {
+  const briefs = [
+    "Explore all planning rules with four weeks of customer demand.",
+    "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
+    "The regular bottle supplier is five days late. Find a new source or change your buffer.",
+    "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the routing.",
+  ];
+  openDialog(
+    (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
+      SCENARIO_NAMES[state.scene],
+    "<p>" +
+      briefs[state.scene] +
+      "</p>" +
+      pane(
+        statRow("Service goal", SERVICE_GOALS[state.scene] + "%") +
+          statRow("Current service", percent(state.run.kpi.service)) +
+          statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
+      ) +
+      note("Keep all original sales orders. You can edit other settings freely.") +
+      dialogActions(""),
+  );
+}
+
+export function scenarioDialog() {
+  openDialog(
+    "Choose a scenario",
+    note("Each scenario starts with its own baseline. Switching replaces your current run and edits.") +
+      SCENARIO_NAMES.map((name, scene) =>
+        button(
+          "scene:" + scene,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          "listitem",
+        ),
+      ).join("") +
+      dialogActions(
+        button("backup", ICONS.Download + " Save scenario", "link") +
+          button("import", ICONS.Upload + " Load", "secondary"),
+      ) +
+      '<input id="loadfile" type="file" accept=".json" hidden>',
+  );
+}
+
+export function helpDialog() {
+  openDialog(
+    "Playing Lineworks",
+    `<p>You run a citrus bottling plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
+ <h3>Try a first experiment</h3><p>On Filled bottle, select Try a 1,440-bottle lot. Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>
+ <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing. Green means running, red blocked, yellow starved and blue setup. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
+ <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
+ <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
+      section(
+        "rules",
+        "Simulation rules",
+        "BookOpen",
+        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume same-day forecasts. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. Purchase requisitions are assumed placed automatically. The first operation issues components per cycle. A running job keeps its machine until complete. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
+      ) +
+      dialogActions(""),
+  );
+}
+
+export function elementDialog(index = -1) {
+  if (index !== -2) {
+    state.editing =
+      index < 0
+        ? {
+            type: state.orderTab ? 3 : 0,
+            m: state.orderTab ? (state.orderFilter < 0 ? 4 : state.orderFilter) : 0,
+            d: state.day,
+            q: 100,
+            locked: true,
+            index,
+          }
+        : { ...state.draft.orders[index], index };
+  }
+  const type = state.editing.type;
+  let html = selectField("Element", "edit.type", ELEMENT_NAMES);
+  if (type === 0) {
+    html += note("Confirmed customer demand is measured in finished six-packs.");
+  } else {
+    html += selectField("Material", "edit.m", MATERIAL_NAMES);
+  }
+  html +=
+    selectField(type === 2 ? "Issue date" : "Due date", "edit.d", DAY_LABELS) +
+    numberField("Quantity", "edit.q", UNITS[state.editing.m], 1, 1, 99999, "", 10);
+  if (type >= 3) {
+    html +=
+      checkboxField("Fixed receipt", "edit.locked") +
+      note(
+        state.editing.locked
+          ? type >= 7
+            ? "This order will consume materials and line time. Its requested date and quantity stay fixed."
+            : "This inbound receipt is available on its due date. It replaces any duplicate supply you remove. Prices use supplier A for manual receipts."
+          : "The next run discards this input and generates supply for any net shortage.",
+      );
+  } else {
+    html += note(
+      type === 2 ? "The plant protects this stock as soon as it becomes available." : HINTS.forecast[1],
+    );
+  }
+  openDialog(
+    state.editing.index < 0 ? "New element" : "Edit element",
+    html +
+      dialogActions(
+        state.editing.index >= 0 ? button("delete", ICONS.Trash2 + " Delete", "link bad") : "",
+        "applyOrder",
+        state.editing.index < 0 ? "Add to draft" : "Apply changes",
+      ),
+  );
+}
+
+export function orderDialog(id) {
+  const order = state.run.plan.find((entry) => entry.id === id);
+  if (!order) {
+    return;
+  }
+  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + " " + UNITS[order.m] + "</p>";
+  html += pane(
+    statRow("Required", dayCode(order.d)) +
+      statRow("Release", order.release == null ? "Fixed" : dayCode(order.release)) +
+      statRow("Actual receipt", order.finish == null ? "Unfulfilled" : dayCode(order.finish)) +
+      statRow("Planning status", order.fixed ? "Fixed" : "Proposal") +
+      (order.why ? statRow("Trigger", order.why) : ""),
+  );
+  if (order.vendor != null) {
+    html += pane(
+      statRow("Supplier", order.vendor ? "B" : "A") +
+        statRow("Expected arrival", dayCode(order.arrival)) +
+        statRow("Unit price", "€" + formatNumber(order.price)),
+    );
+  }
+  if (order.ops) {
+    html +=
+      pane(
+        statRow("Transferred to stock", formatNumber(order.posted || 0) + " / " + formatNumber(order.q)) +
+          statRow("First setup", order.startAt == null ? "Pending" : timestamp(order.startAt)) +
+          statRow("Last receipt", order.finishAt == null ? "Pending" : timestamp(order.finishAt)),
+      ) +
+      DIVIDER +
+      "<h3>Bill of materials</h3>" +
+      order.bom
+        .map((item) =>
+          button(
+            "ledger:" + item.m,
+            "<span>" +
+              MATERIAL_NAMES[item.m] +
+              "</span><span>" +
+              formatNumber(item.q) +
+              " " +
+              UNITS[item.m] +
+              "</span>",
+            "listitem",
+          ),
+        )
+        .join("") +
+      note("Component issue · " + (order.start == null ? "Pending" : dayCode(order.start))) +
+      pane(order.ops.map((op) => statRow(LINE_NAMES[op.line], formatNumber(op.hrs) + " h")).join(""));
+  }
+  if (order.shortage) {
+    html += note(
+      "First starved on " +
+        dayCode(order.shortage.d) +
+        " by a shortage of " +
+        formatNumber(order.shortage.q) +
+        " " +
+        UNITS[order.shortage.m] +
+        " of " +
+        MATERIAL_NAMES[order.shortage.m] +
+        ".",
+    );
+  }
+  if (order.block != null) {
+    html += note("Still waiting for " + MATERIAL_NAMES[order.block] + ".");
+  }
+  if (order.invalid) {
+    html += note("Review the selected production version or supplier validity.");
+  }
+  if (!order.fixed && !order.invalid) {
+    html += note(
+      order.ops
+        ? "Firming keeps this quantity and target date. The job still competes for line capacity."
+        : "Firming fixes this inbound quantity on its modeled arrival day. It becomes a manual purchase receipt.",
+    );
+  }
+  openDialog(
+    "Order " + id + " · " + order.kind,
+    html +
+      dialogActions(
+        !order.fixed && !order.invalid && !(order.arrival >= 28)
+          ? button("firm:" + id, ICONS.LockKeyhole + " Fix receipt", "secondary")
+          : "",
+      ),
+  );
+}
+
+export function selectLine(line) {
+  if (state.playing) {
+    stopPlayback();
+    renderTimeline();
+  }
+  state.line = line;
+  state.tab = 2;
+  renderDesk();
+  if (innerWidth <= 800) {
+    byId("inspector").scrollIntoView({ behavior: "smooth" });
+  }
+}
+
+export function componentList(inputs) {
+  return inputs?.length
+    ? inputs
+        .map((input) =>
+          button(
+            "from:" + input.m + ":" + input.lot + ":" + input.index,
+            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + input.lot : "Opening stock"} · ${input.m < 2 ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
+            "listitem",
+          ),
+        )
+        .join("")
+    : note("No tracked components on this operation.");
+}
+
+export function unitDialog(unit) {
+  if (!unit) {
+    return;
+  }
+  const job = unit.j;
+  const position =
+    state.time < unit.begin
+      ? "Planned"
+      : unit.done == null || state.time < unit.done
+        ? LINE_NAMES[unit.line] + " · In process"
+        : unit.out != null && state.time >= unit.out
+          ? "Received into stock"
+          : unit.enter != null && state.time >= unit.enter
+            ? "Conveyor"
+            : "Awaiting transfer";
+  let html = pane(
+    statRow("Position at " + clock(state.time), position) +
+      statRow("Lot", button("order:" + job.id, "Order " + job.id, "link")) +
+      statRow("Quantity", quantity(job.m, unit.q)) +
+      statRow("Cycle started", timestamp(unit.begin)) +
+      (unit.done != null ? statRow("Machine finish", timestamp(unit.done)) : "") +
+      (unit.enter != null ? statRow("Belt entry", timestamp(unit.enter)) : "") +
+      (unit.out != null ? statRow("Stock receipt", timestamp(unit.out)) : ""),
+  );
+  html += DIVIDER + "<h3>Components issued</h3>" + componentList(unit.inputs);
+  html += dialogActions(
+    button("ledger:" + job.m, "Stock ledger", "link") +
+      (unit.enter != null ? button("at:" + unit.enter, "Belt entry", "secondary") : ""),
+  );
+  openDialog(
+    MATERIAL_NAMES[job.m] +
+      " · " +
+      (job.m < 2 ? "#" + formatNumber(unit.index + 1) : "Transfer " + formatNumber(unit.index)),
+    html,
+  );
+}
+
+export const movementLabel = (movement) =>
+  movement.why === "Component issue"
+    ? "Issued to " + movement.ref.toLowerCase()
+    : movement.why + (movement.ref ? " · " + movement.ref : "");
+
+export function movementList(movements) {
+  return (
+    movements
+      .map((movement) =>
+        button(
+          "at:" + movement.t,
+          "<div>" +
+            MATERIAL_NAMES[movement.m] +
+            " · " +
+            (movement.q > 0 ? "+" : "") +
+            formatNumber(movement.q) +
+            " " +
+            UNITS[movement.m] +
+            "<small>" +
+            movementLabel(movement) +
+            "</small></div><small>" +
+            timestamp(movement.t) +
+            "</small>",
+          "listitem",
+        ),
+      )
+      .join("") || note("No earlier stock movements.")
+  );
+}
+
+export function storeDialog(store) {
+  const movements = state.run.des.series[store];
+  const count = state.run.des.upper(movements, state.time, "t");
+  const qty = state.now.stock[store];
+  const limit = state.run.des.limit[store];
+  const lots = new Map();
+  for (let k = 0; k < count; k++) {
+    const movement = movements[k];
+    if (movement.q > 0) {
+      lots.set(movement.lot, (lots.get(movement.lot) || 0) + movement.q);
+    }
+    for (const input of movement.inputs || []) {
+      lots.set(input.lot, (lots.get(input.lot) || 0) - input.q);
+    }
+  }
+  const remaining = [...lots].filter(([_lot, left]) => left > 1e-5);
+  let html = pane(
+    statRow("Available at " + clock(state.time), formatNumber(qty) + " " + UNITS[store]) +
+      (limit
+        ? statRow("Capacity", formatNumber(limit) + " " + UNITS[store]) +
+          statRow("Free space", formatNumber(limit - qty) + " " + UNITS[store])
+        : "") +
+      (store < 2
+        ? statRow("On the conveyor", state.now.conveyors[store].length + " of " + state.run.des.slots[store])
+        : ""),
+  );
+  if (store < 3) {
+    let staged = Math.max(0, state.config.mats[store].stock - limit);
+    for (const order of state.run.plan) {
+      if (order.m === store && order.docked != null && order.docked <= state.time) {
+        staged += order.q;
+      }
+    }
+    for (let k = 1; k < count; k++) {
+      if (movements[k].q > 0 && (!movements[k].lot || state.run.plan[movements[k].lot - 1]?.docked != null)) {
+        staged -= movements[k].q;
+      }
+    }
+    if (staged > 1e-4) {
+      html += pane(statRow("In staging", quantity(store, staged)));
+    }
+  }
+  if (store < 3 && state.config.mats[store].stock > limit) {
+    html += note("Excess opening inventory waits in staging and feeds this store as space opens.");
+  }
+  if (store === 2) {
+    html += note(
+      "Two equal tanks share the buffer. Stock occupies the left tank first. Each blend transfer holds up to 10 L.",
+    );
+  }
+  if (store < 2) {
+    html += note(
+      store === 0
+        ? "The six warehouse pallets hold finished packs. The visible cases encode 48 equal shares of storage capacity."
+        : "The rack shows 24 equal shares of bottle storage. Each moving bottle on the conveyor is an individual unit.",
+    );
+  }
+  if (store >= 3) {
+    html += note(
+      "The floor shows up to " +
+        [5, 4, 6][store - 3] +
+        " loads of " +
+        [100, 800, 100][store - 3] +
+        " " +
+        UNITS[store] +
+        " each. Exact quantities are listed here.",
+    );
+  }
+  if (remaining.length) {
+    html +=
+      DIVIDER +
+      "<h3>Available lots</h3>" +
+      remaining
+        .slice(0, 20)
+        .map(([lot, left]) =>
+          button(
+            lot ? "order:" + lot : "ledger:" + store,
+            "<span>" +
+              (lot ? "Order " + lot : "Opening stock") +
+              "</span><b>" +
+              formatNumber(left) +
+              " " +
+              UNITS[store] +
+              "</b>",
+            "listitem",
+          ),
+        )
+        .join("");
+  }
+  if (store < 2 && state.now.conveyors[store].length) {
+    html +=
+      DIVIDER +
+      "<h3>On the belt</h3>" +
+      state.now.conveyors[store]
+        .map(({ p: unit, pos }) =>
+          button(
+            "unit:" + unit.id,
+            "<span>Order " +
+              unit.j.id +
+              " · #" +
+              formatNumber(unit.index + 1) +
+              "</span><b>" +
+              Math.round(pos * 100) +
+              "%</b>",
+            "listitem",
+          ),
+        )
+        .join("");
+  }
+  html +=
+    DIVIDER +
+    "<h3>Last movements</h3>" +
+    movementList(movements.slice(Math.max(1, count - 5), count).reverse());
+  openDialog(
+    STORE_NAMES[store] || MATERIAL_NAMES[store],
+    html +
+      dialogActions(
+        button("choose:" + store, "Edit settings", "secondary") +
+          button("ledger:" + store, "Stock ledger", "secondary"),
+      ),
+  );
+}
+
+export function onFloorPick(hit) {
+  if (state.playing) {
+    stopPlayback();
+    renderTimeline();
+  }
+  if (typeof hit == "object") {
+    return unitDialog(hit);
+  }
+  if (hit >= 1 && hit <= 3) {
+    return selectLine(hit - 1);
+  }
+  if (hit >= 10 && hit <= 15) {
+    return storeDialog(hit - 10);
+  }
+  if (hit === 20) {
+    return eventsDialog(2);
+  }
+}
+
+export function eventsDialog(tab = 0, page = 0) {
+  const timeline = state.run.des;
+  let html = segments("flow", ["Blocks", "Shortages", "Trucks", "Stock"], tab);
+  const all =
+    tab === 0
+      ? timeline.blocks
+      : tab === 1
+        ? timeline.breaks
+        : tab === 2
+          ? timeline.trucks
+          : state.run.events;
+  const timeKey = tab < 2 ? "a" : "t";
+  let shown = tab < 2 ? all.filter((stop) => stop.b - stop.a >= 10) : all;
+  if (!shown.length) {
+    shown = all;
+  }
+  const total = shown.length;
+  const recent = tab === 3 ? Math.max(0, timeline.upper(shown, state.time, timeKey) - 12) : 0;
+  const start = page < 0 ? Math.max(0, recent) : Math.min(Math.max(0, total - 1), page * 30);
+  const rows = shown.slice(start, start + 30);
+  html += note(
+    tab < 2
+      ? "Select a stop to inspect it. " +
+          (shown.length !== all.length
+            ? "Showing stops of at least 10 seconds. Totals include shorter stops."
+            : "")
+      : tab === 2
+        ? "Select a truck to jump to its loading time."
+        : "Each transfer changes available stock. Select a row to jump to its exact time.",
+  );
+  if (tab === 3) {
+    html += movementList(rows);
+  } else if (tab === 2) {
+    if (state.now.truck) {
+      html += pane(
+        statRow("At the dock", state.now.truck.kind) + statRow("Transfer", timestamp(state.now.truck.t)),
+      );
+    }
+    html += rows
+      .map((truck) =>
+        button(
+          "at:" + truck.t,
+          "<div>" +
+            truck.kind +
+            " · " +
+            timestamp(truck.t) +
+            "<small>" +
+            truck.items
+              .map(
+                (item) =>
+                  formatNumber(item.q) +
+                  " " +
+                  UNITS[item.m] +
+                  " " +
+                  MATERIAL_NAMES[item.m] +
+                  (item.id ? " (#" + item.id + ")" : ""),
+              )
+              .join(", ") +
+            "</small></div>",
+          "listitem",
+        ),
+      )
+      .join("");
+  } else {
+    html += rows
+      .map(
+        (stop) =>
+          '<div class="incident">' +
+          button(
+            "stopAt:" + stop.a + ":" + stop.l,
+            "<div>" +
+              LINE_NAMES[stop.l] +
+              " · " +
+              timestamp(stop.a) +
+              "<small>" +
+              (tab === 0 ? STORE_NAMES[stop.m] + " full" : "Needs " + MATERIAL_NAMES[stop.m]) +
+              " · " +
+              duration(stop.b - stop.a) +
+              "</small></div>",
+            "listitem",
+          ) +
+          (tab === 0
+            ? button("replay:" + stop.a + ":" + stop.l, ICONS.CirclePlay, "icon", "Replay this blockage")
+            : "") +
+          "</div>",
+      )
+      .join("");
+  }
+  if (total) {
+    html +=
+      '<div class="row pagers">' +
+      (start > 0
+        ? button("page:" + tab + ":" + Math.max(0, Math.floor(start / 30) - 1), "Previous", "link")
+        : "<span></span>") +
+      "<small>" +
+      formatNumber(start + 1) +
+      "–" +
+      formatNumber(start + rows.length) +
+      " of " +
+      formatNumber(total) +
+      "</small>" +
+      (start + 30 < total
+        ? button("page:" + tab + ":" + (Math.floor(start / 30) + 1), "Next", "link")
+        : "<span></span>") +
+      "</div>";
+  } else {
+    html += pane("None recorded in this run.");
+  }
+  html += dialogActions(button("eventcsv", ICONS.FileDown + " Export events", "link"));
+  openDialog("Simulation events", html);
+}
+
+export function issuesDialog() {
+  openDialog(
+    "Planning exceptions",
+    note("These proposals have no valid production path or source. They cannot supply actual stock.") +
+      state.run.issues
+        .slice(0, 40)
+        .map((issue) =>
+          button(
+            "choose:" + issue.m,
+            "<div>" +
+              MATERIAL_NAMES[issue.m] +
+              " · " +
+              dayCode(issue.d) +
+              "<small>" +
+              issue.msg +
+              "</small></div>",
+            "listitem",
+          ),
+        )
+        .join("") +
+      dialogActions(""),
+  );
+}

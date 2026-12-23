@@ -1,0 +1,420 @@
+import { LINE_NAMES, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
+import { formatNumber } from "../engine/util.js";
+import { ICONS } from "./icons.js";
+import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
+import {
+  DAY,
+  DAY_LABELS,
+  HORIZON,
+  STORE_NAMES,
+  clock,
+  oneDecimal,
+  pad2,
+  quantity,
+  stateTone,
+  timestamp,
+} from "./format.js";
+import { secondsIntoDay, state } from "./state.js";
+import { note, statRow } from "./parts.js";
+import { renderDesk } from "./desk.js";
+import { renderReport, showView } from "./reports.js";
+import { goalStatus, toast } from "./dialogs.js";
+
+export const SPEEDS = [1, 10, 30, 60, 180, 360, 900, 3600, 14400];
+
+let lastFrame = 0;
+
+let frameRequest = null;
+
+let lastRefresh = -1;
+
+export function beltCells(belt) {
+  const slots = state.run.des.slots[belt];
+  const cells = Array(slots).fill(null);
+  for (const entry of state.now.conveyors[belt]) {
+    let slot = Math.min(slots - 1, Math.floor(entry.pos * slots + 1e-6));
+    for (; slot > 0 && cells[slot];) {
+      slot--;
+    }
+    cells[slot] = entry.p;
+  }
+  return (
+    '<div class="cells">' +
+    cells
+      .map((unit) =>
+        unit
+          ? button(
+              "unit:" + unit.id,
+              "",
+              "position " + (belt ? "btl" : "case"),
+              "Order " + unit.j.id + " · #" + formatNumber(unit.index + 1),
+            )
+          : "<i></i>",
+      )
+      .join("") +
+    "</div>"
+  );
+}
+
+export const lineStatus = (line) => {
+  const station = state.now.stations[line];
+  const store = station.state === "Blocked" ? station.m : 2 - line;
+  const qty = state.now.stock[store];
+  const limit = state.run.des.limit[store];
+  const unit = station.part;
+  const baseline = state.baseRun.des.at(state.time);
+  const message =
+    station.state === "Blocked"
+      ? `<p class="blocked-text">${qty >= limit ? STORE_NAMES[store] + " full. " : ""}${store < 2 ? "All " + state.run.des.slots[store] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
+      : station.state === "Starved"
+        ? note(
+            "Missing " +
+              formatNumber(station.q) +
+              " " +
+              UNITS[station.m] +
+              " of " +
+              MATERIAL_NAMES[station.m] +
+              " for the next cycle.",
+          )
+        : station.state === "Off shift"
+          ? note("This line is closed. Work resumes on its next open shift.")
+          : station.state === "Setup"
+            ? note("Preparing order " + station.job + ". Setup ends or pauses at " + clock(station.b) + ".")
+            : station.state === "Idle"
+              ? note("No released operation is waiting on this line.")
+              : station.state === "Indexing"
+                ? note("Waiting for space at the conveyor entrance.")
+                : unit
+                  ? note(
+                      "Processing " +
+                        quantity(unit.j.m, unit.q) +
+                        " for order " +
+                        unit.j.id +
+                        ". " +
+                        Math.floor(station.progress * 100) +
+                        "% of this cycle is complete.",
+                    )
+                  : "";
+  return (
+    '<div class="row"><b>' +
+    timestamp(state.time) +
+    "</b>" +
+    chip(station.state, stateTone(station.state)) +
+    "</div>" +
+    message +
+    (station.job ? button("order:" + station.job, "View order " + station.job, "link wide") : "") +
+    (store < 3
+      ? '<div style="margin-top:12px">' +
+        statRow(STORE_NAMES[store], formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store]) +
+        '<div class="meter"><i style="background:' +
+        (qty >= limit ? "#de6a4e" : "#27ad91") +
+        ";width:" +
+        Math.min(100, (qty / limit) * 100) +
+        '%"></i></div></div>'
+      : "") +
+    (store < 2
+      ? statRow("On conveyor", state.now.conveyors[store].length + " of " + state.run.des.slots[store]) +
+        beltCells(store)
+      : "") +
+    (store < 3
+      ? '<div class="atbase">' +
+        statRow(
+          "Baseline · " + baseline.stations[line].state.toLowerCase(),
+          quantity(store, baseline.stock[store]),
+        ) +
+        "</div>"
+      : "") +
+    (station.state === "Blocked"
+      ? button("clearJam:" + line, "See when space opens", "secondary wide")
+      : station.state === "Starved"
+        ? button("ledger:" + station.m, "See missing material", "secondary wide")
+        : "")
+  );
+};
+
+export function renderTimeline() {
+  state.day = Math.max(0, Math.min(27, state.day));
+  if (Math.floor(state.time / DAY) !== state.day) {
+    state.time = state.day * DAY + (state.time % DAY);
+  }
+  state.now = state.run.des.at(state.time);
+  byId("timeline").innerHTML =
+    `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map((speed) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + speed + "×</option>").join("")}</select></div>
+ <div class="date"><b>${WEEKDAYS[state.day % 7]} · D${pad2(state.day + 1)}</b><small id="clock">${clock(state.time)}</small></div>
+ <div class="scrub" aria-label="Daily utilization">${state.run.snap
+   .map((snap, day) => {
+     const capacity = snap.lines.reduce((total, line) => total + line.cap, 0);
+     const used = snap.lines.reduce((total, line) => total + line.used, 0);
+     const blocked = snap.lines.reduce((total, line) => total + line.blocked, 0);
+     return button(
+       "day:" + day,
+       `<i style="height:${3 + Math.round((capacity ? (used + blocked) / capacity : 0) * 23)}px;--red:${blocked ? (100 * blocked) / (used + blocked) : 0}%"></i><span>${day + 1}</span>`,
+       "tick " +
+         (day === state.day ? "current " : day < state.day ? "past " : "") +
+         (capacity ? "" : "weekend"),
+       DAY_LABELS[day] + " · " + oneDecimal(used) + " h used · " + oneDecimal(blocked) + " h blocked",
+     );
+   })
+   .join(
+     "",
+   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="28" width="1600"></canvas><input id="seek" aria-label="Time of day in seconds" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+  drawRail();
+  const issueCount = state.run.issues.length;
+  byId("notice").innerHTML =
+    (state.replay
+      ? button("cancelReplay", ICONS.Pause + " Stop replay", "secondary")
+      : button(
+          "watch",
+          ICONS.CirclePlay + " Watch blockage",
+          "secondary",
+          "Replay the buildup to the next blockage",
+        )) +
+    button("flow", ICONS.History + " Events", "secondary") +
+    (issueCount
+      ? button("issues", ICONS.CircleAlert + issueCount + " exceptions", "link bad")
+      : state.scene
+        ? button("goal", ICONS.Trophy + goalStatus(), "link")
+        : "");
+  refreshLive(true);
+}
+
+export function drawRail() {
+  const rail = byId("rail");
+  const context = rail.getContext("2d");
+  for (let line = 0; line < 3; line++) {
+    for (const period of state.run.des.periods[line]) {
+      if (period.d === state.day) {
+        context.fillStyle =
+          {
+            Blocked: "#e46750",
+            Running: "#31ab92",
+            Setup: "#87b8bd",
+            Starved: "#e9ae42",
+            Idle: "#d5e0dc",
+            Indexing: "#b2c6c6",
+          }[period.state] || "#eaf0ef";
+        context.fillRect(
+          ((period.a - state.day * DAY) / DAY) * rail.width,
+          10 * line,
+          Math.max(0.5, ((period.b - period.a) / DAY) * rail.width),
+          8,
+        );
+      }
+    }
+  }
+  rail.title = "Blend, fill, pack · Green running · Red blocked · Gold starved";
+}
+
+export function refreshLive(force = false) {
+  state.now = state.run.des.at(state.time);
+  if (!state.view) {
+    state.floorView?.update(state.run, state.now);
+  }
+  const cue = document.querySelector(".intrashift .cue");
+  if (cue) {
+    cue.style.left = (100 * secondsIntoDay()) / DAY + "%";
+  }
+  const clockEl = byId("clock");
+  if (clockEl) {
+    clockEl.textContent = clock(state.time);
+  }
+  const seek = byId("seek");
+  if (seek) {
+    seek.value = Math.floor(secondsIntoDay());
+    seek.setAttribute("aria-valuetext", clock(state.time));
+  }
+  if (!force && performance.now() - lastRefresh < 100) {
+    return;
+  }
+  lastRefresh = performance.now();
+  if (byId("watchLine") && !(state.playing && byId("watchLine").matches(":active"))) {
+    byId("watchLine").innerHTML = lineStatus(state.line);
+  }
+  const liveStock = byId("liveStock");
+  if (liveStock) {
+    const material = state.material;
+    const qty = state.now.stock[material];
+    const unit = UNITS[material];
+    const limit = state.run.des.limit[material];
+    liveStock.innerHTML =
+      "<span>" +
+      [...STORE_NAMES, "Concentrate", "Empty stock", "Carton stock"][material] +
+      "</span><b>" +
+      formatNumber(qty) +
+      (limit ? " / " + formatNumber(limit) : "") +
+      " " +
+      unit +
+      "</b>";
+  }
+  const stateText = byId("stateText");
+  if (stateText) {
+    const blocked = state.now.stations.find((station) => station.state === "Blocked");
+    const starved = state.now.stations.find((station) => station.state === "Starved");
+    let message = state.replay
+      ? "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a)
+      : blocked
+        ? LINE_NAMES[blocked.l] + " blocked · " + STORE_NAMES[blocked.m] + " full"
+        : state.now.truck
+          ? state.now.truck.kind + " truck at dock"
+          : starved
+            ? LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m]
+            : "";
+    if (blocked && !state.replay && state.now.stock[blocked.m] < state.run.des.limit[blocked.m]) {
+      message = LINE_NAMES[blocked.l] + " blocked · conveyor full";
+    }
+    if (!message && state.now.stations.every((station) => station.state === "Off shift")) {
+      message = "Off shift · Play skips overnight gaps";
+    }
+    stateText.textContent = message;
+    stateText.className = blocked ? "jammed" : "";
+  }
+}
+
+export function stopPlayback() {
+  state.playing = false;
+  state.replay = null;
+  cancelAnimationFrame(frameRequest);
+}
+
+export function togglePlayback() {
+  if (state.playing) {
+    stopPlayback();
+    renderTimeline();
+    return;
+  }
+  if (state.time >= HORIZON - 0.001) {
+    state.time = 6 * 3600;
+    state.day = 0;
+  }
+  state.playing = true;
+  lastFrame = performance.now();
+  renderTimeline();
+  frameRequest = requestAnimationFrame(tick);
+}
+
+export function tick(timestamp) {
+  if (!state.playing) {
+    return;
+  }
+  const elapsed = Math.min(0.65, (timestamp - lastFrame) / 1000);
+  if (elapsed < 1 / 28) {
+    frameRequest = requestAnimationFrame(tick);
+    return;
+  }
+  lastFrame = timestamp;
+  let target = state.time + elapsed * state.speed;
+  if (state.replay) {
+    const remaining = state.replay.a - state.time;
+    const rate = remaining > 420 ? 640 : remaining > 110 ? 98 : 26;
+    target = state.time + elapsed * rate;
+    if (target >= state.replay.a) {
+      const block = state.replay;
+      stopPlayback();
+      state.time = Math.min(block.b - 1e-5, block.a + 1e-5);
+      state.day = block.d;
+      state.tab = 2;
+      state.line = block.l;
+      renderTimeline();
+      renderDesk();
+      return;
+    }
+  } else if (
+    state.now.stations.every((station) => station.state === "Off shift") &&
+    state.speed >= 60 &&
+    !state.now.truck &&
+    !state.now.conveyors.some((belt) => belt.length)
+  ) {
+    const nextActivity = Math.min(
+      ...state.now.stations.map((station) => station.b),
+      state.run.events[state.now.index]?.t ?? HORIZON,
+      state.run.des.trucks.find((truck) => truck.in > state.time)?.in ?? HORIZON,
+    );
+    if (nextActivity - state.time > 1800) {
+      target = Math.min(nextActivity, state.time + Math.max(1, elapsed * 90000));
+    }
+  }
+  state.time = Math.min(HORIZON - 1e-4, target);
+  if (state.time >= HORIZON - 0.001) {
+    stopPlayback();
+    state.day = 27;
+    renderTimeline();
+    return;
+  }
+  if (Math.floor(state.time / DAY) !== state.day) {
+    state.day = Math.floor(state.time / DAY);
+    renderTimeline();
+    if (state.tab === 2) {
+      renderDesk(true);
+    }
+  } else {
+    refreshLive();
+  }
+  frameRequest = requestAnimationFrame(tick);
+}
+
+export function goToTime(time, keepPlace = true) {
+  stopPlayback();
+  state.time = Math.max(0, Math.min(HORIZON - 1e-4, time));
+  state.day = Math.floor(state.time / DAY);
+  if (state.view) {
+    showView(0);
+  } else {
+    renderTimeline();
+  }
+  if (state.tab === 2) {
+    renderDesk(keepPlace);
+  }
+}
+
+export function goToDay(day) {
+  stopPlayback();
+  state.day = Math.max(0, Math.min(27, day));
+  state.time = state.day * DAY + (state.time % DAY);
+  renderTimeline();
+  if (state.tab === 2) {
+    renderDesk(true);
+  }
+  if (state.view) {
+    renderReport();
+  }
+}
+
+export function replayBlock(block) {
+  if (!block) {
+    toast("No blockage in this run. Try the 1,440-bottle lot.");
+    return;
+  }
+  stopPlayback();
+  dialogEl.close();
+  if (state.view) {
+    showView(0);
+  }
+  state.line = block.l;
+  state.tab = 2;
+  state.time = Math.max(block.d * DAY, block.a - 3400);
+  state.day = block.d;
+  state.replay = block;
+  renderDesk();
+  togglePlayback();
+}
+
+export function watchNextBlock() {
+  let blocks = state.run.des.blocks.filter((block) => block.b - block.a >= 12);
+  if (!blocks.length) {
+    blocks = state.run.des.blocks;
+  }
+  const next = blocks.find((block) => block.a > state.time + 0.1) || blocks[0];
+  replayBlock(next);
+}
+
+export function stepMovement(direction) {
+  let index = state.run.des.upper(state.run.events, state.time + (direction > 0 ? 1e-5 : -1e-4), "t");
+  if (direction < 0) {
+    index--;
+  }
+  if (index >= 0 && index < state.run.events.length) {
+    goToTime(state.run.events[index].t);
+  } else {
+    toast("No more movements in that direction.");
+  }
+}

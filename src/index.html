@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lineworks · MRP Sandbox</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath fill='%2319957b' d='M1 9L16 1L31 9V22L16 31L1 22Z'/%3E%3C/svg%3E">
+<style>/* build:styles */</style></head>
+<body>
+<header>
+<div class="brand"><svg viewBox="0 0 40 40" width="38" height="38" aria-hidden="true"><path fill="#107566" d="M2 21 20 30 38 21V27L20 36 2 27Z"/><path fill="#1ca48c" d="M2 12 20 21 38 12V18L20 27 2 18Z"/><path fill="#4fc9a4" d="M2 9 20 0 38 9 20 18Z"/><path fill="#f3fff8" d="m11 13.5 18-9 2.8 1.4-18 9Z"/></svg>Lineworks</div>
+<nav id="views"></nav>
+<div class="tools"><button id="scene" data-action="scenarios"></button><button class="icon" data-action="help" title="How to play" aria-label="How to play" id="help"></button></div>
+</header>
+<main>
+<section id="world">
+<div class="metrics" id="metrics"></div>
+<div class="stage" id="stage">
+<div class="shadow"><div></div></div>
+<canvas id="factory" aria-label="3D citrus bottling plant. Drag to rotate and use the zoom buttons to inspect the equipment."></canvas>
+<div class="tags"></div>
+<div id="camera"></div>
+<div id="notice"></div><div id="stateText" role="status"></div>
+</div>
+<div class="timeline" id="timeline"></div>
+</section>
+<section id="report" hidden></section>
+<aside id="inspector">
+<div class="inshead"><h2 id="desk"></h2><button class="icon" id="reset" data-action="reset" aria-label="Reset this scenario" title="Reset this scenario"></button></div>
+<div id="tabs"></div>
+<div id="fields"></div>
+<footer><div id="pending"></div><button class="primary" data-action="run" id="run"></button></footer>
+</aside>
+</main>
+<dialog id="dialog"></dialog><div class="toast" id="toast" role="status"></div>
+<script>/* build:script */</script>
+<!-- build:notices -->
+</body></html>
