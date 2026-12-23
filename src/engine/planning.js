@@ -264,6 +264,82 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
   }
+  // ---- Master schedule: the player sets how much to make each week ----
+  const byWeeks = (material) => mats[material].mrp === "M0";
+  const spreads = []; // per material and week: { key, pieces }, the week's quantity per day
+  /** The days a product can be finished on: those on which its last line works. */
+  function finishDays(material, week) {
+    const mat = mats[material];
+    const days = times(7, (k) => week * 7 + k);
+    const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+    const { line } = mat.versions[mat.version].ops.at(-1);
+    const open = bought ? [] : days.filter((day) => openHours(line, day) > 0);
+    return open.length ? open : days.slice(0, 5);
+  }
+  /** Spreads a week evenly over its working days. Days that are over keep what they had. */
+  function weekPieces(material, week) {
+    const { weeks, lot, size } = mats[material];
+    const days = finishDays(material, week);
+    const step = lot === "FX" ? size : 1;
+    const target = Math.ceil(weeks[week] / step - EPS);
+    const key = JSON.stringify([target, step, days]);
+    const known = (spreads[material] ??= [])[week];
+    if (known?.key === key) {
+      return known.pieces;
+    }
+    const open = known ? days.filter((day) => day >= today) : days;
+    if (!open.length) {
+      return known.pieces;
+    }
+    const pieces = times(7, (k) => (known && week * 7 + k < today ? known.pieces[k] : 0));
+    const left = Math.max(0, target - sum(pieces, (qty) => qty) / step);
+    open.forEach((day, k) => {
+      const until = (count) => Math.round((left * count) / open.length);
+      pieces[day - week * 7] = (until(k + 1) - until(k)) * step;
+    });
+    spreads[material][week] = { key, pieces };
+    return pieces;
+  }
+  /** Proposes what is still missing of each week: its quantity less every order for that week. */
+  function coverWeeks(material, earliest) {
+    const have = times(28);
+    const count = (day, slot, qty) => {
+      const at = slot != null && Math.floor(slot / 7) === Math.floor(day / 7) ? slot : day;
+      if (at < 28) {
+        have[at] += qty;
+      }
+    };
+    for (const order of plan) {
+      if (order.m === material && !order.invalid && order.kind !== "Quality release") {
+        count(order.d, order.slot, order.q);
+      }
+    }
+    for (const [entry, qty] of declinedParts(material)) {
+      count(entry.d, entry.slot, qty);
+    }
+    for (let week = 0; week < 4; week++) {
+      const need = weekPieces(material, week).map((qty, k) => qty - have[week * 7 + k]);
+      // An order larger than its day's share makes the later days smaller, then the earlier ones.
+      need.forEach((over, k) => {
+        for (const other of [...times(6 - k, (n) => k + n + 1), ...times(k, (n) => k - n - 1)]) {
+          if (need[k] < -EPS && need[other] > EPS) {
+            const part = Math.min(-need[k], need[other]);
+            need[other] -= part;
+            need[k] += part;
+          }
+        }
+      });
+      need.forEach((qty, k) => {
+        if (qty > EPS) {
+          const day = week * 7 + k;
+          const before = plan.length;
+          const text = "Master schedule, week " + (week + 1);
+          coverShortage(material, day, round6(qty), earliest, text);
+          plan.slice(before).forEach((order) => (order.slot = day));
+        }
+      });
+    }
+  }
   const reserveLineNumbers = () => {
     reserved = new Set(orders.filter((line) => line.type >= 3 && line.locked).map((line) => line.id));
   };
@@ -353,6 +429,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   reservations.sort((a, b) => a.d - b.d);
   sequence.forEach((material) => {
     const mat = mats[material];
+    if (byWeeks(material)) {
+      coverWeeks(material, 0);
+    }
     let balance = mat.stock;
     for (let day = 0; day < 28; day++) {
       balance = round6(balance + supply[material][day] - gross[material][day]);
@@ -434,9 +513,17 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** The need stays open, but is not proposed again before the next replan. */
   function reject(no) {
     const record = openProposal(no);
-    const { m, d, q } = record.order;
+    const { m, d, q, slot } = record.order;
     drop(record, "Rejected");
-    declined.push({ no, m, d, q, feeds: record.feeds ?? [], spare: record.spare ?? 0 });
+    declined.push({
+      no,
+      m,
+      d,
+      q,
+      ...(slot == null ? {} : { slot }),
+      feeds: record.feeds ?? [],
+      spare: record.spare ?? 0,
+    });
   }
   /**
    * What is left of each rejected need of a material: [entry, quantity]. The part for jobs that
@@ -506,6 +593,9 @@ export function createPlanner(config, { numbered = false } = {}) {
       const extra = { vendor, price, release, arrival: release + lead, why };
       addReceipt(order.m, day, qty, "Purchase req.", true, extra, no);
     }
+    if (order.slot != null) {
+      find(no).order.slot = order.slot; // it still stands for the same share of its week
+    }
   }
 
   // ---- Replanning from the actual state ----
@@ -520,6 +610,12 @@ export function createPlanner(config, { numbered = false } = {}) {
       const before = mats[material];
       if (["stock", "quality", "release"].some((key) => mat[key] !== before[key])) {
         refuse("The opening stock of " + MATERIALS[material].name + " is already on the floor.");
+      }
+      if (clock > 0 && mat.mrp === "M0" && before.mrp === "M0") {
+        const week = mat.weeks.findIndex((qty, k) => k * 7 <= today && qty !== before.weeks[k]);
+        if (week >= 0) {
+          refuse("Week " + (week + 1) + " has begun, so its master schedule is frozen.");
+        }
       }
     });
     if (JSON.stringify(next.limits) !== JSON.stringify(config.limits)) {
@@ -709,6 +805,10 @@ export function createPlanner(config, { numbered = false } = {}) {
         }
         return;
       }
+      if (byWeeks(material)) {
+        coverWeeks(material, today);
+        return;
+      }
       const skipped = times(28);
       for (const [entry, qty] of declinedParts(material)) {
         skipped[entry.d] += qty;
@@ -761,7 +861,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     const needs = [];
     mats.forEach((mat, material) => {
-      if (mat.mrp === "PD") {
+      if (mat.mrp !== "VB") {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
       const forecast = netForecast(material);

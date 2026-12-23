@@ -1,4 +1,5 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import { followDemand, levelWeeks } from "../engine/master.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -19,7 +20,7 @@ import {
 import { HINTS, note, pane, statRow } from "./parts.js";
 import { METRICS } from "./metrics.js";
 import { renderCamera } from "./header.js";
-import { materialCard, renderDesk, renderPending } from "./desk.js";
+import { materialCard, renderDesk, renderPending, weekCheck } from "./desk.js";
 import {
   goToDay,
   goToTime,
@@ -83,6 +84,10 @@ export function applyField(path, value) {
       value = Number(value);
     }
     writePath(state.draft, path, value);
+    const mat = state.draft.mats[state.material];
+    if (path.endsWith(".mrp") && value === "M0") {
+      mat.weeks ??= followDemand(state.draft, state.material);
+    }
     renderDesk(true);
   }
 }
@@ -203,6 +208,12 @@ export function handleAction(command) {
   }
   if (action === "pick") {
     applyField(first, second);
+    return;
+  }
+  if (action === "weeks") {
+    const plan = first === "level" ? levelWeeks : followDemand;
+    state.draft.mats[state.material].weeks = plan(state.draft, state.material);
+    renderDesk(true);
     return;
   }
   if (action === "hint") {
@@ -600,6 +611,9 @@ export function bindEvents() {
         } else {
           writePath(state.draft, path, value);
           renderPending();
+          if (byId("weekCheck")) {
+            byId("weekCheck").innerHTML = weekCheck();
+          }
         }
       } else {
         applyField(path, value);

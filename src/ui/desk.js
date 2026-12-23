@@ -8,6 +8,7 @@ import {
   UNITS,
 } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
+import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, options } from "./dom.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
@@ -25,6 +26,8 @@ import {
   segmentField,
   selectField,
   statRow,
+  table,
+  tableRow,
 } from "./parts.js";
 import { stockPlot } from "./plots.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -89,6 +92,67 @@ export function validityFields(path) {
   );
 }
 
+/** The master schedule: a quantity per week, and what it does to stock and to the lines. */
+function masterFields(path, unit) {
+  const week = (k) =>
+    numberField("Week " + (k + 1), path + "weeks." + k, unit, 1, 0, 99999, k ? "" : "m0", 10);
+  return (
+    pair(week(0), week(1)) +
+    pair(week(2), week(3)) +
+    pair(
+      button("weeks:follow", "Follow demand", "secondary wide"),
+      button("weeks:level", "Same every week", "secondary wide"),
+    ) +
+    '<div id="weekCheck">' +
+    weekCheck() +
+    "</div>"
+  );
+}
+
+export function weekCheck() {
+  let weeks;
+  try {
+    weeks = checkWeeks(state.draft, state.material);
+  } catch (error) {
+    return note(error.message);
+  }
+  const warn = (bad, text) => (bad ? '<b class="bad">' + text + "</b>" : text);
+  const rows = weeks.map(({ demand, made, lowest, end, hours }, k) =>
+    tableRow([
+      k + 1,
+      formatNumber(demand),
+      formatNumber(made),
+      warn(lowest < 0, formatNumber(end)),
+      ...hours.map(({ planned, open }) =>
+        warn(
+          planned > open + 0.05,
+          open ? Math.round((planned / open) * 100) + "%" : planned ? "Closed" : "—",
+        ),
+      ),
+    ]),
+  );
+  const short = weeks.flatMap(({ lowest }, k) => (lowest < 0 ? [k + 1] : []));
+  const over = LINE_NAMES.flatMap((name, line) => {
+    const list = weeks.flatMap(({ hours }, k) =>
+      hours[line].planned > hours[line].open + 0.05 ? [k + 1] : [],
+    );
+    return list.length ? [name + " needs more hours than it has in week " + list.join(", ") + "."] : [];
+  });
+  return (
+    table(["Week", "Need", "Make", "Stock", "Blend", "Fill", "Pack"], rows).replace(
+      "<table>",
+      '<table class="weeks">',
+    ) +
+    note(
+      [
+        ...(short.length ? ["The plan runs short of packs in week " + short.join(", ") + "."] : []),
+        ...over,
+      ].join(" ") || "The plan covers demand and fits the hours of every line.",
+    ) +
+    note("Plan from day 1. Hours include every product. A week is frozen once it has begun.")
+  );
+}
+
 export function materialTab() {
   const mat = state.draft.mats[state.material];
   const path = "mats." + state.material + ".";
@@ -109,7 +173,17 @@ export function materialTab() {
       "Set FX to 1,440 bottles, run MRP and replay the buildup",
     );
   }
-  html += segmentField("MRP type", path + "mrp", ["PD · Demand", "VB · Reorder"], ["PD", "VB"], "mrp");
+  const { finished } = MATERIALS[state.material];
+  html += segmentField(
+    "MRP type",
+    path + "mrp",
+    finished ? ["PD · Demand", "VB · Reorder", "M0 · Weekly"] : ["PD · Demand", "VB · Reorder"],
+    finished ? ["PD", "VB", "M0"] : ["PD", "VB"],
+    "mrp",
+  );
+  if (mat.mrp === "M0") {
+    html += masterFields(path, unit);
+  }
   if (mat.mrp === "VB") {
     html += numberField("Reorder point", path + "rop", unit, 1, 1, 99999, "", 50);
   }
@@ -130,9 +204,9 @@ export function materialTab() {
   if (STORE_NAMES[state.material]) {
     html += capacityField(state.material);
   }
-  if (mat.mrp === "PD") {
+  if (mat.mrp !== "VB") {
     html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
-    if (MATERIALS[state.material].finished) {
+    if (finished) {
       html += pair(
         numberField("Forecast, earlier", path + "back", "days", 1, 0, 27, "window"),
         numberField("Forecast, later", path + "ahead", "days", 1, 0, 27),

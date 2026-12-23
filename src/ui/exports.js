@@ -100,7 +100,7 @@ export function exportReport() {
               UNITS[material],
               state.run.gross[material][day],
               state.run.supply[material][day],
-              state.config.mats[material].mrp === "PD" ? state.run.projected[material][day] : "",
+              state.config.mats[material].mrp !== "VB" ? state.run.projected[material][day] : "",
               state.run.snap[day].stock[material],
               state.run.snap[day].quality[material],
               state.run.snap[day].held[material],
