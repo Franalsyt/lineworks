@@ -1,4 +1,5 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import { IMPORT_KINDS } from "../engine/imports.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
@@ -15,7 +16,7 @@ const assertValid = (ok) => {
  * What a save file and the browser session hold. A checkpoint repeats the opening data and the
  * decisions before it, so each of those is stored once, in `pool`, and referred to by index.
  */
-export function packGames({ game, base, checkpoints }) {
+export function packGames({ game, base, checkpoints, imports = [] }) {
   const pool = [];
   const indexes = new Map();
   const put = (value) => {
@@ -32,7 +33,8 @@ export function packGames({ game, base, checkpoints }) {
       put(decision.config ? { ...decision, config: put(decision.config) } : decision),
     ),
   });
-  return { v: 5, game: pack(game), base: pack(base), checkpoints: checkpoints.map(pack), pool };
+  const saved = { v: 5, game: pack(game), base: pack(base), checkpoints: checkpoints.map(pack), pool };
+  return imports.length ? { ...saved, imports } : saved;
 }
 
 /** Reads and checks version 5, or version 4 from before decisions existed. Throws if invalid. */
@@ -43,7 +45,7 @@ export function unpackGames(saved) {
       checkConfig(opening);
       return { opening, decisions: [] };
     });
-    return { game, base, checkpoints: [] };
+    return { game, base, checkpoints: [], imports: [] };
   }
   assertValid(saved?.v === 5 && Array.isArray(saved.pool) && Array.isArray(saved.checkpoints));
   const configs = new Map();
@@ -74,7 +76,11 @@ export function unpackGames(saved) {
     return { opening: config(packed.opening), decisions: list };
   };
   assertValid(saved.checkpoints.length <= 500);
+  const imports = saved.imports ?? [];
+  assertValid(Array.isArray(imports) && imports.length <= 10);
+  imports.forEach(checkImport);
   return {
+    imports,
     game: unpack(saved.game),
     base: unpack(saved.base),
     checkpoints: saved.checkpoints.map((point) => {
@@ -82,6 +88,17 @@ export function unpackGames(saved) {
       return { t: point.t, fingerprint: point.fingerprint, ...unpack(point) };
     }),
   };
+}
+
+/** The source texts are free text; the page shows them escaped. */
+function checkImport(entry) {
+  assertValid(entry && Object.hasOwn(IMPORT_KINDS, entry.kind));
+  assertValid(typeof entry.text === "string" && entry.text.length <= 200000);
+  assertValid(typeof entry.name === "string" && entry.name.length <= 80);
+  assertValid(/^\d{4}-\d\d-\d\d$/.test(entry.start) && /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(entry.at));
+  assertValid([entry.rows, entry.rejected].every(Number.isInteger));
+  assertValid(Array.isArray(entry.steps) && Array.isArray(entry.lines));
+  assertValid(entry.mapping && Object.values(entry.mapping).every(Number.isInteger));
 }
 
 const isTime = (t) => Number.isFinite(t) && t >= 0 && t <= 28 * DAY;

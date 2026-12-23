@@ -28,7 +28,8 @@ const checkpoints = Array.from({ length: 56 }, (_, k) => ({
 const all = { game, base: { opening, decisions: [] }, checkpoints };
 const file = () => JSON.parse(JSON.stringify(packGames(all)));
 
-test("a saved game comes back unchanged", () => assert.deepEqual(unpackGames(file()), all));
+test("a saved game comes back unchanged", () =>
+  assert.deepEqual(unpackGames(file()), { ...all, imports: [] }));
 
 test("a full month with two replans and two checkpoints a day fits in the browser", () => {
   assert.ok(JSON.stringify(packGames(all)).length < 1_000_000);

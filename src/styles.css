@@ -355,3 +355,4 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 .boardchip.late span{color:#ae3c23;font-weight:620}
 @media(max-width:660px){.boardchip{font-size:.6rem;padding:2px 5px}.boardchip:not(.yours):not(.late){display:none}}
 .weeks{font-size:.76rem;margin-top:10px}.weeks th,.weeks td{padding:6px 3px;text-align:right}.weeks th:first-child,.weeks td:first-child{text-align:left}
+#importText{width:100%;font:13px ui-monospace,monospace;padding:10px;border:1px solid var(--b);border-radius:8px;resize:vertical}.mapping{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}

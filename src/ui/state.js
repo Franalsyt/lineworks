@@ -38,6 +38,7 @@ export const state = {
   ledgerTab: 0,
   editing: null,
   scene: 0,
+  imports: [], // tables the player loaded: source text, column choice, steps, resulting lines
 };
 state.base = currentGame();
 
@@ -102,8 +103,8 @@ export function currentStore(line) {
 /** False if the browser refuses, for example because its storage is full. */
 export function saveSession() {
   try {
-    const { base, checkpoints } = state;
-    const saved = packGames({ game: currentGame(), base, checkpoints });
+    const { base, checkpoints, imports } = state;
+    const saved = packGames({ game: currentGame(), base, checkpoints, imports });
     localStorage.setItem("lineworks.5", JSON.stringify(saved));
     return true;
   } catch {
@@ -154,8 +155,8 @@ export function loadSession() {
     const saved =
       JSON.parse(localStorage.getItem("lineworks.5")) ?? JSON.parse(localStorage.getItem("lineworks.4"));
     if (saved) {
-      const { game, base, checkpoints } = unpackGames(saved);
-      Object.assign(state, { ...game, base, checkpoints });
+      const { game, base, checkpoints, imports } = unpackGames(saved);
+      Object.assign(state, { ...game, base, checkpoints, imports });
     }
   } catch {}
 }
