@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createScenario } from "../src/engine/scenarios.js";
 import { simulate } from "../src/engine/simulate.js";
-import { motionAt } from "../src/floor/motion.js";
+import { BELT_START, BENCH, benchPack, motionAt } from "../src/floor/motion.js";
 import { randomConfig } from "./helpers.js";
 
 const runs = [createScenario(), createScenario(1), createScenario(4), randomConfig(3), randomConfig(8)].map(
@@ -70,4 +70,24 @@ test("jumping in time shows the same as playing", () => {
 
 test("nobody is at work before the first shift", () => {
   assert.ok(motionAt(runs[0], 0).workers.every((worker) => !worker.here));
+});
+
+test("a pack made at the bench goes over to the belt without a jump", () => {
+  const { des } = simulate(createScenario(5));
+  const made = des.units[0].filter((unit) => unit.line === 3 && unit.enter != null).slice(0, 40);
+  assert.ok(made.length > 10);
+  for (const unit of made) {
+    const at = (t) => {
+      const on = des.at(t).conveyors[0].find(({ p }) => p.id === unit.id);
+      return benchPack(unit, on.pos, t);
+    };
+    let last = at(unit.enter);
+    assert.ok(Math.hypot(last.x - BENCH.x, last.z - BENCH.z) < 0.1);
+    for (let t = 1; t <= 24; t++) {
+      const now = at(unit.enter + t);
+      assert.ok(Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z) < 0.25, `after ${t} s`);
+      last = now;
+    }
+    assert.ok(last.x >= BELT_START && Math.abs(last.z - 1.304) < 1e-9);
+  }
 });

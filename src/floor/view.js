@@ -2,7 +2,18 @@ import { LINE_NAMES, MATERIALS, madeOn } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
-import { BAYS, BENCH, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
+import {
+  BAYS,
+  BELT_END,
+  BELT_START,
+  BENCH,
+  OUTFEED,
+  ROBOT,
+  benchPack,
+  loadSpot,
+  motionAt,
+  slot,
+} from "./motion.js";
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { BOARD, buildPlant } from "./plant.js";
@@ -284,7 +295,11 @@ export async function createFloorView(firstCanvas, onPick) {
       place(isLemon(unit) ? models.lemonBottle : models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
-      place(isLemon(unit) ? models.lemonPack : models.pack, 4.38 + 2.99 * pos, 0.882, 1.304, unit);
+      const { x, y, z } =
+        unit.line === 3
+          ? benchPack(unit, pos, plant.t)
+          : { ...BELT_END, x: BELT_START + (BELT_END.x - BELT_START) * pos };
+      place(isLemon(unit) ? models.lemonPack : models.pack, x, y, z, unit);
     }
     if (stations[1].part && MATERIALS[stations[1].part.j.m].level === 1) {
       const unit = stations[1].part;
@@ -308,7 +323,9 @@ export async function createFloorView(firstCanvas, onPick) {
       place(models.bench, BENCH.x, 0.02, BENCH.z, 4);
       const unit = stations[3].part;
       if (unit) {
-        place(isLemon(unit) ? models.lemonPack : models.pack, BENCH.x + 0.05, BENCH.y, BENCH.z, unit);
+        // The carton is folded up first; meanwhile the last pack goes over to the belt.
+        const built = stations[3].state === "Running" ? Math.min(1, 0.06 + 3 * stations[3].progress) : 1;
+        place(packOf(unit.j.m), BENCH.x + 0.05, BENCH.y, BENCH.z, unit, built);
       }
     }
     const { robot, lift } = motion;
@@ -361,11 +378,14 @@ export async function createFloorView(firstCanvas, onPick) {
         const swing = 0.55 * step * side;
         // One hand on the panel while the line runs, one hand up when it is stuck.
         const raised = side === 1 ? { panel: -1.2, setup: -1.4, blocked: -2.8, starved: -2.8 }[spot] : 0;
+        // At the bench the hands pack: two reaches per cycle.
+        const reach =
+          line === 3 && spot === "panel" ? 0.4 * Math.sin(4 * Math.PI * stations[line].progress) : 0;
         const working = spot !== "panel" || stations[line].state === "Running";
         const limb = (model, offset, y, angle) =>
           place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
         limb(models.leg, 0.09, 0.39, swing);
-        limb(models.arms[line], 0.23, 0.7, (working && raised) || -swing);
+        limb(models.arms[line], 0.23, 0.7, (working && raised + reach) || -swing);
       }
     });
     for (const tank of [0, 1]) {
@@ -592,17 +612,20 @@ export async function createFloorView(firstCanvas, onPick) {
   return {
     update,
     focus(line) {
+      const spot = [
+        [-5.3, 1.67, -0.3],
+        [1.15, 1.25, 1.1],
+        [5.3, 1.35, 1.04],
+        [BENCH.x, 1.1, BENCH.z],
+      ][line];
+      if (!spot) {
+        return;
+      }
       glide(() => {
         renderer.home();
         renderer.zoom(1.82);
         renderer.render(true);
-        const [x, y] = renderer.project(
-          ...[
-            [-5.3, 1.67, -0.3],
-            [1.15, 1.25, 1.1],
-            [5.3, 1.35, 1.04],
-          ][line],
-        );
+        const [x, y] = renderer.project(...spot);
         renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
       });
     },

@@ -4,6 +4,7 @@ import { MATERIALS } from "../engine/catalog.js";
 
 export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
 export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
+export const BELT_START = 4.38;
 export const BENCH = { x: 5.75, y: 0.86, z: 2.6 }; // hand packing
 export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
 const HAND = 1.04; // from the bottom of a held pack up to the wrist
@@ -280,6 +281,17 @@ export const loadSpot = ({ x, z, turn, h }) => ({
   y: h + 0.21,
   z: z - Math.sin(turn) * FORKS,
 });
+
+/** A pack made at the bench: it is lifted over to its place on the belt, `pos` of the way along. */
+const HANDOVER = 24;
+export function benchPack(unit, pos, time) {
+  const share = ease(clamp((time - unit.enter) / HANDOVER));
+  return {
+    x: mix(BENCH.x + 0.05, BELT_START + (BELT_END.x - BELT_START) * pos, share),
+    y: mix(BENCH.y, BELT_END.y, share) + 0.5 * Math.sin(Math.PI * share),
+    z: mix(BENCH.z, BELT_END.z, share),
+  };
+}
 
 // ---- Workers: one on each line, where the state of the line needs them ----
 const WALK = 0.045;
