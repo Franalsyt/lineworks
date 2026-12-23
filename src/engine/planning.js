@@ -514,6 +514,16 @@ export function createPlanner(config, { numbered = false } = {}) {
       startLeadTime(order);
     }
   }
+  /** Drops invalid proposals due by `day`: by now their version or supplier may be valid. */
+  function retryInvalid(day) {
+    for (const record of book) {
+      if (record.dropped == null && record.placed == null && record.order.invalid && !record.order.fixed) {
+        if (record.order.d <= day) {
+          drop(record, "Replanned");
+        }
+      }
+    }
+  }
   function drop(record, reason) {
     const { order } = record;
     record.dropped = clock;
@@ -955,6 +965,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   saveVersion("Opening plan");
   link(start.stock, 0);
   return {
+    retryInvalid,
     mats,
     sequence,
     openHours,

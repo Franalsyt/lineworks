@@ -308,3 +308,19 @@ test("the morning check respects the master schedule and does not repeat invalid
   );
   assert.ok(invalid.plan.filter((order) => order.invalid).length < 20);
 });
+
+test("a wait after blending does not hold back the next batch", () => {
+  const wait = runFactory(plantWith((c) => (c.mats[2].versions[0].ops[0].wait = 0.25)));
+  assert.ok(wait.kpi.service > 85, "service " + wait.kpi.service);
+});
+
+test("a need is ordered again once its version or supplier is valid", () => {
+  const version = runFactory(plantWith((c) => (c.mats[1].versions[0].from = 4)));
+  assert.ok(
+    version.orders.some((order) => order.m === 1 && !order.invalid && Math.floor(order.made / DAY) === 4),
+  );
+  const vendor = runFactory(plantWith((c) => c.mats[3].vendors.forEach((entry) => (entry.from = 5))));
+  assert.ok(
+    vendor.orders.some((order) => order.m === 3 && !order.invalid && Math.floor(order.made / DAY) === 5),
+  );
+});

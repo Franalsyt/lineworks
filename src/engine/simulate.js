@@ -270,6 +270,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   function morningReplan() {
     receiveTrucks();
+    if (qualityNow()) {
+      planner.retryInvalid(today);
+    }
     const lastPlanned = planner.lastOrder();
     planner.sequence.forEach((material) => {
       const mat = mats[material];
@@ -751,7 +754,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   /** One batch per blend at a time: two half-filled ones could fill the tank and never finish. */
   const waitsForBatch = (job) =>
-    batches.some((batch) => batch.state === "Filling" && batch.m === job.m && batch.id !== job.id);
+    batches.some((batch) => {
+      if (batch.state !== "Filling" || batch.m !== job.m || batch.id === job.id) {
+        return false;
+      }
+      const other = jobs.find(({ id }) => id === batch.id);
+      return other && other.step < other.ops.length; // else its last litres are only resting
+    });
   /** The first job a free line can work on now. */
   const nextJob = (line, suits = () => true) =>
     choose(

@@ -173,9 +173,15 @@ export function loadSession() {
     }
     return true;
   } catch {
-    try {
-      localStorage.setItem("lineworks.unread", localStorage.getItem("lineworks.5"));
-    } catch {}
+    setAside();
     return false;
   }
+}
+
+/** Keeps a copy of a session that cannot be opened, before a new game takes its place. */
+export function setAside() {
+  try {
+    localStorage.setItem("lineworks.unread", localStorage.getItem("lineworks.5"));
+  } catch {}
+  Object.assign(state, { checkpoints: [], imports: [] });
 }

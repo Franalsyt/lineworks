@@ -41,8 +41,8 @@ function bars(line, from, to) {
   return list.filter((bar) => bar.b - bar.a > 240 || WORK.includes(bar.kind));
 }
 
-/** The job on a machine. An idle or waiting line names the job it would like to do. */
-const onMachine = ({ state: doing, job }) => (["Idle", "Off shift"].includes(doing) ? 0 : job);
+/** The job on a machine. An idle line names the job it would like to do. */
+const onMachine = ({ state: doing, job }) => (doing === "Idle" ? 0 : job);
 
 /** Orders still to start on a line at the clock position, in the order this run takes them. */
 export function queueOf(line, run = state.run, time = state.time) {

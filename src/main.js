@@ -5,13 +5,14 @@ import { onFloorPick, toast } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
-import { loadSession, manualNow, recompute, startFresh, state } from "./ui/state.js";
+import { loadSession, manualNow, recompute, setAside, startFresh, state } from "./ui/state.js";
 
 let readable = loadSession();
 try {
   recompute();
 } catch {
   readable = false;
+  setAside();
   startFresh(); // a session this version can no longer run
 }
 state.now = state.run.des.at(state.time);

@@ -66,9 +66,10 @@ export const FIELD_NAMES = {
 const HEADINGS = {
   document: ["document", "doc", "order", "ordernumber", "orderno", "number", "po", "so", "id"],
   type: ["type", "element", "ordertype", "documenttype"],
+  // The most specific name comes first: a table can hold an order date and a due date.
   material: ["material", "materialcode", "product", "sku", "item", "article", "code"],
-  date: ["date", "duedate", "due", "day", "deliverydate", "requireddate"],
-  quantity: ["quantity", "qty", "freestock", "stock", "unrestricted", "amount", "ordered"],
+  date: ["duedate", "due", "deliverydate", "requireddate", "date", "day"],
+  quantity: ["freestock", "unrestricted", "quantity", "qty", "amount", "ordered", "stock"],
   unit: ["unit", "uom", "unitofmeasure"],
   received: ["received", "alreadyreceived", "goodsreceipt", "delivered"],
   reference: ["reference", "ref", "refersto", "purchaseorder"],

@@ -72,6 +72,7 @@ import { download, exportEvents, exportReport } from "./exports.js";
 function isFull() {
   const full = state.draft.orders.length >= 300;
   if (full) {
+    dialogEl.close();
     toast("A scenario holds 300 demand lines and receipts at most.");
   }
   return full;

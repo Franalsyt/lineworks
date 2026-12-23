@@ -198,17 +198,36 @@ export function importAction(action, first) {
         keepSales: state.scene > 0,
       });
       checkConfig(prepareConfig(clone(draft))); // what cannot be saved is not taken over
-      const { kind, name, start, text, mapping } = work;
+      const { kind, start, text, mapping } = work;
       const rejected = rows.filter((entry) => entry.error).length;
       const at = new Date().toISOString();
       const done = rows.filter((entry) => entry.value).length;
-      state.imports.push({ kind, name, start, text, mapping, at, steps, lines, rows: done, rejected });
+      state.imports.push({
+        kind,
+        name: work.name,
+        start,
+        text,
+        mapping,
+        at,
+        steps,
+        lines,
+        rows: done,
+        rejected,
+      });
       state.imports = state.imports.slice(-10); // the last ten, so a save file stays small
       state.draft = draft;
       dialogEl.close();
       renderDesk();
       keepSession();
-      toast(done + " rows added to your edits. Run MRP or replan to use them.");
+      const has = (type, m) => draft.orders.some((line) => line.type === type && line.m === m);
+      const twice = kind === "receipts" && rows.find(({ value }) => value?.type === 3 && has(6, value.m));
+      if (twice) {
+        const name = MATERIAL_NAMES[twice.value.m];
+        const text = `A shipping notice and a purchase order for ${name} are both open. If they are the same delivery, delete one of them: both count as supply.`;
+        openDialog("Imported, please check", "<p>" + text + "</p>" + dialogActions(""));
+      } else {
+        toast(done + " rows added to your edits. Run MRP or replan to use them.");
+      }
     } catch (error) {
       openDialog("Not imported", "<p>" + safe(error.message) + "</p>" + dialogActions(""));
     }

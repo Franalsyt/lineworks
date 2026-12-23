@@ -161,3 +161,8 @@ test("a notice without its order, odd words and small decimals are never misread
   assert.equal(readNumber("0.320", true), 0.32);
   assert.equal(readNumber("1,200"), 1200);
 });
+
+test("the most specific heading wins", () => {
+  assert.equal(guessMapping("demand", ["Document", "Date", "Due date", "Material", "Quantity"]).date, 2);
+  assert.equal(guessMapping("stock", ["Material", "Stock", "Unrestricted", "In quality"]).quantity, 2);
+});

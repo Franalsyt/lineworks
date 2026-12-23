@@ -2,6 +2,7 @@ import { LINE_NAMES, MATERIAL_NAMES } from "./catalog.js";
 
 const EPS = 1e-6;
 const NEVER = 99;
+const DAY = 86400;
 
 /**
  * Which customer promises changed between two runs, and why.
@@ -27,8 +28,12 @@ export function movedPromises(before, after, time) {
       const reason = !worse
         ? { why: "Its packs are ready sooner" }
         : changes[0] < -EPS
-          ? { why: "Fewer packs are late, but the last ones leave later" }
-          : findCause(before, after, time, sale);
+          ? {
+              why:
+                "Fewer packs are late, but " +
+                (changes[1] > EPS ? "the last ones leave later" : "more are never delivered"),
+            }
+          : (takenBy(before, after, sale) ?? findCause(before, after, time, sale));
       moved.push({
         id: sale.id,
         m: sale.m,
@@ -64,11 +69,45 @@ function lag(before, after) {
       known.set(job.no, { now, was: pieces(before, job.id), is: now ? pieces(after, now.id) : [] });
     }
     const { now, was, is } = known.get(job.no);
-    if (now?.finishAt <= t && !now.closedFrom) {
+    // Behind for a moment, but done in time all the same: not the cause.
+    if (now?.finishAt <= Math.max(t, job.finishAt ?? 0) && !now.closedFrom) {
       return false;
     }
     return until(is, t) < until(was, t) - 1;
   };
+}
+
+/** If no fewer packs were made in time, another sale took them: names it, else null. */
+function takenBy(before, after, sale) {
+  const was = before.sales.find(({ id }) => id === sale.id);
+  const received = (run, t) =>
+    run.des.series[sale.m].reduce((sum, { t: at, q }) => sum + (at <= t && q > 0 ? q : 0), 0);
+  const days = [sale.d + 1, was.finished == null ? 28 : was.finished + 1].map((day) => day * DAY);
+  if (days.some((t) => received(after, t) < received(before, t) - EPS)) {
+    return null;
+  }
+  const shipped = (run, t) => {
+    const perSale = new Map();
+    for (const truck of run.des.trucks) {
+      for (const item of truck.kind === "Outbound" && truck.t <= t ? truck.items : []) {
+        if (item.m === sale.m && item.sale) {
+          perSale.set(item.sale, (perSale.get(item.sale) ?? 0) + item.q);
+        }
+      }
+    }
+    return perSale;
+  };
+  for (const t of days) {
+    const old = shipped(before, t);
+    const gains = [...shipped(after, t)]
+      .map(([id, q]) => [id, q - (old.get(id) ?? 0)])
+      .filter(([id, gain]) => id !== sale.id && gain > EPS)
+      .sort((a, b) => b[1] - a[1]);
+    if (gains.length) {
+      return { why: gains[0][0] + " takes its packs" };
+    }
+  }
+  return null;
 }
 
 /** The first moment its work should have gone on, and what the line did instead. */
