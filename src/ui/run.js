@@ -4,6 +4,7 @@ import { createScenario } from "../engine/scenarios.js";
 import { dialogEl } from "./dom.js";
 import { oneDecimal, percent, timestamp } from "./format.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
+import { lastMoved } from "./board.js";
 import { SERVICE_GOALS } from "./metrics.js";
 import { renderHeader } from "./header.js";
 import { renderDesk } from "./desk.js";
@@ -140,7 +141,7 @@ export function runMrp(replay = false, confirmed = false) {
 }
 
 /**
- * Adds a decision at the clock position and runs the plan again. Everything before that moment
+ * Adds a decision, or several, at the clock position and runs the plan again. Everything before that moment
  * stays as it is; decisions made later are removed, after asking.
  */
 export function decide(decision, message, confirmed = false) {
@@ -155,11 +156,15 @@ export function decide(decision, message, confirmed = false) {
   dialogEl.close();
   try {
     const { opening } = currentGame();
-    const game = { opening, decisions: [...clone(kept), { t, ...decision }] };
+    const game = {
+      opening,
+      decisions: [...clone(kept), ...[decision].flat().map((entry) => ({ t, ...entry }))],
+    };
     const edited = !sameData(state.config, state.draft);
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
     refreshAll();
-    toast(message);
+    const later = lastMoved().list.filter((entry) => entry.later).length;
+    toast(message + (later ? ` · ${later} ${later === 1 ? "promise" : "promises"} later, see Schedule` : ""));
     if (decision.type === "replan" && state.run.issues.length) {
       issuesDialog();
     }

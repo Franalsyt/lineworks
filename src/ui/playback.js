@@ -196,7 +196,7 @@ export function renderTimeline() {
 export function drawRail() {
   const rail = byId("rail");
   const context = rail.getContext("2d");
-  for (let line = 0; line < 3; line++) {
+  for (let line = 0; line < state.run.des.periods.length; line++) {
     for (const period of state.run.des.periods[line]) {
       if (period.d === state.day) {
         context.fillStyle =

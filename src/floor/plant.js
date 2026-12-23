@@ -597,8 +597,8 @@ export function buildPlant() {
       box(side * 0.375, -0.57, 0, 0.061, 0.3, 0.522, INK);
     }
   });
-  const bodies = [GREEN, ORANGE, GREEN].map((color) => part(() => torso(color)));
-  const arms = [GREEN, ORANGE, GREEN].map((color) =>
+  const bodies = [GREEN, ORANGE, GREEN, 0x3f8fd0].map((color) => part(() => torso(color)));
+  const arms = [GREEN, ORANGE, GREEN, 0x3f8fd0].map((color) =>
     part(() => {
       cylinder(0, -0.15, 0, 0.061, 0.32, color);
       ball(0, -0.32, 0, 0.064, 0xc9855c);
@@ -607,6 +607,19 @@ export function buildPlant() {
   const leg = part(() => {
     box(0, -0.17, 0, 0.132, 0.36, 0.15, INK, 0.029);
     box(0, -0.31, 0.03, 0.146, 0.11, 0.21, TYRE, 0.026);
+  });
+  const bench = part(() => {
+    for (const x of [-0.6, 0.6]) {
+      for (const z of [-0.24, 0.24]) {
+        box(x, 0.4, z, 0.07, 0.8, 0.07, SLATE);
+      }
+    }
+    box(0, 0.82, 0, 1.36, 0.07, 0.62, WOOD, 0.015);
+    box(0, 0.25, 0, 1.22, 0.04, 0.48, STEEL);
+    box(-0.48, 1.0, -0.12, 0.28, 0.28, 0.24, CARD, 0.02);
+    box(0, 1.12, -0.29, 1.3, 0.05, 0.05, SLATE);
+    box(0.52, 0.99, -0.29, 0.05, 0.28, 0.05, SLATE);
+    box(-0.62, 0.99, -0.29, 0.05, 0.28, 0.05, SLATE);
   });
   const board = part(() => {
     for (const x of [-0.72, 0.72]) {
@@ -710,6 +723,7 @@ export function buildPlant() {
     foreArm,
     grip,
     bodies,
+    bench,
     board,
     cards,
     arms,

@@ -3,7 +3,7 @@ import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, options, reportEl } from "./dom.js";
 import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
-import { materialNames, state, storesOf } from "./state.js";
+import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
   CURRENT_COLOR,
@@ -20,6 +20,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
+import { boardSheets } from "./board.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
@@ -47,7 +48,7 @@ export function lateOrdersSheet() {
 }
 
 export function delaySheet() {
-  const lines = LINE_NAMES.map((name, line) => ({ i: line, l: name, hrs: 0, mats: {} }));
+  const lines = lineNames().map((name, line) => ({ i: line, l: name, hrs: 0, mats: {} }));
   state.run.snap.forEach((snap) =>
     snap.lines.forEach((stats, line) => {
       lines[line].hrs += stats.starved;
@@ -96,7 +97,7 @@ export function scheduleView() {
   let grid =
     '<div class="scroll"><div class="strip"><span>Day</span>' +
     DAY_LABELS.map((label, day) => button("day:" + day, day + 1, "day", label)).join("");
-  LINE_NAMES.forEach((name, line) => {
+  lineNames().forEach((name, line) => {
     grid += button("line:" + line, name, "link");
     DAY_LABELS.forEach((label, day) => {
       const stats = state.run.snap[day].lines[line];
@@ -163,6 +164,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
+  html += boardSheets();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -423,7 +425,7 @@ export function compareView() {
     "Line utilization",
     table(
       ["Line", "Baseline", "Current", "Blocked (h)", "Waiting days"],
-      LINE_NAMES.map((name, line) => {
+      lineNames().map((name, line) => {
         const utilization = (run) =>
           percent(
             (100 * run.usage[line].reduce((total, hours) => total + hours, 0)) /

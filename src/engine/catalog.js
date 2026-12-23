@@ -87,7 +87,7 @@ export const MATERIALS = [
 
 /** The materials a line makes, one per product: level 2 on blending, 1 on filling, 0 on packing. */
 export const madeOn = (line, count) =>
-  MATERIALS.flatMap((material, m) => (m < count && material.level === 2 - line ? [m] : []));
+  MATERIALS.flatMap((material, m) => (m < count && material.level === Math.max(0, 2 - line) ? [m] : []));
 
 /** Materials of a scenario in planning order: whatever uses a material comes before it. */
 export const planningOrder = (count) =>
@@ -101,7 +101,20 @@ export const UNITS = MATERIALS.map((material) => material.unit);
 
 export const MATERIAL_CODES = MATERIALS.map((material) => material.code);
 
-export const LINE_NAMES = ["Blending", "Filling", "Packing"];
+/** A scenario uses the first ones, as many as it has shifts for. The fourth packs by hand. */
+export const LINE_NAMES = ["Blending", "Filling", "Packing", "Hand packing"];
+
+/** The products that share a line, in the order of the cleaning table. */
+export const FLAVOURS = ["Orange", "Lemon"];
+
+/** How a free line chooses its next job. A sequence set by the player comes first. */
+export const DISPATCH_RULES = {
+  due: "Earliest due date",
+  campaign: "Same flavour first",
+  orange: "Orange first",
+  lemon: "Lemon first",
+  short: "Shortest job first",
+};
 
 export const ELEMENT_NAMES = [
   "Sales order",
@@ -116,4 +129,11 @@ export const ELEMENT_NAMES = [
   "Process order",
 ];
 
-export const SCENARIO_NAMES = ["Sandbox", "Rush order", "Late supplier", "Short shifts", "Two flavours"];
+export const SCENARIO_NAMES = [
+  "Sandbox",
+  "Rush order",
+  "Late supplier",
+  "Short shifts",
+  "Two flavours",
+  "Scarce lines",
+];

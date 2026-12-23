@@ -110,7 +110,7 @@ export function createScenario(scene = 0) {
   addOrder(3, 4, 2, 900);
   addOrder(6, 5, 4, 320);
   addOrder(5, 3, 7, 160);
-  const shifts = LINE_NAMES.map(() => ({ hours: 8, out: -1, span: 1, weekend: false }));
+  const shifts = LINE_NAMES.slice(0, 3).map(() => ({ hours: 8, out: -1, span: 1, weekend: false }));
   if (scene === 1) {
     addOrder(0, 0, 8, 425);
   }
@@ -125,8 +125,11 @@ export function createScenario(scene = 0) {
     shifts[1].span = 3;
   }
   const config = { mats, orders, shifts, scene, limits: [320, 720, 640] };
-  if (scene === 4) {
+  if (scene >= 4) {
     addLemon(config, addOrder);
+  }
+  if (scene === 5) {
+    addScarceLines(config);
   }
   return config;
 }
@@ -181,4 +184,43 @@ function addLemon({ mats, limits }, addOrder) {
   const lemon = MATERIALS.findIndex((material) => material.flavour === "Lemon" && material.finished);
   LEMON_SALES.forEach(([day, qty]) => addOrder(0, lemon, day, qty));
   LEMON_FORECAST.forEach(([day, qty]) => addOrder(1, lemon, day, qty));
+}
+
+/**
+ * Stage 3: what the lines share. `plant` holds the cleaning hours per line (from flavour, to
+ * flavour), the number of cleaning units, the crew on site and the people each line needs. A
+ * fourth line packs by hand: slower, with a short setup, and one person is enough.
+ */
+function addScarceLines(config) {
+  config.shifts.push({ hours: 8, out: -1, span: 1, weekend: false });
+  config.plant = {
+    clean: [
+      [
+        [0, 0.75],
+        [1, 0],
+      ],
+      [
+        [0, 0.5],
+        [0.75, 0],
+      ],
+      [
+        [0, 0.25],
+        [0.25, 0],
+      ],
+      [
+        [0, 0],
+        [0, 0],
+      ],
+    ],
+    cleaners: 1,
+    crew: 5,
+    needs: [1, 2, 2, 1],
+  };
+  config.mats.forEach((mat, m) => {
+    if (MATERIALS[m].finished) {
+      for (const version of mat.versions) {
+        version.ops[0].alt = { line: 3, rate: Math.round(version.ops[0].rate * 0.4), setup: 0.25 };
+      }
+    }
+  });
 }

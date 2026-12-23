@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import { DISPATCH_RULES, ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { IMPORT_KINDS } from "../engine/imports.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { DAY, DAY_LABELS } from "./format.js";
@@ -108,6 +108,8 @@ const FIELDS = {
   reject: ["orders"],
   move: ["order", "d", "q"],
   replan: ["config"],
+  sequence: ["line", "orders"],
+  dispatch: ["rule"],
 };
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
@@ -118,6 +120,8 @@ function checkDecision(decision) {
   assertValid(Array.isArray(orders) && [...orders, order].every((no) => typeof no === "string"));
   assertValid([...orders, order].every((no) => CODE.test(no)));
   assertValid(Number.isInteger(d) && Number.isFinite(q));
+  assertValid(decision.type !== "sequence" || (LINE_NAMES[decision.line] && orders.length <= 300));
+  assertValid(decision.type !== "dispatch" || Object.hasOwn(DISPATCH_RULES, decision.rule));
 }
 
 /** Only known words, codes and plain numbers may enter from a file: texts end up in the page. */
@@ -132,15 +136,26 @@ function checkValues(value, key = "") {
   }
 }
 
+function checkPlant(plant, lines) {
+  if (plant === undefined) {
+    return;
+  }
+  const whole = (value, least) => Number.isInteger(value) && value >= least;
+  assertValid(whole(plant.crew, 1) && whole(plant.cleaners, 1));
+  assertValid(plant.needs?.length === lines && plant.needs.every((people) => whole(people, 0)));
+  assertValid(plant.clean?.length === lines && plant.clean.flat(2).length === 4 * lines);
+  assertValid(plant.clean.every((rows) => rows.every((row) => row.length === 2 && row.every((h) => h >= 0))));
+}
+
 /** Throws unless planning data has the structure the engine and the screens expect. */
 function checkConfig(config) {
   assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
   // Only made materials have a store of their own; the others have no limit (null).
   checkValues({ ...config, limits: config.limits.filter((limit) => limit !== null) });
   const count = config.mats.length;
-  assertValid(count === (config.scene === 4 ? 11 : 6));
+  assertValid(count === (config.scene >= 4 ? 11 : 6));
   const known = (material) => Number.isInteger(material) && material >= 0 && material < count;
-  assertValid(config.shifts.length === 3 && !(config.orders.length > 300));
+  assertValid(config.shifts.length === (config.scene >= 5 ? 4 : 3) && !(config.orders.length > 300));
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
   config.mats.forEach((mat, material) => {
     assertValid([mat.back ?? 0, mat.ahead ?? 0].every((n) => Number.isInteger(n) && n >= 0 && n < 28));
@@ -155,7 +170,8 @@ function checkConfig(config) {
     assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
     mat.versions.forEach((version) => {
       assertValid(version.ops.length && !(version.ops.length > 4));
-      assertValid(!version.ops.some((op) => op.rate < 1 || !LINE_NAMES[op.line]));
+      const line = ({ line, rate, setup }) => config.shifts[line] && rate >= 1 && setup >= 0;
+      assertValid(version.ops.every((op) => line(op) && (op.alt === undefined || line(op.alt))));
       assertValid(
         !version.bom.some(
           (item) => !known(item.m) || MATERIALS[item.m].level <= MATERIALS[material].level || item.q < 0,
@@ -174,6 +190,7 @@ function checkConfig(config) {
       MATERIALS[material].store ? Number.isInteger(limit) && limit >= 1 && limit <= 99999 : limit === null,
     ),
   );
+  checkPlant(config.plant, config.shifts.length);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);

@@ -1,4 +1,4 @@
-import { MATERIAL_NAMES, madeOn } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIAL_NAMES, madeOn } from "../engine/catalog.js";
 import { clone } from "../engine/util.js";
 import { configAt, orderStatus, prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
@@ -75,6 +75,9 @@ export function adoptGame(game, run, keepDraft = false) {
   if (state.material >= state.config.mats.length) {
     state.material = 1; // the scenario before this one had more materials
   }
+  if (state.line >= state.config.shifts.length) {
+    state.line = 1;
+  }
   if (state.orderFilter >= state.config.mats.length) {
     state.orderFilter = -1;
   }
@@ -88,6 +91,9 @@ export const isChallengeSale = (line) =>
 
 /** The names of the materials in this scenario, by index. */
 export const materialNames = () => MATERIAL_NAMES.slice(0, state.config.mats.length);
+
+/** The names of the lines in this scenario, by index. */
+export const lineNames = () => LINE_NAMES.slice(0, state.config.shifts.length);
 
 /** The stores a line fills, one per product. */
 export const storesOf = (line) => madeOn(line, state.config.mats.length);
@@ -114,7 +120,8 @@ export function saveSession() {
 
 /** Two plants with different products cannot be compared: then this one's opening plan is the baseline. */
 export function matchBaseline() {
-  if (state.base.opening.mats.length !== state.opening.mats.length) {
+  const [old, now] = [state.base.opening, state.opening];
+  if (old.mats.length !== now.mats.length || old.shifts.length !== now.shifts.length) {
     state.base = { opening: clone(state.opening), decisions: [] };
     state.baseRun = null;
   }

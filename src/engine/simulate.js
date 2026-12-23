@@ -1,4 +1,4 @@
-import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
+import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { createPlanner } from "./planning.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
 
@@ -34,6 +34,9 @@ export const simulate = (config) => run(config).result;
  *   move   { order: no, d, q } change a proposal and fix it
  *   reject { orders: [no] }   leave the need open until the next replan
  *   replan { config }         plan again from the actual state, with new data if given
+ *   dispatch { rule }         how a free line chooses its next job, see DISPATCH_RULES
+ *   sequence { line, orders: [no] } these jobs first on this line, in this order. A job without
+ *     components is skipped until they are there. Work under way is not interrupted.
  * capture: times at which to record the whole factory state and its fingerprint.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
@@ -54,6 +57,10 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
 
 function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const planner = createPlanner(config, { numbered });
+  const LINES = LINE_NAMES.slice(0, config.shifts.length);
+  const FLOW = [2, 3, 1, 0].filter((line) => LINES[line]); // the line nearest to the customer first
+  /** Cleaning, crew and the cleaning unit, in force now. Without it the lines share nothing. */
+  const plantNow = () => planner.settings().plant;
   const { mats, openHours, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
   const { sales, reservations, gross, supply, projected, load, capacity } = planner;
   const stock = mats.map((mat) => mat.stock);
@@ -61,7 +68,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const held = mats.map(() => 0);
   const movements = [];
   const snapshots = [];
-  const usage = LINE_NAMES.map(() => times(28));
+  const usage = LINES.map(() => times(28));
   let today = 0;
   // ---- Execution (discrete events) ----
   const limits = config.limits || [320, 720, 640];
@@ -80,14 +87,14 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   });
   const beltFor = (material) => belts[MATERIALS[material].belt?.id];
   const series = mats.map(() => []);
-  const periods = LINE_NAMES.map(() => []);
+  const periods = LINES.map(() => []);
   const trucks = [];
   const blocks = [];
   const starvations = [];
   const units = mats.map(() => []);
   const lots = mats.map(() => []);
   const lotHead = mats.map(() => 0);
-  const machines = LINE_NAMES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
+  const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
   const staging = [];
   const resting = [];
   let now = 0;
@@ -391,12 +398,118 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     unloadStaging();
   }
+  // ---- What the player decides about the order of work ----
+  let rule = "due";
+  const sequences = LINES.map(() => []); // per line, order numbers
+  const lineOf = new Map(); // order number to the line the player chose
+  const numberOf = (job) => planner.recordOf(job).no;
+  /** Can this line do the next operation of the job, and is it meant to? */
+  function fits(job, line) {
+    const op = job.ops[job.step];
+    if (!op || (op.line !== line && op.alt?.line !== line)) {
+      return false;
+    }
+    const chosen = op.alt && lineOf.get(numberOf(job));
+    return chosen == null || chosen === line;
+  }
+  function setSequence(line, numbers) {
+    if (!LINES[line]) {
+      throw Error("There is no such line.");
+    }
+    for (const no of numbers) {
+      const job = jobs.find((candidate) => numberOf(candidate) === no && candidate.finish == null);
+      const op = job?.ops[job.step];
+      if (!op) {
+        throw Error("Order " + no + " has no work left to schedule.");
+      }
+      if (op.line !== line && op.alt?.line !== line) {
+        throw Error(LINES[line] + " cannot make order " + no + ".");
+      }
+      if (machines.some((machine, k) => machine.job === job && k !== line)) {
+        throw Error("Order " + no + " is already on a machine.");
+      }
+    }
+    sequences.forEach((list, k) => (sequences[k] = list.filter((no) => !numbers.includes(no))));
+    sequences[line] = [...numbers];
+    numbers.forEach((no) => lineOf.set(no, line));
+  }
+  const hoursLeft = (job) => sum(job.ops.slice(job.step), (op) => op.setup + job.q / op.rate);
+  /** The job a free line takes from those it can do now: the player's sequence, then the rule. */
+  function choose(candidates, line) {
+    if (candidates.length < 2) {
+      return candidates[0];
+    }
+    const rank = (job) => {
+      const place = sequences[line].indexOf(numberOf(job));
+      return place < 0 ? Infinity : place;
+    };
+    const planned = candidates.filter((job) => rank(job) < Infinity).sort((a, b) => rank(a) - rank(b));
+    if (planned.length || rule === "due") {
+      return planned[0] ?? candidates[0];
+    }
+    const flavour = (job) => MATERIALS[job.m].flavour;
+    if (rule === "short") {
+      return candidates.reduce((best, job) => (hoursLeft(job) < hoursLeft(best) - EPS ? job : best));
+    }
+    if (rule === "campaign") {
+      const same = candidates.find((job) => flavour(job) === machines[line].last);
+      return same && same.d <= candidates[0].d + 4 ? same : candidates[0]; // but not for ever
+    }
+    const wanted = rule === "orange" ? FLAVOURS[0] : FLAVOURS[1];
+    return candidates.find((job) => flavour(job) === wanted) ?? candidates[0];
+  }
+  // ---- Crew and cleaning unit ----
+  const wantsPeople = (machine) => ["Cleaning", "Setup", "Running"].includes(machine.phase);
+  /**
+   * Gives the crew and the cleaning unit to the lines that can use them now. A line keeps its
+   * people while it works and frees them when it is stuck, idle or closed. A cleaning that has
+   * begun keeps the cleaning unit until it is done.
+   */
+  function allocate(plant, onShift) {
+    const need = (line) => Math.min(plant.needs[line], plant.crew);
+    machines.forEach((machine, line) => {
+      machine.cleaner &&= machine.phase === "Cleaning";
+      // A line that goes straight from its last unit into cleaning queues for the cleaning unit.
+      const ready = machine.phase !== "Cleaning" || machine.cleaner;
+      machine.crewed &&= onShift[line] && wantsPeople(machine) && ready;
+    });
+    let free = plant.crew - sum(machines, (machine, line) => (machine.crewed ? need(line) : 0));
+    let units = plant.cleaners - machines.filter((machine) => machine.cleaner).length;
+    for (const line of FLOW) {
+      const machine = machines[line];
+      if (machine.crewed || !onShift[line] || !wantsPeople(machine) || need(line) > free) {
+        continue;
+      }
+      if (machine.phase === "Cleaning" && !machine.cleaner) {
+        if (units < 1) {
+          continue;
+        }
+        units--;
+        machine.cleaner = true;
+      }
+      free -= need(line);
+      machine.crewed = true;
+    }
+  }
   function startJob(job, line) {
     const machine = machines[line];
-    const op = job.ops[job.step];
+    let op = job.ops[job.step];
+    if (op.line !== line) {
+      const { alt, hrs, ...main } = op; // on the other line this time
+      const back = { line: main.line, rate: main.rate, setup: main.setup };
+      op = { ...main, ...alt, alt: back, hrs: alt.setup + job.q / alt.rate };
+      job.ops[job.step] = op;
+    }
+    const { flavour } = MATERIALS[job.m];
+    const plant = plantNow();
+    const clean = plant && machine.last ? FLAVOURS.indexOf(machine.last) : -1;
+    const hours = clean < 0 ? 0 : plant.clean[line][clean][FLAVOURS.indexOf(flavour)];
+    if (plant) {
+      machine.last = flavour;
+    }
     machine.job = job;
-    machine.remaining = op.setup * HOUR;
-    machine.phase = "Setup";
+    machine.remaining = (hours || op.setup) * HOUR;
+    machine.phase = hours ? "Cleaning" : "Setup";
     machine.part = null;
     if (job.start == null) {
       job.start = today;
@@ -410,13 +523,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   /** The first job a free line can work on now. */
   const nextJob = (line, suits = () => true) =>
-    queue.find(
-      (job) =>
-        !job.begun &&
-        job.at <= now + EPS &&
-        job.ops[job.step]?.line === line &&
-        !missingComponent(job, cycleQty(job)) &&
-        suits(job),
+    choose(
+      queue.filter(
+        (job) =>
+          !job.begun &&
+          job.at <= now + EPS &&
+          fits(job, line) &&
+          !missingComponent(job, cycleQty(job)) &&
+          suits(job),
+      ),
+      line,
     );
   /** Two flavours only: a line that waits too long changes to the other one. */
   function changeFlavour(machine, line) {
@@ -454,6 +570,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       return;
     }
     const job = machine.job;
+    if (machine.phase === "Cleaning") {
+      machine.phase = "Setup";
+      machine.remaining = job.ops[job.step].setup * HOUR;
+      return;
+    }
     if (machine.phase === "Setup") {
       machine.phase = "Ready";
       return;
@@ -587,13 +708,15 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       inspection,
       lots: lots.map((list, material) => list.slice(lotHead[material])),
       belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
-      machines: machines.map(({ job, part, remaining, phase, waitSince = null }) => ({
+      machines: machines.map(({ job, part, remaining, phase, waitSince = null, ...shared }) => ({
         job: job && orderNo(job),
         part: plain(part),
         remaining,
         phase,
         ...(mixed && { waitSince }),
+        ...(plantNow() && shared),
       })),
+      ...((rule !== "due" || lineOf.size) && { rule, sequences, lineOf: [...lineOf] }),
       resting: resting.map(plain),
       staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
       queue: queue.map(orderNo),
@@ -639,13 +762,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const dayStart = day * DAY;
     const dayEnd = dayStart + DAY;
     now = dayStart;
-    const opens = LINE_NAMES.map((_, line) => shiftStart(line, day));
-    const closes = LINE_NAMES.map((_, line) => shiftEnd(line, day));
+    const opens = LINES.map((_, line) => shiftStart(line, day));
+    const closes = LINES.map((_, line) => shiftEnd(line, day));
     const morning = Math.min(dayStart + 6 * HOUR, ...opens);
     const shipping = Math.min(dayEnd - 0.01, Math.max(dayStart + 17 * HOUR, ...closes));
     let received = false;
     let shipped = false;
-    lineStats = LINE_NAMES.map((_, line) => ({
+    lineStats = LINES.map((_, line) => ({
       jobs: [],
       wait: [],
       starved: 0,
@@ -656,11 +779,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       used: 0,
       done: 0,
       setup: 0,
+      ...(plantNow() && { clean: 0, noCrew: 0, noCleaner: 0 }),
     }));
     // On the same day orange goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
-    const decide = ({ type, orders: numbers, order, d, q, config: next }) => {
+    const decide = ({ type, orders: numbers, order, d, q, config: next, line, rule: wanted }) => {
       planner.at(now, today, received);
       const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });
       if (type === "place") {
@@ -673,6 +797,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         replan({ why: "Rejected " + numbers.join(", ") });
       } else if (type === "replan") {
         replan({ next, forgetRejected: true, why: "Replanned" });
+      } else if (type === "sequence") {
+        setSequence(line, numbers);
+      } else if (type === "dispatch") {
+        if (!Object.hasOwn(DISPATCH_RULES, wanted)) {
+          throw Error("Unknown rule " + wanted);
+        }
+        rule = wanted;
       } else {
         throw Error("Unknown decision " + type);
       }
@@ -688,7 +819,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         releaseJobs();
         received = true;
       }
-      for (let line = 0; line < 3; line++) {
+      for (let line = 0; line < LINES.length; line++) {
         const machine = machines[line];
         if (machine.phase === "Running" && machine.remaining <= EPS) {
           lineStats[line].done += machine.part.q;
@@ -716,7 +847,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         for (const machine of machines) {
           tryTransfer(machine);
         }
-        for (const line of [2, 1, 0]) {
+        for (const line of FLOW) {
           const machine = machines[line];
           if (!onShift[line]) {
             machine.waitSince = null;
@@ -743,6 +874,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
       }
       queue = queue.filter((job) => job.step < job.ops.length);
+      const plant = plantNow();
+      if (plant) {
+        allocate(plant, onShift);
+      }
+      /** Time counts for a machine: the line is open and has the people and tools it needs. */
+      const working = LINES.map((_, line) => onShift[line] && (!plant || machines[line].crewed));
       // The player decides on what the screens show: the state after everything due at this time.
       if (waiting.length && waiting[0].t <= now) {
         while (waiting.length && waiting[0].t <= now) {
@@ -771,11 +908,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (!shipped) {
         consider(shipping);
       }
-      for (let line = 0; line < 3; line++) {
+      for (let line = 0; line < LINES.length; line++) {
         consider(opens[line]);
         consider(closes[line]);
         const machine = machines[line];
-        if (onShift[line] && machine.remaining > EPS) {
+        if (working[line] && machine.remaining > EPS) {
           consider(now + machine.remaining);
         }
         if (onShift[line] && machine.waitSince != null) {
@@ -798,7 +935,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (elapsed <= 0) {
         throw Error("Event clock stalled");
       }
-      for (let line = 0; line < 3; line++) {
+      for (let line = 0; line < LINES.length; line++) {
         const machine = machines[line];
         let job = machine.job;
         const stats = lineStats[line];
@@ -810,14 +947,23 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         } else {
           if (!job) {
             job = queue.find(
-              (candidate) =>
-                !candidate.begun && candidate.at <= now + EPS && candidate.ops[candidate.step]?.line === line,
+              (candidate) => !candidate.begun && candidate.at <= now + EPS && fits(candidate, line),
             );
           }
           if (job && !stats.jobs.includes(job.id)) {
             stats.jobs.push(job.id);
           }
-          if (state === "Setup" || state === "Running") {
+          if (wantsPeople(machine) && !working[line]) {
+            const { crew, needs, cleaners } = plant;
+            const busy = sum(machines, (other, k) => (other.crewed ? Math.min(needs[k], crew) : 0));
+            const cleaning = machines.filter((other) => other.cleaner).length;
+            const people = Math.min(needs[line], crew) > crew - busy;
+            const cleaner = state === "Cleaning" && !machine.cleaner && cleaning >= cleaners;
+            state = cleaner && !people ? "No cleaner" : "No crew";
+            stats[state === "No crew" ? "noCrew" : "noCleaner"] += elapsed / HOUR;
+          } else if (state === "Cleaning") {
+            stats.clean += elapsed / HOUR;
+          } else if (state === "Setup" || state === "Running") {
             stats.used += elapsed / HOUR;
             usage[line][day] += elapsed / HOUR;
             if (state === "Setup") {
@@ -852,7 +998,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           }
         }
         logPeriod(line, now, nextTime, state, job, machine.part, material, qty, machine.remaining);
-        if (onShift[line] && machine.remaining > 0) {
+        if (working[line] && machine.remaining > 0) {
           machine.remaining = Math.max(0, machine.remaining - elapsed);
         }
       }
@@ -984,13 +1130,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     overload: 0,
   };
   kpi.overload = sum(
-    LINE_NAMES.map((_, line) => line),
+    LINES.map((_, line) => line),
     (line) =>
       sum(
         times(28, (day) => Math.max(0, load[line][day] - capacity[line][day])),
         (hours) => hours,
       ),
   );
+  if (plantNow()) {
+    const hours = (key) => sum(snapshots, (snap) => sum(snap.lines, (line) => line[key]));
+    Object.assign(kpi, { clean: hours("clean"), noCrew: hours("noCrew") + hours("noCleaner") });
+  }
   const result = {
     des,
     snap: snapshots,

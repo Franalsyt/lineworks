@@ -1,4 +1,5 @@
 import {
+  FLAVOURS,
   ELEMENT_NAMES,
   LINE_NAMES,
   MATERIALS,
@@ -12,7 +13,7 @@ import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, options } from "./dom.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
-import { isManual, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
+import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
   DIVIDER,
   checkboxField,
@@ -132,17 +133,17 @@ export function weekCheck() {
     ]),
   );
   const short = weeks.flatMap(({ lowest }, k) => (lowest < 0 ? [k + 1] : []));
-  const over = LINE_NAMES.flatMap((name, line) => {
+  const over = lineNames().flatMap((name, line) => {
     const list = weeks.flatMap(({ hours }, k) =>
       hours[line].planned > hours[line].open + 0.05 ? [k + 1] : [],
     );
     return list.length ? [name + " needs more hours than it has in week " + list.join(", ") + "."] : [];
   });
   return (
-    table(["Week", "Need", "Make", "Stock", "Blend", "Fill", "Pack"], rows).replace(
-      "<table>",
-      '<table class="weeks">',
-    ) +
+    table(
+      ["Week", "Need", "Make", "Stock", ...["Blend", "Fill", "Pack", "Hand"].slice(0, lineNames().length)],
+      rows,
+    ).replace("<table>", '<table class="weeks">') +
     note(
       [
         ...(short.length ? ["The plan runs short of packs in week " + short.join(", ") + "."] : []),
@@ -306,12 +307,27 @@ export function materialTab() {
       .map((op, k) => {
         const opPath = versionPath + ".ops." + k;
         return (
-          selectField("Operation " + (k + 1), opPath + ".line", LINE_NAMES) +
+          selectField("Operation " + (k + 1), opPath + ".line", lineNames()) +
           numberField("Run rate", opPath + ".rate", unit + " / hr", 1, 1, 20000, "", 5) +
           pair(
             numberField("Setup", opPath + ".setup", "hours", 0.25, 0, 40),
             numberField("Wait", opPath + ".wait", "hours", 0.25, 0, 96),
           ) +
+          (op.alt
+            ? pair(
+                numberField(
+                  LINE_NAMES[op.alt.line],
+                  opPath + ".alt.rate",
+                  unit + " / hr",
+                  1,
+                  1,
+                  20000,
+                  "",
+                  5,
+                ),
+                numberField("Setup there", opPath + ".alt.setup", "hours", 0.25, 0, 40),
+              )
+            : "") +
           (version.ops.length > 1 ? button("delOp:" + k, "Remove operation", "link bad wide") : "")
         );
       })
@@ -377,7 +393,9 @@ export function linesTab() {
   const unusedShortage = stats.wait[0];
   let html =
     '<div class="segments">' +
-    LINE_NAMES.map((name, k) => button("line:" + k, name, state.line === k ? "selected" : "")).join("") +
+    lineNames()
+      .map((name, k) => button("line:" + k, name, state.line === k ? "selected" : ""))
+      .join("") +
     "</div>";
   html += '<div id="watchLine" class="pane">' + lineStatus(state.line) + "</div>";
   if (!state.view) {
@@ -417,6 +435,39 @@ export function linesTab() {
   ]);
   if (shift.out >= 0) {
     html += numberField("Shutdown length", path + "span", "days", 1, 1, 28);
+  }
+  const { plant } = state.draft;
+  if (plant) {
+    const { line } = state;
+    html += section(
+      "plant",
+      "Crew and cleaning",
+      "SlidersHorizontal",
+      numberField("People this line needs", "plant.needs." + line, "people", 1, 0, 20) +
+        pair(
+          numberField("Crew on site", "plant.crew", "people", 1, 1, 60),
+          numberField("Cleaning units", "plant.cleaners", "units", 1, 1, 4),
+        ) +
+        FLAVOURS.flatMap((from, a) =>
+          FLAVOURS.flatMap((to, b) =>
+            a === b
+              ? []
+              : [
+                  numberField(
+                    `Cleaning ${from.toLowerCase()} to ${to.toLowerCase()}`,
+                    `plant.clean.${line}.${a}.${b}`,
+                    "hours",
+                    0.25,
+                    0,
+                    24,
+                  ),
+                ],
+          ),
+        ).join("") +
+        note(
+          "A line takes its people when it can work and frees them when it is stuck, idle or closed. Cleaning also needs a cleaning unit.",
+        ),
+    );
   }
   html += DIVIDER + "<h3>Operations</h3>";
   state.draft.mats.forEach((mat, material) => {
