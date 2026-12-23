@@ -1,5 +1,6 @@
 import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { createPlanner } from "./planning.js";
+import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
 
 /**
@@ -16,6 +17,9 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  *
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
  * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
+ *
+ * With `config.site` deliveries do not enter the stores by themselves: site.js keeps the trucks and
+ * the forklifts that bring them in. Without it nothing of that exists.
  *
  * There are two ways in:
  * - simulate(config): fully automatic, exactly the results of the original app.
@@ -102,6 +106,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const lotHead = mats.map(() => 0);
   const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
   const staging = [];
+  const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
   const resting = []; // { unit, turn }: waiting after the last operation
   const rested = new Map(); // those whose wait is over, per way out
   let turns = 0;
@@ -116,7 +121,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const freeSpace = (material) =>
     limits[material] == null
       ? Infinity
-      : Math.max(0, round6(limits[material] - stock[material] - quarantine[material]));
+      : Math.max(0, round6(limits[material] - stock[material] - quarantine[material] - incoming[material]));
   const addLot = (material, qty, lot, index = 0) => {
     if (qty > EPS) {
       lots[material].push({ lot, q: qty, index });
@@ -236,8 +241,33 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
     }
   }
+  const site =
+    config.site &&
+    createSite({
+      settings: planner.site,
+      now: () => now,
+      trucks,
+      limits,
+      freeSpace,
+      incoming,
+      openDay: (day) => day % 7 < 5 || LINES.some((_, line) => openHours(line, day) > 0),
+      postReceipt,
+    });
+  /** A pallet of a delivery is in its store: only now it is stock. */
+  function postReceipt(entry, qty, done) {
+    const receipt = entry.r;
+    moveStock(entry.m, qty, entry.why, planner.label(receipt), entry.lot, entry.index);
+    entry.index = round6(entry.index + qty);
+    receipt.posted = done ? receipt.q : entry.index;
+    if (done) {
+      receipt.finish = today;
+      receipt.finishAt = now;
+    }
+    fillReservations();
+  }
   function receiveTrucks() {
     const items = [];
+    const pallets = []; // with a site, what stays on the truck until a forklift takes it
     planner.at(now, today, false);
     planner.placeDue();
     for (const receipt of receipts) {
@@ -249,7 +279,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         } else {
           items.push({ m: receipt.m, id: receipt.id, q: receipt.q });
         }
-        staging.push({
+        const inside = !site || receipt.kind === "Quality release";
+        (inside ? staging : pallets).push({
           m: receipt.m,
           lot: receipt.id,
           r: receipt,
@@ -259,7 +290,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         });
       }
     }
-    if (items.length) {
+    if (site && items.length) {
+      site.receive(pallets, items);
+    } else if (items.length) {
       const truck = trucks.at(-1);
       if (truck?.t === now && truck.kind === "Inbound") {
         truck.items.push(...items);
@@ -1036,6 +1069,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       ...((rule !== "due" || lineOf.size) && { rule, sequences, lineOf: [...lineOf] }),
       resting: restingUnits().map(plain),
       staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
+      ...(site && { site: site.state() }),
       queue: queue.map(orderNo),
       sales,
       reservations,
@@ -1047,7 +1081,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       usage,
     });
     let history = "";
-    for (const list of [movements, ...periods]) {
+    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits] : [])]) {
       history = hashText(
         history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)),
       );
@@ -1159,6 +1193,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const unitsBefore = lastUnit;
         const movesBefore = movements.length;
         runBatches();
+        if (site) {
+          site.step();
+        }
         runBelts();
         leaveRest();
         for (const machine of machines) {
@@ -1247,6 +1284,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       for (const { unit } of resting) {
         consider(unit.due);
+      }
+      if (site) {
+        site.next(consider);
       }
       for (const batch of batches) {
         if (batch.state === "Testing" || batch.state === "Rework") {
@@ -1437,6 +1477,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     iterations: steps,
     slots: belts.map((belt) => belt.slots),
     events: movements,
+    ...(site && { moves: site.moves, waits: site.waits }),
   };
   const totalSales = sum(sales, (sale) => sale.q);
   const service = totalSales ? round6((100 * onTimeQty) / totalSales) : null;

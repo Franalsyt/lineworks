@@ -167,12 +167,114 @@ function checkBatches(run, configAt, automatic) {
   }
 }
 
+/**
+ * The site: forklifts, door, pallets and store places are never used twice, and a delivery is stock
+ * only after a forklift has brought it in. Times are compared to a millisecond, because a move can
+ * start a millionth of a second before another one ends.
+ */
+function checkSite(run, configAt) {
+  const ms = (t) => Math.round(t * 1000);
+  const { moves, waits, trucks, limit } = run.des;
+  const { site } = configAt(0);
+  const visits = new Map(trucks.filter(({ no }) => no).map((truck) => [truck.no, truck]));
+  for (const move of moves) {
+    const name = "move " + move.no;
+    const hour = (move.a % DAY) / HOUR;
+    assert.ok(move.a < move.b && move.q > 0, name + " takes no time or moves nothing");
+    assert.ok(
+      move.q <= (site.pallet[move.m] || Math.ceil(limit[move.m] / 4)),
+      name + " is more than a pallet",
+    );
+    assert.ok(
+      hour >= site.hours[0] - 1e-6 && hour < site.hours[1],
+      name + " starts while the dock is closed",
+    );
+    const { in: from, out } = visits.get(move.from) ?? {};
+    assert.ok(move.to === "Store" && from != null, `${name} goes from ${move.from} to ${move.to}`);
+    assert.ok(ms(move.a) >= ms(from) && ms(move.b) <= ms(out), name + " is not while its truck is here");
+    // Who else is under way when this one starts, itself included.
+    const same = moves.filter(({ a, b }) => ms(a) <= ms(move.a) && ms(move.a) < ms(b));
+    const lifts = Math.max(...[move.a, move.a - 0.001].map((t) => configAt(t).site.forklifts));
+    assert.ok(same.length <= lifts, `${same.length} moves at once with ${lifts} forklifts`);
+    assert.equal(new Set(same.map(({ lift }) => lift)).size, same.length, name + " shares its forklift");
+    assert.equal(new Set(same.map(({ from }) => from)).size, 1, "two trucks at the door at " + move.a);
+  }
+  checkPlaces(run, moves, ms);
+  checkDeliveries(run, moves, visits, ms);
+  const open = new Map();
+  for (const { a, b, what, why } of waits) {
+    assert.ok(["No free place in the store", "No free door"].includes(why), what + " waits: " + why);
+    assert.ok((b == null || a < b) && a >= (open.get(what) ?? 0) - 1e-6, what + " waits twice at " + a);
+    open.set(what, b ?? Infinity);
+  }
+}
+
+/** Stock, quarantine and what a forklift is bringing never exceed a store. */
+function checkPlaces(run, moves, ms) {
+  run.des.series.forEach((events, m) => {
+    const steps = [
+      ...events.map(({ t, after, inTest }) => ({ t: ms(t), after, inTest })),
+      ...moves.filter((move) => move.m === m).map(({ a, q }) => ({ t: ms(a), coming: q })),
+      ...moves.filter((move) => move.m === m).map(({ b, q }) => ({ t: ms(b), coming: -q })),
+    ].sort((x, y) => x.t - y.t);
+    let [stock, tested, coming] = [0, 0, 0];
+    steps.forEach(({ t, after, inTest, coming: more = 0 }, k) => {
+      stock = after ?? stock;
+      tested = inTest ?? tested;
+      coming += more;
+      if (steps[k + 1]?.t !== t) {
+        const all = stock + tested + coming;
+        assert.ok(
+          all <= run.des.limit[m] + 1e-5,
+          `${all} in the store of ${MATERIALS[m].name} at ${t / 1000}`,
+        );
+      }
+    });
+  });
+}
+
+/** Each delivery enters stock by its moves alone, piece by piece, and is finished when all is in. */
+function checkDeliveries(run, moves, visits, ms) {
+  const key = ({ m, q }, order, t) => [m, q, order, ms(t)].join();
+  const stored = run.des.events.filter(({ q, lot, m, why }) => {
+    const order = q > 0 && lot && run.orders[lot - 1];
+    return order && !order.ops && order.m === m && why !== "Quality release";
+  });
+  const ended = moves.filter(({ b }) => ms(b) < ms(28 * DAY));
+  assert.deepEqual(
+    stored.map((event) => key(event, event.lot, event.t)).sort(),
+    ended.map((move) => key(move, move.order, move.b)).sort(),
+    "stock and forklifts do not agree on what came in",
+  );
+  const sum = (list) => list.reduce((all, { q }) => all + q, 0);
+  for (const order of run.orders.filter(({ ops, kind }) => !ops && kind !== "Quality release")) {
+    const pieces = stored.filter(({ lot }) => lot === order.id);
+    const inside = sum(pieces);
+    pieces.forEach(({ index }, k) => near(index, sum(pieces.slice(0, k)), order.no + " piece " + k));
+    near(inside, order.posted ?? 0, order.no + " in the store");
+    assert.ok(inside <= order.q + 1e-6, order.no + " came in twice");
+    assert.ok(order.finish == null || order.finishAt === pieces.at(-1).t, order.no + " was not all in yet");
+    assert.equal(
+      order.finish != null,
+      inside > order.q - 1e-6,
+      order.no + " is finished too early or too late",
+    );
+  }
+  for (const { no, items, out } of visits.values()) {
+    const left = sum(items) - sum(moves.filter(({ from, b }) => from === no && ms(b) < ms(28 * DAY)));
+    assert.equal(out < Infinity, left < 1e-6, no + " left with goods, or stayed empty");
+  }
+}
+
 /** automatic: nothing waits for the player. */
 export function checkRun(run, configAt, automatic = false) {
   checkBatches(run, configAt, automatic);
   checkStock(run);
   checkOrders(run);
   checkLines(run, configAt);
+  if (configAt(0).site) {
+    checkSite(run, configAt);
+  }
   for (const sale of run.sales) {
     assert.ok(sale.left > -1e-6 && sale.left <= sale.q + 1e-6, sale.id + " shipped more than ordered");
   }

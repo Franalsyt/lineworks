@@ -33,6 +33,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | Path | Content |
 | --- | --- |
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
+| `src/engine/site.js` | The site around the lines: trucks in the yard, the door, forklift moves and why something waits |
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/master.js` | The master schedule: weekly proposals and the check against line hours |
 | `src/engine/imports.js` | Reads and checks imported tables |
