@@ -9,6 +9,11 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  * with purchase and production orders. Then a discrete-event run, second by second, on three
  * lines with finite stores and belts; it also replans each morning.
  *
+ * Two flavours share the lines, the belts and the empty bottles. Each has its own place in the
+ * stores. A line that has waited PATIENCE for a component puts its job aside when it can work on
+ * the other flavour; coming back costs the setup again. Without this, a belt whose first bottle
+ * has no room could keep the bottles behind it, and the line waiting for them, stuck for good.
+ *
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
  * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
  *
@@ -64,10 +69,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const DAY = 86400;
   const HOUR = 3600;
   const HORIZON = 28 * DAY;
-  const belts = MATERIALS.flatMap(({ belt }, m) =>
-    belt ? [{ ...belt, m, queue: [], all: [], last: -1e8, entry: -1e8 }] : [],
-  );
-  const beltFor = (material) => belts.find((belt) => belt.m === material);
+  const PATIENCE = 0.5 * HOUR;
+  const inUse = MATERIALS.slice(0, mats.length);
+  const mixed = new Set(inUse.map(({ flavour }) => flavour).filter(Boolean)).size > 1;
+  const belts = [];
+  inUse.forEach(({ belt }, m) => {
+    if (belt) {
+      belts[belt.id] ??= { ...belt, m, queue: [], all: [], last: -1e8, entry: -1e8 };
+    }
+  });
+  const beltFor = (material) => belts[MATERIALS[material].belt?.id];
   const series = mats.map(() => []);
   const periods = LINE_NAMES.map(() => []);
   const trucks = [];
@@ -245,7 +256,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   function morningReplan() {
     receiveTrucks();
     const lastPlanned = planner.lastOrder();
-    mats.forEach((mat, material) => {
+    planner.sequence.forEach((material) => {
+      const mat = mats[material];
       if (mat.mrp === "VB") {
         planner.reorder(material, onHand()[material], today);
         return;
@@ -371,7 +383,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   function runBelts() {
     for (const belt of belts) {
-      if (beltExitTime(belt) <= now + EPS && freeSpace(belt.m) >= belt.queue[0].left - EPS) {
+      if (beltExitTime(belt) <= now + EPS && freeSpace(belt.queue[0].j.m) >= belt.queue[0].left - EPS) {
         const unit = belt.queue.shift();
         belt.last = now;
         receiveUnit(unit, unit.left);
@@ -391,6 +403,34 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       job.startAt = now;
     }
     job.begun = true;
+  }
+  /** The first job a free line can work on now. */
+  const nextJob = (line, suits = () => true) =>
+    queue.find(
+      (job) =>
+        !job.begun &&
+        job.at <= now + EPS &&
+        job.ops[job.step]?.line === line &&
+        !missingComponent(job, cycleQty(job)) &&
+        suits(job),
+    );
+  /** Two flavours only: a line that waits too long changes to the other one. */
+  function changeFlavour(machine, line) {
+    if (machine.phase !== "Ready" || !missingComponent(machine.job, cycleQty(machine.job))) {
+      machine.waitSince = null;
+      return;
+    }
+    machine.waitSince ??= now;
+    if (now < machine.waitSince + PATIENCE - EPS) {
+      return;
+    }
+    const { flavour } = MATERIALS[machine.job.m];
+    const other = nextJob(line, (job) => MATERIALS[job.m].flavour !== flavour);
+    if (other) {
+      machine.job.begun = false; // back in the queue with what it has made so far
+      machine.waitSince = null;
+      startJob(other, line);
+    }
   }
   function finishOperation(machine) {
     const job = machine.job;
@@ -542,11 +582,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       inspection,
       lots: lots.map((list, material) => list.slice(lotHead[material])),
       belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
-      machines: machines.map(({ job, part, remaining, phase }) => ({
+      machines: machines.map(({ job, part, remaining, phase, waitSince = null }) => ({
         job: job && orderNo(job),
         part: plain(part),
         remaining,
         phase,
+        ...(mixed && { waitSince }),
       })),
       resting: resting.map(plain),
       staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
@@ -669,18 +710,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           tryTransfer(machine);
         }
         for (const line of [2, 1, 0]) {
+          const machine = machines[line];
           if (!onShift[line]) {
+            machine.waitSince = null;
             continue;
           }
-          const machine = machines[line];
+          if (mixed) {
+            changeFlavour(machine, line);
+          }
           if (!machine.job) {
-            const next = queue.find(
-              (job) =>
-                !job.begun &&
-                job.at <= now + EPS &&
-                job.ops[job.step]?.line === line &&
-                !missingComponent(job, cycleQty(job)),
-            );
+            const next = nextJob(line);
             if (next) {
               startJob(next, line);
             }
@@ -731,6 +770,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const machine = machines[line];
         if (onShift[line] && machine.remaining > EPS) {
           consider(now + machine.remaining);
+        }
+        if (onShift[line] && machine.waitSince != null) {
+          consider(machine.waitSince + PATIENCE);
         }
       }
       for (const job of queue) {

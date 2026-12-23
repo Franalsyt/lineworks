@@ -1,5 +1,22 @@
-import { LINE_NAMES, MATERIAL_NAMES } from "./catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { round6 } from "./util.js";
+
+const LEMON_SALES = [
+  [2, 60],
+  [5, 80],
+  [8, 110],
+  [10, 90],
+  [15, 120],
+  [17, 100],
+  [22, 130],
+  [24, 90],
+];
+const LEMON_FORECAST = [
+  [4, 80],
+  [11, 90],
+  [18, 110],
+  [25, 80],
+];
 
 export function createScenario(scene = 0) {
   const stock = [72, 650, 560, 240, 2350, 345];
@@ -8,7 +25,7 @@ export function createScenario(scene = 0) {
   const rates = [24, 180, 95, 85, 200, 65];
   const prices = [5, 0.75, 0.95, 2.4, 0.16, 0.32];
   const leads = [4, 3, 3, 4, 3, 2];
-  const mats = MATERIAL_NAMES.map((_, material) => {
+  const mats = MATERIAL_NAMES.slice(0, 6).map((_, material) => {
     const versions = [0, 1].map((fast) => ({
       from: 0,
       to: 27,
@@ -107,5 +124,61 @@ export function createScenario(scene = 0) {
     shifts[1].out = 8;
     shifts[1].span = 3;
   }
-  return { mats, orders, shifts, scene, limits: [320, 720, 640] };
+  const config = { mats, orders, shifts, scene, limits: [320, 720, 640] };
+  if (scene === 4) {
+    addLemon(config, addOrder);
+  }
+  return config;
+}
+
+/**
+ * The second product. Each lemon material starts as a copy of its orange counterpart, so both
+ * follow the same rules; only the figures below differ. Empty bottles are shared.
+ */
+function addLemon({ mats, limits }, addOrder) {
+  const BOTTLE = 4;
+  const rows = [
+    // like, stock, safety, lot, rate, price, recipe
+    [
+      0,
+      60,
+      20,
+      80,
+      36,
+      3.6,
+      () => [
+        [7, 4],
+        [10, 1],
+      ],
+    ],
+    [
+      1,
+      240,
+      40,
+      480,
+      180,
+      0.75,
+      () => [
+        [8, 0.5],
+        [BOTTLE, 1],
+      ],
+    ],
+    [2, 160, 20, 200, 95, 0.95, (fast) => [[9, fast ? 0.21 : 0.25]]],
+    [3, 90, 10, 100, 85, 2.7, () => []],
+    [5, 130, 24, 160, 65, 0.27, () => []],
+  ];
+  for (const [like, stock, ss, size, rate, price, recipe] of rows) {
+    const mat = structuredClone(mats[like]);
+    Object.assign(mat, { stock, ss, size, quality: 0, rop: size * 1.3 });
+    mat.versions.forEach((version, fast) => {
+      version.bom = recipe(fast).map(([m, q]) => ({ m, q }));
+      version.ops[0].rate = Math.round(rate * (fast ? 1.4 : 1));
+    });
+    mat.vendors.forEach((vendor, second) => (vendor.price = round6(price * (second ? 1.25 : 1))));
+    mats.push(mat);
+  }
+  limits.push(null, null, null, 320, 480, 320); // only made materials have a store of their own
+  const lemon = MATERIALS.findIndex((material) => material.flavour === "Lemon" && material.finished);
+  LEMON_SALES.forEach(([day, qty]) => addOrder(0, lemon, day, qty));
+  LEMON_FORECAST.forEach(([day, qty]) => addOrder(1, lemon, day, qty));
 }

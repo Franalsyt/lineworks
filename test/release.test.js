@@ -75,7 +75,7 @@ function checkLinks(run, name) {
 const checkAll = (run, name) => [checkPhysics, checkNumbers, checkLinks].forEach((check) => check(run, name));
 
 test("automatic mode gives the same run with and without the Stage 1 records", () => {
-  const cases = [0, 1, 2, 3].map((scene) => [`scenario ${scene}`, () => createScenario(scene)]);
+  const cases = [0, 1, 2, 3, 4].map((scene) => [`scenario ${scene}`, () => createScenario(scene)]);
   for (let seed = 201; seed <= 208; seed++) cases.push([`seed ${seed}`, () => randomConfig(seed)]);
   for (const lot of ["EX", "FX"])
     for (const cartons of [0, 180]) cases.push([lot + cartons, () => workedExample({ lot, cartons })]);
@@ -91,7 +91,7 @@ test("automatic mode gives the same run with and without the Stage 1 records", (
 });
 
 test("manual mode: a purchase not placed never arrives, a job not released never runs", () => {
-  for (let scene = 0; scene < 4; scene++) {
+  for (let scene = 0; scene < 5; scene++) {
     const run = runFactory(manualOpening(scene));
     const waiting = run.orders.filter((order) => order.placed == null);
     assert.ok(waiting.some((order) => order.ops) && waiting.some((order) => order.vendor != null));
@@ -131,7 +131,7 @@ test("each decision type can be manual on its own", () => {
 });
 
 test("manual mode with every proposal placed at the start equals automatic mode", () => {
-  for (let scene = 0; scene < 4; scene++) {
+  for (let scene = 0; scene < 5; scene++) {
     const start = manualOpening(scene);
     const orders = numbers(proposals(runFactory(start), 0));
     const manual = runFactory(start, { decisions: [{ t: 0, type: "place", orders }] });
@@ -205,7 +205,7 @@ test("replanning changes the future: a rush order at 10:00 is made and shipped",
 
 test("replanning at the start without changes proposes the same orders", () => {
   const plain = (lines) => lines.map(({ no, q }) => `${no} ${q}`).sort();
-  for (let scene = 0; scene < 4; scene++) {
+  for (let scene = 0; scene < 5; scene++) {
     const run = runFactory(manualOpening(scene), { decisions: [{ t: 0, type: "replan" }] });
     assert.deepEqual(plain(run.versions[1].lines), plain(run.versions[0].lines));
   }
@@ -363,7 +363,7 @@ test("each proposal shows the demand it is for", () => {
 });
 
 test("no demand is covered twice", () => {
-  for (let scene = 0; scene < 4; scene++) {
+  for (let scene = 0; scene < 5; scene++) {
     const start = manualOpening(scene);
     const run = runFactory(start);
     const lines = new Map(start.orders.map((line) => [line.id, line]));

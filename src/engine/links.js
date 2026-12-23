@@ -11,6 +11,7 @@ const RANK = ["Safety stock", "Sales order", "Reservation", "Order", "Forecast"]
  * the customer demand at the top. This is the plan's intention: which lot is really consumed
  * is recorded by the movements.
  *
+ * sequence: the materials, whatever uses a material before it
  * needs: { m, d, q, kind, id } or, for components, { m, d, q, kind: "Order", parent, done, per }
  *   where `done` is the component quantity already issued and `per` the quantity per parent unit
  * supplies: { m, d, q, order, done } where `done` is the quantity already received; order is
@@ -18,9 +19,9 @@ const RANK = ["Safety stock", "Sales order", "Reservation", "Order", "Forecast"]
  * Returns a Map from order to { covers, feeds, spare }, in the order's own unit. `covers` always
  * adds up to the open quantity; `spare` is the part no demand asks for.
  */
-export function linkSupply(materialCount, needs, supplies, spareKind) {
+export function linkSupply(sequence, needs, supplies, spareKind) {
   const links = new Map();
-  for (let material = 0; material < materialCount; material++) {
+  for (const material of sequence) {
     const open = needs
       .map((need, seq) => ({ ...need, seq, used: 0 }))
       .filter((need) => need.m === material && need.q > EPS)

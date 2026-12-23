@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS } from "./catalog.js";
+import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
 import { linkSupply } from "./links.js";
 import { dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
 
@@ -17,6 +17,7 @@ const EPS = 1e-6;
  */
 export function createPlanner(config, { numbered = false } = {}) {
   const mats = [...config.mats];
+  const sequence = planningOrder(mats.length);
   let { orders, shifts, manual } = config;
   let origin = 0; // first day the current plan covers; moves forward when replanning
   let hoursFixedTo = -1;
@@ -350,7 +351,8 @@ export function createPlanner(config, { numbered = false } = {}) {
   addForecast(0);
   sales.sort((a, b) => a.d - b.d);
   reservations.sort((a, b) => a.d - b.d);
-  mats.forEach((mat, material) => {
+  sequence.forEach((material) => {
+    const mat = mats[material];
     let balance = mat.stock;
     for (let day = 0; day < 28; day++) {
       balance = round6(balance + supply[material][day] - gross[material][day]);
@@ -678,7 +680,8 @@ export function createPlanner(config, { numbered = false } = {}) {
       addFixed(line, today);
     }
     addForecast(firstDay);
-    mats.forEach((mat, material) => {
+    sequence.forEach((material) => {
+      const mat = mats[material];
       if (mat.mrp === "VB") {
         if (reorderDay[material] != null) {
           reorder(material, onHand[material], reorderDay[material]);
@@ -784,7 +787,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     const spare = (material) => (mats[material].mrp === "VB" ? "Reorder level" : "Extra stock");
     for (const [order, { done, covers, feeds, spare: left }] of linkSupply(
-      mats.length,
+      sequence,
       needs,
       supplies,
       spare,
@@ -797,6 +800,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   link(start.stock, 0);
   return {
     mats,
+    sequence,
     openHours,
     coverShortage,
     at,
