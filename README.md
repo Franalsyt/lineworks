@@ -55,6 +55,8 @@ Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do n
 Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is under way: forecast consumption windows and the second product work. The scenario "Two flavours" adds a lemon four-pack that shares the empty bottles, the lines and the belts with the orange six-pack. The master schedule and data imports do not exist yet. Known limits:
 
 - With two flavours, a line that waits 30 minutes for a component puts its job aside if it can work on the other flavour. Otherwise a bottle without room in its rack could hold the shared belt, and the line waiting behind it, for good.
+- If you add a second operation that sends a product back to a line that also needs it (bottles to packing, for example), that line can jam for the rest of the run. The original app does the same, and the parity test keeps it that way.
+- A wait after the last operation makes a run take several seconds longer.
 - Changing flavour costs the normal setup only. Cleaning times and changeover rules belong to Stage 3.
 - Each decision runs the 28 days again. That takes about 0.3 s on the standard scenario and a few seconds on the heaviest plants.
 - Changing the engine can make old checkpoints rebuild a different state. The app then refuses to restore them.
