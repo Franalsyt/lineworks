@@ -325,10 +325,6 @@ export function tick(timestamp) {
     return;
   }
   const elapsed = Math.min(0.65, (timestamp - lastFrame) / 1000);
-  if (elapsed < 1 / 28) {
-    frameRequest = requestAnimationFrame(tick);
-    return;
-  }
   lastFrame = timestamp;
   let target = state.time + elapsed * state.speed;
   if (state.replay) {

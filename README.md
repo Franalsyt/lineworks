@@ -34,7 +34,7 @@ npm test
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. Another product is another row |
-| `src/floor/` | The 3D plant and its renderer. It only draws what the engine reports. |
+| `src/floor/` | The 3D plant. It only draws what the engine reports. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
 | `src/ui/` | Planning desk, timeline, reports, dialogs. Shared values live in `state.js`. |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |

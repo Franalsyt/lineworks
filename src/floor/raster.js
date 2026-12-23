@@ -1,4 +1,4 @@
-// A small software renderer: triangles are drawn into a 2D canvas, no WebGL needed.
+// The fallback without a graphics card: triangles are drawn into a 2D canvas by the processor.
 export function viewMatrix(yaw, pitch) {
   const sinYaw = Math.sin(yaw);
   const cosYaw = Math.cos(yaw);

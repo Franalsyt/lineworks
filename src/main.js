@@ -18,8 +18,8 @@ bindEvents();
 renderDesk();
 renderHeader();
 renderTimeline();
-requestAnimationFrame(() => {
-  state.floorView = createFloorView(byId("factory"), onFloorPick);
+requestAnimationFrame(async () => {
+  state.floorView = await createFloorView(byId("factory"), onFloorPick);
   state.floorView.update(state.run, state.now);
   state.floorView.show(!state.view);
 });

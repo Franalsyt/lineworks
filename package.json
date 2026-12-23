@@ -4,13 +4,15 @@
   "private": true,
   "description": "A citrus bottling plant you plan with MRP and watch run in 3D.",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test"
   },
   "dependencies": {
-    "three": "0.170.0"
+    "three": "0.188.0"
   },
   "devDependencies": {
     "esbuild": "0.28.2"

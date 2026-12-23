@@ -1,9 +1,33 @@
 import { LINE_NAMES } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
+import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
 import { buildPlant } from "./plant.js";
 
-export function createFloorView(canvas, onPick) {
+/**
+ * Starts the best renderer that works: WebGPU, then WebGL, then the processor.
+ * A canvas keeps the first kind of drawing it was used for, so each attempt gets a fresh one.
+ */
+async function startRenderer(canvas, scenery, onLost, from = 0) {
+  const allowSoftware = location.hash === "#fps-software";
+  for (const forceWebGL of [false, true].slice(from)) {
+    const fresh = canvas.cloneNode();
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    try {
+      const lost = () => onLost(renderer, forceWebGL ? 2 : 1);
+      const renderer = await createGpuRenderer(canvas, scenery, lost, { forceWebGL, allowSoftware });
+      return { canvas, renderer };
+    } catch (error) {
+      console.info("Graphics: trying the next way to draw.", error.message);
+    }
+  }
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(fresh);
+  return { canvas: fresh, renderer: { name: "Processor", ...createRenderer(fresh, scenery) } };
+}
+
+export async function createFloorView(firstCanvas, onPick) {
   let now;
   let tagsVisible = true;
   let hidden = false;
@@ -12,10 +36,21 @@ export function createFloorView(canvas, onPick) {
   let pickables = [];
   let ready = false;
   let timeline;
-  const stage = canvas.parentElement;
+  const stage = firstCanvas.parentElement;
   const tagLayer = stage.querySelector(".tags");
   const models = buildPlant();
-  const renderer = createRenderer(canvas, models.main);
+  let { canvas, renderer } = await startRenderer(firstCanvas, models.main, replaceRenderer);
+  const countFrame = createCounter(stage);
+  /** The graphics card was taken away: carry on with the next way to draw. */
+  async function replaceRenderer(lost, from) {
+    if (lost !== renderer) {
+      return;
+    }
+    ready = false;
+    ({ canvas, renderer } = await startRenderer(canvas, models.main, replaceRenderer, from));
+    listen();
+    redraw();
+  }
   const anchors = [
     [-6.38, 3.54, -0.95],
     [-1.42, 0.78, 2.04],
@@ -217,80 +252,91 @@ export function createFloorView(canvas, onPick) {
     }
     place(models.lift, liftX, 0, 0, 20);
     renderer.animate(items, stored);
+    countFrame(renderer.name);
   }
+  let request = 0;
+  let quickRequest = true;
+  /** Draws once in the next frame, however many pointer events arrive before it. */
   function redraw(quick = true) {
-    draw(quick);
+    quickRequest = request ? quickRequest && quick : quick;
+    request ||= requestAnimationFrame(() => {
+      request = 0;
+      draw(quickRequest);
+    });
     clearTimeout(settleTimer);
     if (quick) {
-      settleTimer = setTimeout(() => draw(false), 140);
+      settleTimer = setTimeout(() => redraw(false), 140);
     }
   }
   const pointers = new Map();
   let spread = 0;
-  canvas.onpointerdown = (event) => {
-    canvas.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, [event.clientX, event.clientY]);
-    press = { x: event.clientX, y: event.clientY, moved: false };
-    spread = 0;
-  };
-  canvas.onpointermove = (event) => {
-    const last = pointers.get(event.pointerId);
-    if (last && press) {
+  function listen() {
+    canvas.onpointerdown = (event) => {
+      canvas.setPointerCapture(event.pointerId);
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
-      if (pointers.size > 1) {
-        const [a, b] = Array.from(pointers.values());
-        const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (spread > 0) {
-          renderer.zoom(distance / spread);
+      press = { x: event.clientX, y: event.clientY, moved: false };
+      spread = 0;
+    };
+    canvas.onpointermove = (event) => {
+      const last = pointers.get(event.pointerId);
+      if (last && press) {
+        pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        if (pointers.size > 1) {
+          const [a, b] = Array.from(pointers.values());
+          const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (spread > 0) {
+            renderer.zoom(distance / spread);
+          }
+          spread = distance;
+        } else {
+          renderer.drag(
+            event.clientX - last[0],
+            event.clientY - last[1],
+            event.shiftKey || event.buttons === 2,
+          );
         }
-        spread = distance;
-      } else {
-        renderer.drag(
-          event.clientX - last[0],
-          event.clientY - last[1],
-          event.shiftKey || event.buttons === 2,
-        );
+        if (Math.abs(press.x - event.clientX) + Math.abs(press.y - event.clientY) > 3) {
+          press.moved = true;
+        }
+        if (press.moved) {
+          redraw();
+        }
       }
-      if (Math.abs(press.x - event.clientX) + Math.abs(press.y - event.clientY) > 3) {
-        press.moved = true;
+    };
+    canvas.onpointerup = (event) => {
+      pointers.delete(event.pointerId);
+      if (press && !press.moved && event.button === 0) {
+        const hit = renderer.pick(event.offsetX, event.offsetY);
+        if (hit > 0) {
+          onPick(hit >= 100 ? pickables[hit - 100] : hit);
+        }
       }
-      if (press.moved) {
-        redraw();
+      if (!pointers.size) {
+        press = null;
       }
-    }
-  };
-  canvas.onpointerup = (event) => {
-    pointers.delete(event.pointerId);
-    if (press && !press.moved && event.button === 0) {
-      const hit = renderer.pick(event.offsetX, event.offsetY);
-      if (hit > 0) {
-        onPick(hit >= 100 ? pickables[hit - 100] : hit);
-      }
-    }
-    if (!pointers.size) {
+    };
+    canvas.onpointercancel = () => {
+      pointers.clear();
       press = null;
-    }
-  };
-  canvas.onpointercancel = () => {
-    pointers.clear();
-    press = null;
-  };
-  canvas.oncontextmenu = (event) => event.preventDefault();
-  canvas.addEventListener(
-    "wheel",
-    (event) => {
-      event.preventDefault();
-      renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
-      redraw();
-    },
-    { passive: false },
-  );
+    };
+    canvas.oncontextmenu = (event) => event.preventDefault();
+    canvas.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+        renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
+        redraw();
+      },
+      { passive: false },
+    );
+  }
+  listen();
   new ResizeObserver(() => {
     if (!hidden) {
       renderer.resize();
       redraw();
     }
-  }).observe(canvas);
+  }).observe(stage);
   return {
     update,
     focus(line) {
@@ -324,5 +370,30 @@ export function createFloorView(canvas, onPick) {
       }
       redraw(command !== "tags");
     },
+  };
+}
+
+/** Frames per second in the corner, for pages opened with #fps. Counts only while things move. */
+function createCounter(stage) {
+  if (!location.hash.startsWith("#fps")) {
+    return () => {};
+  }
+  const label = document.createElement("div");
+  label.className = "fps";
+  label.textContent = "Waiting for movement";
+  stage.append(label);
+  let times = [];
+  return (name) => {
+    const now = performance.now();
+    if (times.length && now - times.at(-1) > 400) {
+      times = []; // a pause, not a slow frame
+    }
+    times.push(now);
+    times = times.filter((time) => now - time < 1000);
+    const span = now - times[0];
+    if (span > 500) {
+      const slowest = Math.max(...times.slice(1).map((time, k) => time - times[k]));
+      label.textContent = `${name} · ${Math.round((1000 * (times.length - 1)) / span)} fps · slowest ${Math.round(slowest)} ms`;
+    }
   };
 }

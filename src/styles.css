@@ -343,3 +343,4 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 #proposals .icon{color:var(--green);border:1px solid var(--b);margin-left:8px}
 .right small.bad{color:#b24c37}
 .parents{margin-top:9px}
+.fps{position:absolute;left:0;top:0;padding:5px 9px;border-radius:7px;background:#173b38;color:white;font-size:.8rem;font-variant-numeric:tabular-nums;pointer-events:none}
