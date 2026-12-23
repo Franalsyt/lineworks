@@ -482,7 +482,7 @@ export async function createFloorView(firstCanvas, onPick) {
     const truck = plant.truck;
     if (truck) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
-      place(models.truck, away * 5.5, 0, 0, 20);
+      place(models.truck, 14 * away * away, 0, 0, 20); // it brakes softly and pulls away slowly
     }
     renderer.animate(items, stored);
     countFrame(renderer.name);

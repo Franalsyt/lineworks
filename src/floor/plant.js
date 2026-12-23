@@ -476,6 +476,12 @@ export function buildPlant() {
   for (const z of [-4.559, -2.146]) {
     box(5.75, 0.057, z, 5.04, 0.02, 0.063, WHITE);
   }
+  // The road outside, level with the wheels. It is not part of what the camera fits to the screen.
+  box(15.02, -0.15, -3.339, 13, 0.36, 2.72, STEEL, 0.05);
+  box(15.02, 0.025, -3.339, 12.96, 0.03, 2.569, 0xa6c2c8);
+  for (const z of [-4.559, -2.146]) {
+    box(15.02, 0.043, z, 12.9, 0.01, 0.063, WHITE);
+  }
   mesh.tag(0);
   railing(-2.841, 0.018, 3.12, 1.58);
   railing(-4.79, 0.018, 4.671, 4.023);
