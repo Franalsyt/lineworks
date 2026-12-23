@@ -2,7 +2,7 @@ import { LINE_NAMES, MATERIALS, madeOn } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
-import { BAYS, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
+import { BAYS, BENCH, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { BOARD, buildPlant } from "./plant.js";
@@ -144,6 +144,7 @@ export async function createFloorView(firstCanvas, onPick) {
     [-6.38, 3.54, -0.95],
     [-0.5, 2.7, 0.78],
     [4.83, 2.58, 1.05],
+    [BENCH.x, 1.6, BENCH.z],
   ];
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
@@ -157,7 +158,7 @@ export async function createFloorView(firstCanvas, onPick) {
       ? "ok"
       : state === "Blocked"
         ? "bad"
-        : state === "Starved" || state === "Setup" || state === "Indexing"
+        : state === "Starved" || ["Setup", "Indexing", "Cleaning", "No crew", "No cleaner"].includes(state)
           ? "warn"
           : "off";
   function update(run, state, manual) {
@@ -166,6 +167,10 @@ export async function createFloorView(firstCanvas, onPick) {
     timeline = run.des;
     labels.forEach((label, line) => {
       const station = state.stations[line];
+      label.hidden = !station;
+      if (!station) {
+        return;
+      }
       const tone = toneOf(station.state);
       const mixed = run.config.mats.length > 6;
       const stores = madeOn(line, run.config.mats.length);
@@ -187,7 +192,7 @@ export async function createFloorView(firstCanvas, onPick) {
         formatNumber(state.stock[store]) +
         " / " +
         formatNumber(timeline.limit[store]) +
-        [" L", " bottles", " packs"][line];
+        [" L", " bottles", " packs", " packs"][line];
       label.querySelector(".mini i").style.width = fill + "%";
       label.querySelector(".mini i").style.background =
         fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
@@ -210,6 +215,9 @@ export async function createFloorView(firstCanvas, onPick) {
     ready = true;
     const placed = [];
     labels.forEach((label, line) => {
+      if (label.hidden) {
+        return;
+      }
       const [x, y] = renderer.project(...anchors[line]);
       const half = label.offsetWidth * 0.5 + 3;
       const left = Math.min(Math.max(x, half), stage.clientWidth - half);
@@ -291,6 +299,13 @@ export async function createFloorView(firstCanvas, onPick) {
     if (stations[2].part && MATERIALS[stations[2].part.j.m].finished) {
       const unit = stations[2].part;
       place(isLemon(unit) ? models.lemonPack : models.pack, 3.964, 0.88, 1.304, unit);
+    }
+    if (stations[3]) {
+      place(models.bench, BENCH.x, 0.02, BENCH.z, 4);
+      const unit = stations[3].part;
+      if (unit) {
+        place(isLemon(unit) ? models.lemonPack : models.pack, BENCH.x + 0.05, BENCH.y, BENCH.z, unit);
+      }
     }
     const { robot, lift } = motion;
     place(models.upperArm, ROBOT.x, ROBOT.y, ROBOT.z, 3, 1, [robot.turn, 0, robot.upper]);
@@ -429,6 +444,7 @@ export async function createFloorView(firstCanvas, onPick) {
       [-5.416, 3.78, -1.34],
       [0.41, 2.525, 1.78],
       [4.822, 2.173, 0.732],
+      [BENCH.x + 0.52, 1.24, BENCH.z - 0.29],
     ];
     stations.forEach((station, line) =>
       place(

@@ -1,0 +1,395 @@
+// The schedule board: what each line does, in which order, and what a change would do to customers.
+import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
+import { comparePlans } from "../engine/optimize.js";
+import { decisionsUntil } from "../engine/prepare.js";
+import { movedPromises } from "../engine/promises.js";
+import { clone, dayCode, formatNumber } from "../engine/util.js";
+import { button, byId, chip, dialogEl } from "./dom.js";
+import { dialogActions, openDialog, toast } from "./dialogs.js";
+import { DAY, percent, timestamp } from "./format.js";
+import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
+import { decide } from "./run.js";
+import { currentGame, lineNames, runGame, state } from "./state.js";
+
+const DAYS = 3; // shown at once
+const WORK = ["Cleaning", "Setup", "Running"];
+const TONES = {
+  Blocked: "stuck",
+  Starved: "waiting",
+  "No crew": "waiting",
+  "No cleaner": "waiting",
+  "Off shift": "closed",
+};
+
+const flavourOf = (order) => MATERIALS[order.m].flavour.toLowerCase();
+
+/** Work of one job in one piece: short stops in between do not cut it. */
+function bars(line, from, to) {
+  const list = [];
+  for (const period of state.run.des.periods[line]) {
+    if (period.b <= from || period.a >= to || (!WORK.includes(period.state) && !TONES[period.state])) {
+      continue;
+    }
+    const kind = period.state === "Running" ? "Setup" : period.state;
+    const last = list.at(-1);
+    if (last && last.kind === kind && last.job === period.job && period.a - last.b < 600) {
+      last.b = period.b;
+    } else {
+      list.push({ kind, job: period.job, a: period.a, b: period.b });
+    }
+  }
+  return list.filter((bar) => bar.b - bar.a > 240 || WORK.includes(bar.kind));
+}
+
+/** Orders still to start on a line at the clock position, in the order this run takes them. */
+export function queueOf(line, run = state.run, time = state.time) {
+  const seen = new Set();
+  const current = run.des.at(time).stations[line].job;
+  const queue = [];
+  for (const { job, a, state: doing } of run.des.periods[line]) {
+    if (job && a >= time && job !== current && !seen.has(job) && WORK.includes(doing)) {
+      seen.add(job);
+      queue.push({ ...run.orders[job - 1], at: a });
+    }
+  }
+  return queue;
+}
+
+/** Lines that can do the operation the order does on `line`. */
+function linesOf(order, line) {
+  const op = order.ops.find((entry) => entry.line === line || entry.alt?.line === line);
+  return op ? [op.line, op.alt?.line].filter((k) => k != null) : [line];
+}
+
+function sequencesNow() {
+  const lists = new Map();
+  let rule = "due";
+  for (const decision of decisionsUntil(state.decisions, state.time)) {
+    if (decision.type === "sequence") {
+      lists.forEach((orders, line) =>
+        lists.set(
+          line,
+          orders.filter((no) => !decision.orders.includes(no)),
+        ),
+      );
+      lists.set(decision.line, decision.orders);
+    }
+    if (decision.type === "dispatch") {
+      ({ rule } = decision);
+    }
+  }
+  return { lists, rule };
+}
+
+function chart() {
+  const from = Math.min(state.day, 28 - DAYS) * DAY;
+  const to = from + DAYS * DAY;
+  const place = (a, b) =>
+    `left:${((100 * (Math.max(a, from) - from)) / (to - from)).toFixed(3)}%;width:${((100 * (Math.min(b, to) - Math.max(a, from))) / (to - from)).toFixed(3)}%`;
+  const row = (name, content) => `<b>${name}</b><div class="lane">${content}</div>`;
+  const bar = ({ kind, job, a, b }) => {
+    const order = job && state.run.orders[job - 1];
+    const title = `${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
+    const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? flavourOf(order));
+    return order
+      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}">${b - a > 9000 && !TONES[kind] ? order.no : ""}</button>`
+      : `<i class="${tone}" style="${place(a, b)}" title="${title}"></i>`;
+  };
+  const { plant } = state.config;
+  let html = "";
+  const cleanings = [];
+  lineNames().forEach((name, line) => {
+    const list = bars(line, from, to);
+    cleanings.push(...list.filter((entry) => entry.kind === "Cleaning").map((entry) => ({ ...entry, line })));
+    html += row(name, list.map(bar).join(""));
+  });
+  if (plant) {
+    html += row(
+      "Cleaning unit",
+      cleanings
+        .map(
+          (entry) =>
+            `<i class="cleaning" style="${place(entry.a, entry.b)}" title="${LINE_NAMES[entry.line]} · ${timestamp(entry.a)} to ${timestamp(entry.b)}"></i>`,
+        )
+        .join(""),
+    );
+  }
+  const now =
+    state.time >= from && state.time < to
+      ? `<u style="left:${(100 * (state.time - from)) / (to - from)}%"></u>`
+      : "";
+  const days = Array.from({ length: DAYS }, (_, k) => `<span>${dayCode(from / DAY + k)}</span>`).join("");
+  return (
+    `<div class="scroll"><div class="gantt"><b></b><div class="lane days">${days}${now}</div>${html}</div></div>` +
+    '<div class="helper ganttkey">' +
+    [
+      ["orange", "Orange"],
+      ...(state.config.mats.length > 6 ? [["lemon", "Lemon"]] : []),
+      ...(plant ? [["cleaning", "Cleaning"]] : []),
+      ["waiting", plant ? "Waits for stock or people" : "Waits for stock"],
+      ["stuck", "Blocked"],
+      ["closed", "Closed"],
+    ]
+      .map(([tone, name]) => `<span><i class="${tone}"></i>${name}</span>`)
+      .join("") +
+    "</div>"
+  );
+}
+
+const SHOWN = 6;
+function queues() {
+  const { lists } = sequencesNow();
+  return (
+    '<div class="queues">' +
+    lineNames()
+      .map((name, line) => {
+        const queue = queueOf(line);
+        const { job, state: doing } = state.now.stations[line];
+        const cards = queue.slice(0, SHOWN).map((order, k) => {
+          const pinned = lists.get(line)?.includes(order.no);
+          const others = linesOf(order, line).filter((other) => other !== line);
+          return (
+            `<li draggable="true" data-no="${order.no}" data-line="${line}" class="${flavourOf(order)}">` +
+            button("order:" + order.no, order.no, "link") +
+            `<small>${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
+            (k ? button(`shift:${line}:${order.no}:${k - 1}`, "Earlier", "link") : "") +
+            (k < queue.length - 1 ? button(`shift:${line}:${order.no}:${k + 1}`, "Later", "link") : "") +
+            others
+              .map((other) =>
+                button(`shift:${other}:${order.no}:0`, "To " + LINE_NAMES[other].toLowerCase(), "link"),
+              )
+              .join("") +
+            "</div></li>"
+          );
+        });
+        return (
+          `<section><h3>${name}</h3><p class="small">${job ? "Now " + state.run.orderNo(job) + " · " + doing.toLowerCase() : doing}</p>` +
+          `<ol data-queue="${line}">${cards.join("") || "<li class='none'>Nothing waits</li>"}</ol>` +
+          (queue.length > SHOWN ? `<p class="small">and ${queue.length - SHOWN} more</p>` : "") +
+          "</section>"
+        );
+      })
+      .join("") +
+    "</div>"
+  );
+}
+
+const outcome = ({ day, late }, qty) =>
+  (day == null ? "Not complete" : dayCode(day)) +
+  (late > 1e-6 ? ` · ${formatNumber(late)} of ${formatNumber(qty)} late` : " · on time");
+
+export function promiseList(moved) {
+  const entry = (one) =>
+    `<li><div class="row"><b>${one.id}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
+    `<div>${outcome(one.was, one.q)} → <b class="${one.later ? "bad" : "good"}">${outcome(one.is, one.q)}</b></div>` +
+    `<small>${one.why}. ${one.order ? button("order:" + one.order, "Open " + one.order, "link") : ""}</small></li>`;
+  return moved.length
+    ? '<ul class="promises">' + moved.map(entry).join("") + "</ul>"
+    : '<div class="helper">No existing customer order changed.</div>';
+}
+
+/** What the last decision did to orders that already existed, worked out once per run. */
+const moves = new WeakMap();
+export function lastMoved() {
+  const last = state.decisions.at(-1);
+  if (!last) {
+    return null;
+  }
+  if (!moves.has(state.run)) {
+    const { opening, decisions } = currentGame();
+    // Decisions of one moment belong together.
+    const before = runGame({ opening, decisions: decisions.filter(({ t }) => t < last.t) });
+    moves.set(state.run, { t: last.t, list: movedPromises(before, state.run, last.t) });
+  }
+  return moves.get(state.run);
+}
+
+export function boardSheets() {
+  const { rule, lists } = sequencesNow();
+  const rules = Object.keys(DISPATCH_RULES).filter(
+    (key) => state.config.mats.length > 6 || ["due", "short"].includes(key),
+  );
+  const { kpi } = state.run;
+  const { plant } = state.config;
+  const moved = lastMoved();
+  return (
+    sheet("Schedule board · from day " + (Math.min(state.day, 28 - DAYS) + 1), chart()) +
+    sheet(
+      "Next jobs at " + timestamp(state.time),
+      `<div class="helper">Drag a job, or use its buttons. You see what changes for customers before anything moves. A job whose components are missing is passed over until they arrive.${
+        plant
+          ? ` Crew ${plant.crew}, cleaning units ${plant.cleaners}. Across the run: ${Math.round(kpi.clean)} h cleaning, ${Math.round(kpi.noCrew)} h waiting for people or the cleaning unit.`
+          : ""
+      }</div>` +
+        queues() +
+        `<div class="helper rules"><label>Otherwise a free line takes <select data-rule aria-label="Dispatching rule">${rules.map((key) => `<option value="${key}" ${key === rule ? "selected" : ""}>${DISPATCH_RULES[key]}</option>`).join("")}</select></label>` +
+        (lists.size ? button("clearSequence", "Clear my sequence", "link") : "") +
+        button("comparePlans", "Compare plans", "secondary") +
+        "</div>",
+    ) +
+    (moved ? sheet("Promises moved by your decision of " + timestamp(moved.t), promiseList(moved.list)) : "")
+  );
+}
+
+let plan = null; // the change being previewed
+let plans = [];
+
+function preview(decisions, title) {
+  const t = state.time;
+  const { opening, decisions: all } = currentGame();
+  const kept = decisionsUntil(all, t);
+  let run = null;
+  try {
+    run = runGame({ opening, decisions: [...kept, ...decisions.map((entry) => ({ t, ...entry }))] });
+  } catch (error) {
+    openDialog("Not possible", "<p>" + error.message + "</p>" + dialogActions(""));
+    return;
+  }
+  const before = kept.length === all.length ? state.run : runGame({ opening, decisions: kept });
+  showPreview(before, run, decisions, title);
+}
+
+function showPreview(before, run, decisions, title) {
+  plan = { decisions, title };
+  const change = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
+  const hours = (value) => formatNumber(Math.round(value * 10) / 10) + " h";
+  openDialog(
+    title,
+    pane(
+      change("On-time delivery", "service", percent) +
+        change("Packs late at due date", "late", formatNumber) +
+        change("Backlog on day 28", "backlog", formatNumber) +
+        (state.config.plant ? change("Cleaning", "clean", hours) : ""),
+    ) +
+      promiseList(movedPromises(before, run, state.time)) +
+      dialogActions(button("closeDialog", "Cancel", "link"), "applyPlan", "Apply"),
+  );
+}
+
+/** Puts an order at a place in a line's queue. Everything before that place keeps its order. */
+function shiftJob(line, no, place) {
+  const numbers = queueOf(line)
+    .map((order) => order.no)
+    .filter((other) => other !== no);
+  numbers.splice(place, 0, no);
+  const { lists } = sequencesNow();
+  const fixed = lists.get(line) ?? [];
+  const last = Math.max(place, ...numbers.map((other, k) => (fixed.includes(other) ? k : 0)));
+  preview(
+    [{ type: "sequence", line, orders: numbers.slice(0, last + 1) }],
+    `Move ${no} on ${LINE_NAMES[line].toLowerCase()}`,
+  );
+}
+
+/** Plays every plan one by one; the page stays usable in between. */
+function comparing() {
+  const t = state.time;
+  const { opening, decisions } = currentGame();
+  const kept = decisionsUntil(decisions, t);
+  const before = runGame({ opening, decisions: kept });
+  const steps = comparePlans({ opening, decisions: kept }, t);
+  plans = [{ name: "Now", run: before, decisions: null }];
+  const session = plans;
+  openDialog("Compare plans", '<div id="planList"></div>');
+  const started = Date.now();
+  let tried = 0;
+  const next = () => {
+    if (!dialogEl.open || !byId("planList") || plans !== session) {
+      return;
+    }
+    const { value, done } = Date.now() - started < 30000 ? steps.next() : { done: true };
+    tried++;
+    if (value) {
+      plans.push(value);
+    }
+    const best = Math.min(...plans.map(({ run }) => run.kpi.late));
+    byId("planList").innerHTML =
+      note(
+        `Each plan is played by the simulator from ${timestamp(t)}. ${done ? "Finished. The search result is a good plan, not a proven best one." : "Working · " + tried}`,
+      ) +
+      table(
+        ["Plan", "On time", "Late", ...(opening.plant ? ["Cleaning"] : []), ""],
+        plans.map(({ name, run, decisions: extra }, k) =>
+          tableRow([
+            name === "Search" ? "Search: best rule plus moved jobs" : name,
+            percent(run.kpi.service),
+            formatNumber(run.kpi.late) + (run.kpi.late === best ? " " + chip("Fewest", "ok") : ""),
+            ...(opening.plant ? [Math.round(run.kpi.clean) + " h"] : []),
+            extra ? button("usePlan:" + k, "Look", "link") : "",
+          ]),
+        ),
+      );
+    if (!done) {
+      setTimeout(next, 15);
+    }
+  };
+  setTimeout(next, 15);
+}
+
+/** True if the action belonged to the board. */
+export function boardAction(action, first, rest) {
+  if (action === "shift") {
+    shiftJob(+first, rest[0], +rest[1]);
+  } else if (action === "clearSequence") {
+    const { lists } = sequencesNow();
+    preview(
+      [...lists.keys()].map((line) => ({ type: "sequence", line, orders: [] })),
+      "Clear my sequence",
+    );
+  } else if (action === "comparePlans") {
+    comparing();
+  } else if (action === "usePlan") {
+    const { run, decisions, name } = plans[+first];
+    showPreview(
+      plans[0].run,
+      run,
+      decisions.map(({ t, ...entry }) => entry),
+      name,
+    );
+  } else if (action === "applyPlan") {
+    decide(clone(plan.decisions), plan.title + " · done");
+  } else if (action === "closeDialog") {
+    dialogEl.close();
+  } else {
+    return false;
+  }
+  return true;
+}
+
+export function boardChange(field) {
+  if (field.dataset.rule != null) {
+    preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value]);
+  }
+}
+
+let dragged = null;
+export function listenToDrags(root) {
+  root.addEventListener("dragstart", (event) => {
+    const card = event.target.closest?.("[data-no]");
+    dragged = card && { no: card.dataset.no, line: +card.dataset.line };
+    event.dataTransfer?.setData("text/plain", dragged?.no ?? "");
+  });
+  const target = (event) => dragged && event.target.closest?.("[data-queue]");
+  root.addEventListener("dragover", (event) => target(event) && event.preventDefault());
+  root.addEventListener("drop", (event) => {
+    const queue = target(event);
+    if (!queue) {
+      return;
+    }
+    event.preventDefault();
+    const line = +queue.dataset.queue;
+    const { no, line: from } = dragged;
+    dragged = null;
+    const order = queueOf(from).find((entry) => entry.no === no);
+    if (!order || !linesOf(order, from).includes(line)) {
+      toast(LINE_NAMES[line] + " cannot make " + no + ".");
+      return;
+    }
+    const cards = [...queue.querySelectorAll("[data-no]")].filter((card) => card.dataset.no !== no);
+    const place = cards.findIndex((card) => {
+      const { top, height } = card.getBoundingClientRect();
+      return event.clientY < top + height / 2;
+    });
+    shiftJob(line, no, place < 0 ? cards.length : place);
+  });
+}

@@ -4,6 +4,7 @@ import { MATERIALS } from "../engine/catalog.js";
 
 export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
 export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
+export const BENCH = { x: 5.75, y: 0.86, z: 2.6 }; // hand packing
 export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
 const HAND = 1.04; // from the bottom of a held pack up to the wrist
 const TRAVEL = 1.75; // height of a pack while the robot swings
@@ -306,8 +307,24 @@ const SPOTS = [
     starved: { x: 3.05, z: 2.5, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
   },
+  {
+    // hand packing, at its own bench
+    panel: { x: BENCH.x, z: BENCH.z + 0.62, turn: BACKWARDS },
+    setup: { x: BENCH.x + 0.5, z: BENCH.z + 0.62, turn: BACKWARDS },
+    blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.4, turn: 0.4 },
+    starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.1, turn: -Math.PI / 2 },
+    gone: { x: 5.8, z: 4.6, turn: 0 },
+  },
 ];
-const SPOT_OF = { Setup: "setup", Blocked: "blocked", Starved: "starved", "Off shift": "gone" };
+const SPOT_OF = {
+  Setup: "setup",
+  Cleaning: "setup",
+  "No crew": "gone",
+  "No cleaner": "gone",
+  Blocked: "blocked",
+  Starved: "starved",
+  "Off shift": "gone",
+};
 const SHORTEST = 240; // nobody walks for a state that is over sooner
 const MOMENT = 60;
 

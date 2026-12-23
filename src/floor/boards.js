@@ -5,7 +5,7 @@ import { dayCode, formatNumber } from "../engine/util.js";
 
 const DAY = 86400;
 export const CARDS = 5; // per board
-export const BOARD_NAMES = ["Purchases", ...LINE_NAMES, "Customers"];
+export const BOARD_NAMES = ["Purchases", ...LINE_NAMES.slice(0, 3), "Customers"];
 
 /**
  * The colour of an order's card, or null if it has no card.
@@ -81,7 +81,7 @@ export function boardsAt(run, manual, time) {
     const tone = order.kind === "Quality release" ? null : cardTone(order, manual, time);
     if (tone) {
       const line = order.ops && order.ops[Math.min(order.ops.length - 1, order.step ?? 0)].line;
-      boards[order.ops ? 1 + line : 0].push({
+      boards[order.ops ? 1 + Math.min(line, 2) : 0].push({
         key: order.no,
         no: order.no,
         d: order.release ?? order.d,

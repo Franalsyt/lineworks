@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
+import { ELEMENT_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
 import { linkSupply } from "./links.js";
 import { dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
 
@@ -18,7 +18,7 @@ const EPS = 1e-6;
 export function createPlanner(config, { numbered = false } = {}) {
   const mats = [...config.mats];
   const sequence = planningOrder(mats.length);
-  let { orders, shifts, manual } = config;
+  let { orders, shifts, manual, plant } = config;
   let origin = 0; // first day the current plan covers; moves forward when replanning
   let hoursFixedTo = -1;
   const openHours = (line, day) => {
@@ -74,8 +74,8 @@ export function createPlanner(config, { numbered = false } = {}) {
   const gross = mats.map(() => times(28));
   const supply = mats.map(() => times(28));
   const projected = mats.map(() => times(28));
-  const load = LINE_NAMES.map(() => times(28));
-  const capacity = LINE_NAMES.map((_, line) => times(28, (day) => openHours(line, day)));
+  const load = shifts.map(() => times(28));
+  const capacity = shifts.map((_, line) => times(28, (day) => openHours(line, day)));
   const recordOf = (order) => book[order.id - 1];
   const label = (order) => "Order " + (numbered ? recordOf(order).no : order.id);
   const isPlaced = (order) => recordOf(order).placed != null;
@@ -621,6 +621,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     if (JSON.stringify(next.limits) !== JSON.stringify(config.limits)) {
       refuse("Store capacities are fixed once the plant runs.");
     }
+    if (next.shifts.length !== shifts.length) {
+      refuse("The number of lines is fixed once the plant runs.");
+    }
     const before = new Map(orders.map((line) => [line.id, line]));
     const after = new Map(next.orders.map((line) => [line.id, line]));
     const changed = [...new Set([...before.keys(), ...after.keys()])].filter(
@@ -653,7 +656,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
     mats.splice(0, mats.length, ...next.mats);
-    ({ orders, shifts, manual } = next);
+    ({ orders, shifts, manual, plant } = next);
     reserveLineNumbers();
     for (const id of changed) {
       const was = before.get(id);
@@ -936,7 +939,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     declinedQty,
     reorder,
     /** The planning data in force, for the fingerprint. */
-    settings: () => ({ mats, orders, shifts, manual, capacity, declined }),
+    settings: () => ({ mats, orders, shifts, manual, capacity, declined, ...(plant && { plant }) }),
     book,
     versions,
     plan,

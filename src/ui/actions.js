@@ -63,6 +63,7 @@ import {
   undoDecision,
 } from "./run.js";
 import { packGames, unpackGames } from "./savefile.js";
+import { boardAction, boardChange, listenToDrags } from "./board.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
@@ -587,6 +588,9 @@ export function handleAction(command) {
     );
     return;
   }
+  if (boardAction(action, first, command.split(":").slice(2))) {
+    return;
+  }
   if (action.startsWith("import") && action !== "import") {
     importAction(action, first);
     return;
@@ -598,6 +602,7 @@ export function handleAction(command) {
 }
 
 export function bindEvents() {
+  listenToDrags(document);
   document.addEventListener("change", async (event) => {
     const field = event.target;
     const path = field.dataset.key;
@@ -608,6 +613,7 @@ export function bindEvents() {
       return;
     }
     importChange(field);
+    boardChange(field);
     if (path) {
       const value =
         field.type === "checkbox"

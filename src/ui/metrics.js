@@ -19,4 +19,4 @@ export const COMPARE_MEASURES = [
   ["Receipt count", "orders", formatNumber],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90];
