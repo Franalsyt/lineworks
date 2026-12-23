@@ -514,15 +514,24 @@ export function createPlanner(config, { numbered = false } = {}) {
       startLeadTime(order);
     }
   }
-  /** Drops invalid proposals due by `day`: by now their version or supplier may be valid. */
+  /** Proposes invalid proposals due by `day` again: by now their version or supplier may be valid. */
   function retryInvalid(day) {
-    for (const record of book) {
-      if (record.dropped == null && record.placed == null && record.order.invalid && !record.order.fixed) {
-        if (record.order.d <= day) {
-          drop(record, "Replanned");
-        }
+    const again = book.filter(
+      ({ dropped, placed, order }) =>
+        dropped == null && placed == null && order.invalid && !order.fixed && order.d <= day,
+    );
+    again.forEach((record) => drop(record, "Replanned"));
+    const told = issues.length;
+    for (const { order } of again) {
+      const known = book.length;
+      coverShortage(order.m, order.d, order.q, day, order.why);
+      if (order.slot != null) {
+        book.slice(known).forEach((record) => (record.order.slot = order.slot));
       }
     }
+    // Still impossible: that was reported before, so once is enough.
+    const isNew = ({ m, msg }) => !issues.slice(0, told).some((issue) => issue.m === m && issue.msg === msg);
+    issues.push(...issues.splice(told).filter(isNew));
   }
   function drop(record, reason) {
     const { order } = record;

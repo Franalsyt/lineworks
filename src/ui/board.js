@@ -243,7 +243,9 @@ export function boardSheets() {
       }</div>` +
         queues() +
         `<div class="helper rules"><label>Otherwise a free line takes <select data-rule aria-label="Dispatching rule">${rules.map((key) => `<option value="${key}" ${key === rule ? "selected" : ""}>${DISPATCH_RULES[key]}</option>`).join("")}</select></label>` +
-        (lists.size ? button("clearSequence", "Clear my sequence", "link") : "") +
+        ([...lists.values()].some((orders) => orders.length)
+          ? button("clearSequence", "Clear my sequence", "link")
+          : "") +
         button("comparePlans", "Compare plans", "secondary") +
         "</div>",
     ) +
@@ -353,7 +355,9 @@ export function boardAction(action, first, rest) {
   } else if (action === "clearSequence") {
     const { lists } = sequencesNow();
     preview(
-      [...lists.keys()].map((line) => ({ type: "sequence", line, orders: [] })),
+      [...lists]
+        .filter(([, orders]) => orders.length)
+        .map(([line]) => ({ type: "sequence", line, orders: [] })),
       "Clear my sequence",
     );
   } else if (action === "comparePlans") {

@@ -485,8 +485,9 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
  */
 export function applyRows(kind, config, rows, { replace = false, keepSales = false } = {}) {
   const accepted = rows.filter((entry) => entry.value);
-  const loose = accepted.find(({ value, reference }) => value.type === 6 && !reference);
-  if (loose && !replace && config.orders.some(({ type, m }) => type === 3 && m === loose.value.m)) {
+  const isOrdered = ({ m }) => config.orders.some((line) => line.type === 3 && line.m === m);
+  const loose = accepted.find(({ value, reference }) => value.type === 6 && !reference && isOrdered(value));
+  if (loose && !replace) {
     const order = `The shipping notice in row ${loose.row} names no purchase order`;
     throw Error(order + ", and one for this material is open already. Replace the old lines instead.");
   }

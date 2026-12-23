@@ -324,3 +324,47 @@ test("a need is ordered again once its version or supplier is valid", () => {
     vendor.orders.some((order) => order.m === 3 && !order.invalid && Math.floor(order.made / DAY) === 5),
   );
 });
+
+test("a shorter wait in the middle of a batch does not lock the tank", () => {
+  const config = plantWith((c) => {
+    c.limits[2] = 320;
+    c.mats[2].versions.forEach((version) => (version.ops[0].wait = 8));
+  });
+  const next = structuredClone(config);
+  next.mats[2].versions.forEach((version) => (version.ops[0].wait = 0));
+  for (const t of [23400, 276067, 364413]) {
+    const run = runFactory(config, { decisions: [{ t, type: "replan", config: next }] });
+    const released = run.batches.filter((batch) => batch.m === 2 && batch.state === "Released").length;
+    assert.ok(released > 18, `only ${released} batches after a replan at ${t}`);
+  }
+});
+
+test("a product that could not be made yet is ordered in full once its version is valid", () => {
+  const lemon = (sales, change) =>
+    plantWith((c) => {
+      c.orders = c.orders.filter((line) => line.m !== 6);
+      sales.forEach(([d, q]) => c.orders.push({ type: 0, m: 6, d, q, locked: true }));
+      change(c.mats[6]);
+      prepareConfig(c);
+    });
+  const late = runFactory(lemon([[5, 200]], (mat) => (mat.versions[0].from = 8)));
+  assert.equal(late.sales.find((sale) => sale.m === 6).left, 0);
+  const weeks = { mrp: "M0", weeks: [200, 0, 0, 0] };
+  const master = lemon([[9, 200]], (mat) => Object.assign(mat, weeks, { versions: mat.versions }));
+  master.mats[6].versions[0].from = 5;
+  assert.equal(runFactory(master).sales.find((sale) => sale.m === 6).left, 0);
+  const small = runFactory(
+    lemon(
+      [
+        [5, 70],
+        [9, 90],
+      ],
+      (mat) => (mat.versions[0].min = 100),
+    ),
+  );
+  const shown = small.plan
+    .filter((order) => order.m === 6 && order.invalid)
+    .reduce((sum, { q }) => sum + q, 0);
+  assert.ok(shown >= 100, `only ${shown} of the missing packs are shown`);
+  assert.ok(small.issues.length < 20, small.issues.length + " messages");
+});

@@ -102,7 +102,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const lotHead = mats.map(() => 0);
   const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
   const staging = [];
-  const resting = [];
+  const resting = []; // { unit, turn }: waiting after the last operation
+  const rested = new Map(); // those whose wait is over, per way out
+  let turns = 0;
   let now = 0;
   let lateQty = 0;
   let onTimeQty = 0;
@@ -270,10 +272,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   function morningReplan() {
     receiveTrucks();
+    const lastPlanned = planner.lastOrder();
     if (qualityNow()) {
       planner.retryInvalid(today);
     }
-    const lastPlanned = planner.lastOrder();
     planner.sequence.forEach((material) => {
       const mat = mats[material];
       if (mat.mrp === "VB") {
@@ -580,12 +582,27 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   const beltExitTime = (belt) =>
     belt.queue.length ? Math.max(belt.queue[0].arrive, belt.last + belt.pitch) : Infinity;
+  /** Tank room kept for batches of the same blend that started earlier, so that they can finish. */
+  function owedRoom(job) {
+    return qualityNow() && MATERIALS[job.m].level === 2
+      ? sum(jobs, (other) =>
+          other.m === job.m &&
+          other.finish == null &&
+          (isHalfMade(other) || other.step >= other.ops.length) &&
+          other.startAt < job.startAt
+            ? minus(other.q, other.posted || 0)
+            : 0,
+        )
+      : 0;
+  }
+  /** Its last operation has made something, but has more to make. */
+  const isHalfMade = (job) => job.step === job.ops.length - 1 && job.processed > 0;
   function leaveMachine(unit) {
     const job = unit.j;
     const material = job.m;
     const belt = beltFor(material);
     if (!belt) {
-      const qty = Math.min(freeSpace(material), unit.left);
+      const qty = Math.min(freeSpace(material) - owedRoom(job), unit.left);
       if (qty > EPS) {
         receiveUnit(unit, qty);
       }
@@ -602,6 +619,43 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     belt.queue.push(unit);
     return true;
   }
+  /**
+   * Rested units go on, in the order they began to rest. Where one finds no room, those behind it
+   * do not either, so only the first of each way out is tried: thousands can be waiting.
+   */
+  function leaveRest() {
+    let kept = 0;
+    for (const entry of resting) {
+      if (entry.unit.due > now + EPS) {
+        resting[kept++] = entry;
+        continue;
+      }
+      const { m, id } = entry.unit.j;
+      // Each batch of blend has its own turn: an earlier one may enter where a later one may not.
+      const way = MATERIALS[m].belt?.id ?? (MATERIALS[m].level === 2 && qualityNow() ? "b" + id : "m" + m);
+      if (!rested.has(way)) {
+        rested.set(way, []);
+      }
+      const line = rested.get(way);
+      const place = line.findLastIndex(({ turn }) => turn < entry.turn);
+      line.splice(place + 1, 0, entry);
+    }
+    resting.length = kept;
+    const open = [...rested.values()].filter((line) => line.length);
+    while (open.length) {
+      const next = open.reduce((first, line) => (line[0].turn < first[0].turn ? line : first));
+      const left = leaveMachine(next[0].unit);
+      if (left) {
+        next.shift();
+      }
+      if (!left || !next.length) {
+        open.splice(open.indexOf(next), 1);
+      }
+    }
+  }
+  /** Every unit that finished its work but has not left yet. */
+  const restingUnits = () =>
+    [...resting, ...[...rested.values()].flat()].sort((a, b) => a.turn - b.turn).map(({ unit }) => unit);
   function runBelts() {
     for (const belt of belts) {
       if (beltExitTime(belt) <= now + EPS && freeSpace(belt.queue[0].j.m) >= belt.queue[0].left - EPS) {
@@ -754,13 +808,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   /** One batch per blend at a time: two half-filled ones could fill the tank and never finish. */
   const waitsForBatch = (job) =>
-    batches.some((batch) => {
-      if (batch.state !== "Filling" || batch.m !== job.m || batch.id === job.id) {
-        return false;
-      }
-      const other = jobs.find(({ id }) => id === batch.id);
-      return other && other.step < other.ops.length; // else its last litres are only resting
-    });
+    qualityNow() &&
+    MATERIALS[job.m].level === 2 &&
+    jobs.some((other) => other.m === job.m && other !== job && isHalfMade(other));
   /** The first job a free line can work on now. */
   const nextJob = (line, suits = () => true) =>
     choose(
@@ -862,7 +912,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     units[job.m].push(unit);
     if (job.ops[job.step].wait > 0) {
       unit.due = now + job.ops[job.step].wait * HOUR;
-      resting.push(unit);
+      resting.push({ unit, turn: turns++ });
       machine.part = null;
       machine.phase = "Ready";
       if (complete(job)) {
@@ -984,7 +1034,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         ...(plantNow() && shared),
       })),
       ...((rule !== "due" || lineOf.size) && { rule, sequences, lineOf: [...lineOf] }),
-      resting: resting.map(plain),
+      resting: restingUnits().map(plain),
       staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
       queue: queue.map(orderNo),
       sales,
@@ -1110,13 +1160,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const movesBefore = movements.length;
         runBatches();
         runBelts();
-        for (let k = 0; k < resting.length; ) {
-          if (resting[k].due <= now + EPS && leaveMachine(resting[k])) {
-            resting.splice(k, 1);
-          } else {
-            k++;
-          }
-        }
+        leaveRest();
         for (const machine of machines) {
           tryTransfer(machine);
         }
@@ -1201,7 +1245,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         consider(beltExitTime(belt));
         consider(belt.entry + belt.pitch);
       }
-      for (const unit of resting) {
+      for (const { unit } of resting) {
         consider(unit.due);
       }
       for (const batch of batches) {

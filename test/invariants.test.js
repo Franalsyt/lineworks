@@ -80,3 +80,13 @@ test("the same input always gives the same run", () => {
   const events = () => JSON.stringify(simulate(createScenario()).events);
   assert.equal(events(), events());
 });
+
+test("thousands of pieces waiting for room do not slow a run down", () => {
+  const config = createScenario(0);
+  config.mats[1].versions[0].ops[0].wait = 0.5;
+  config.limits = [24, 5, 640];
+  const start = performance.now();
+  simulate(config);
+  const seconds = (performance.now() - start) / 1000;
+  assert.ok(seconds < 6, `it took ${seconds.toFixed(1)} s`); // under 1 s, and 15 s before
+});

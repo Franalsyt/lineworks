@@ -94,3 +94,13 @@ test("a two-flavour game is saved and comes back; mismatched materials are refus
     assert.throws(() => unpackGames(saved), undefined, name);
   }
 });
+
+test("decisions made together stay together in a file", () => {
+  const opening = prepareConfig(createScenario(5));
+  const decisions = [0, 1].map((line) => ({ t: 36000, type: "sequence", line, orders: [], group: 1 }));
+  const game = { opening, decisions };
+  const saved = JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  assert.deepEqual(unpackGames(saved).game.decisions, decisions);
+  saved.pool.find((entry) => entry.group).group = "<b>";
+  assert.throws(() => unpackGames(saved));
+});
