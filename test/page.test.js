@@ -1,0 +1,243 @@
+// The built page in a real browser: every screen, a few complete stories and a random clicker.
+import assert from "node:assert/strict";
+import { existsSync } from "node:fs";
+import { after, before, test } from "node:test";
+import { chromium } from "playwright-core";
+import { dice } from "./checks.js";
+
+const PAGE = new URL("../dist/Lineworks.html", import.meta.url).href;
+const LOCAL = process.env.CHROMIUM ?? "/opt/pw-browsers/chromium";
+let browser;
+before(async () => {
+  const which = existsSync(LOCAL) ? { executablePath: LOCAL } : { channel: "chrome" };
+  // Without 3D the plant shows its plain fallback; the screens are the same.
+  browser = await chromium.launch({ ...which, args: ["--disable-gpu", "--disable-3d-apis"] });
+});
+after(() => browser?.close());
+
+/** Opens the page. act("view:1") presses a button by its action, seen or not. */
+async function open(t, width = 1440) {
+  const context = await browser.newContext({ viewport: { width, height: 900 } });
+  t.after(() => context.close());
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto(PAGE);
+  await page.waitForSelector("#seek");
+  const act = (action) =>
+    page.evaluate((name) => {
+      const element = [...document.querySelectorAll("[data-action]")].find(
+        ({ dataset }) => dataset.action === name,
+      );
+      element?.click();
+      return !!element;
+    }, action);
+  const press = async (action) => assert.ok(await act(action), "no button " + action);
+  const close = () => page.evaluate(() => document.querySelector("dialog[open]")?.close());
+  const game = () => page.evaluate(() => JSON.parse(localStorage.getItem("lineworks.5"))?.game);
+  return {
+    page,
+    errors,
+    act,
+    press,
+    close,
+    dialog: () => page.evaluate(() => document.querySelector("dialog[open]")?.innerText ?? ""),
+    decisions: async () => (await game()).decisions.length,
+    service: () => page.evaluate(() => document.body.innerText.match(/On-time delivery\s+([\d.]+%)/)?.[1]),
+    async scene(number) {
+      await press("scenarios");
+      await press("scene:" + number);
+      await page.waitForFunction((k) => {
+        const saved = JSON.parse(localStorage.getItem("lineworks.5"));
+        return saved?.pool[saved.game.opening].scene === k;
+      }, number);
+      await close();
+    },
+    async clock(day, seconds) {
+      await press("day:" + day);
+      await page.evaluate((value) => {
+        const seek = document.querySelector("#seek");
+        seek.value = value;
+        seek.dispatchEvent(new Event("input", { bubbles: true }));
+        seek.dispatchEvent(new Event("change", { bubbles: true }));
+      }, seconds);
+    },
+    async healthy(where) {
+      const text = await page.evaluate(() => document.body.innerText);
+      const odd = text.match(/.{0,40}(undefined|NaN|\[object).{0,40}/);
+      assert.equal(odd?.[0], undefined, where);
+      assert.deepEqual(errors, [], where);
+    },
+  };
+}
+
+for (const width of [1440, 390]) {
+  test(`every scenario, view and tab works at ${width} pixels wide`, async (t) => {
+    const app = await open(t, width);
+    for (let scene = 0; scene < 7; scene++) {
+      await app.scene(scene);
+      await app.clock(2, 36000);
+      for (let view = 0; view < 4; view++) {
+        await app.press("view:" + view);
+        await app.healthy(`scenario ${scene}, view ${view}`);
+        const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
+        assert.ok(wide <= width, `scenario ${scene}, view ${view} is ${wide} wide`);
+      }
+      for (let tab = 0; tab < 4; tab++) {
+        await app.press("tab:" + tab);
+        await app.healthy(`scenario ${scene}, tab ${tab}`);
+      }
+      await app.press("tab:2");
+      for (let line = 0; await app.act("line:" + line); line++) {
+        await app.healthy(`scenario ${scene}, line ${line}`);
+      }
+      if (scene) {
+        await app.press("goal");
+        assert.match(await app.dialog(), /Service goal/);
+        await app.healthy(`scenario ${scene}, its goal`);
+        await app.close();
+      }
+    }
+  });
+}
+
+test("jobs offered in the queue can be moved", async (t) => {
+  const app = await open(t);
+  await app.scene(5);
+  for (const [day, seconds] of [
+    [2, 36000],
+    [12, 30000], // hand packing is closed with a job still on it
+  ]) {
+    await app.clock(day, seconds);
+    await app.press("view:1");
+    const moves = await app.page.evaluate(() =>
+      [...document.querySelectorAll('[data-action^="shift:"]')].map(({ dataset }) => dataset.action),
+    );
+    assert.ok(moves.length > 10);
+    for (const move of moves.filter((_, k) => k % 4 === 0)) {
+      await app.press(move);
+      assert.doesNotMatch(await app.dialog(), /Not possible/, move);
+      await app.close();
+    }
+  }
+});
+
+test("a sequence can be made and cleared, once", async (t) => {
+  const app = await open(t);
+  await app.scene(5);
+  await app.clock(3, 27000);
+  await app.press("view:1");
+  assert.ok(!(await app.act("clearSequence")));
+  const move = await app.page.evaluate(
+    () => document.querySelector('[data-queue="0"] li:nth-child(2) [data-action^="shift:"]').dataset.action,
+  );
+  await app.press(move);
+  await app.press("applyPlan");
+  await app.press("clearSequence");
+  await app.press("applyPlan");
+  assert.equal(await app.decisions(), 2);
+  assert.ok(!(await app.act("clearSequence")), "nothing is left to clear");
+});
+
+test("a batch on hold, a reload and an undo", async (t) => {
+  const app = await open(t);
+  await app.scene(6);
+  const start = await app.service();
+  await app.clock(2, 36000);
+  await app.press("view:1");
+  const hold = await app.page.evaluate(
+    () => document.querySelector('[data-action^="batch:hold:"]').dataset.action,
+  );
+  await app.press(hold);
+  await app.page.waitForFunction(
+    (action) => document.querySelector(`[data-action="${action}"]`),
+    hold.replace("hold", "release"),
+  );
+  assert.equal(await app.decisions(), 1);
+  await app.press("view:0");
+  const held = await app.service();
+  await app.page.reload();
+  await app.page.waitForSelector("#seek");
+  assert.equal(await app.decisions(), 1);
+  assert.equal(await app.service(), held);
+  await app.press("tab:3");
+  await app.healthy("the decision log");
+  await app.press("undo");
+  await app.page.waitForFunction(
+    () => !JSON.parse(localStorage.getItem("lineworks.5")).game.decisions.length,
+  );
+  assert.equal(await app.service(), start);
+});
+
+test("a table with HTML in it is shown as text, and a session that cannot be read is kept aside", async (t) => {
+  const app = await open(t);
+  await app.press("tab:1");
+  await app.press("importData");
+  await app.page.evaluate(() => {
+    document.querySelector("#importText").value =
+      "Material;Date;Quantity\n<img src=x onerror=window.bad=1>;D05;10\nFG-100;D05;10";
+  });
+  await app.press("importCheck");
+  assert.match(await app.dialog(), /Unknown material/);
+  assert.equal(await app.page.evaluate(() => window.bad), undefined);
+  await app.close();
+  await app.page.evaluate(() => localStorage.setItem("lineworks.5", '{"v":5}'));
+  await app.page.reload();
+  await app.page.waitForSelector("#seek");
+  assert.equal(await app.page.evaluate(() => localStorage.getItem("lineworks.unread")), '{"v":5}');
+  await app.healthy("after a damaged session");
+});
+
+/** Presses random buttons and changes random fields. Nothing may break, and a reload keeps the game. */
+test("random clicks never break the page", async (t) => {
+  const seeds = (process.env.CLICKERS ?? "11,12,13").split(",").map(Number);
+  for (const seed of seeds) {
+    const { whole, pick } = dice(seed);
+    const app = await open(t, pick(1440, 390));
+    await app.scene(pick(4, 5, 6));
+    const done = [];
+    for (let k = 0; k < 70; k++) {
+      if (k % 10 === 0) {
+        await app.clock(whole(0, 27), whole(0, 86399));
+      }
+      const [chosen, value] = [whole(0, 1e6), whole(0, 40)];
+      const did = await app.page.evaluate(
+        ([number, amount]) => {
+          const root = document.querySelector("dialog[open]") ?? document.body;
+          // Not these: they open a file window, or start a long search.
+          const skip = /^(save|load|import|comparePlans|fullscreen|play)/i;
+          const all = [...root.querySelectorAll("[data-action], input[type=number], select")].filter(
+            (element) => !skip.test(element.dataset.action ?? "") && !element.disabled,
+          );
+          const element = all[number % all.length];
+          if (!element) {
+            return "nothing";
+          }
+          if (element.dataset.action) {
+            element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+            return element.dataset.action;
+          }
+          element.value =
+            element.tagName === "SELECT" ? element.options[amount % element.options.length].value : amount;
+          element.dispatchEvent(new Event("input", { bubbles: true }));
+          element.dispatchEvent(new Event("change", { bubbles: true }));
+          return "changed " + (element.getAttribute("aria-label") ?? element.id);
+        },
+        [chosen, value],
+      );
+      done.push(did);
+      await app.page.waitForTimeout(15);
+      await app.healthy(`clicker ${seed}: ` + done.slice(-6).join(" > "));
+      if (k % 7 === 6) {
+        await app.close();
+      }
+    }
+    await app.page.waitForTimeout(300);
+    const kept = await app.page.evaluate(() => localStorage.getItem("lineworks.5"));
+    await app.page.reload();
+    await app.page.waitForSelector("#seek");
+    assert.equal(await app.page.evaluate(() => localStorage.getItem("lineworks.unread")), null);
+    assert.equal(await app.page.evaluate(() => localStorage.getItem("lineworks.5")), kept);
+    await app.healthy(`clicker ${seed} after a reload`);
+  }
+});

@@ -166,3 +166,22 @@ test("the most specific heading wins", () => {
   assert.equal(guessMapping("demand", ["Document", "Date", "Due date", "Material", "Quantity"]).date, 2);
   assert.equal(guessMapping("stock", ["Material", "Stock", "Unrestricted", "In quality"]).quantity, 2);
 });
+
+test("a second notice without its order is refused too, in any row order", () => {
+  const config = prepareConfig(createScenario(0));
+  config.orders.push({ type: 3, m: 3, d: 4, q: 600, locked: true });
+  for (const rows of [
+    ["PK-420,D05,100", "RM-310,D05,600"],
+    ["RM-310,D05,600", "PK-420,D05,100"],
+  ]) {
+    const table = readTable(
+      "Type,Material,Date,Quantity\n" + rows.map((row) => "Shipping notice," + row).join("\n"),
+    );
+    const rules = { start: "2026-03-02", count: 6, lines: 3 };
+    const result = checkRows("receipts", table, guessMapping("receipts", table.headings), rules);
+    assert.throws(
+      () => applyRows("receipts", structuredClone(config), result.rows),
+      /names no purchase order/,
+    );
+  }
+});

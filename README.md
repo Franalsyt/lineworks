@@ -24,6 +24,8 @@ npm run build
 npm test
 ```
 
+The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them.
+
 `npm run build` writes `dist/Lineworks.html`. Commit it together with your source change.
 
 ## What is where

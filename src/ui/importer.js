@@ -215,18 +215,24 @@ export function importAction(action, first) {
         rejected,
       });
       state.imports = state.imports.slice(-10); // the last ten, so a save file stays small
+      const earlier = first === "replace" ? [] : state.draft.orders;
       state.draft = draft;
       dialogEl.close();
       renderDesk();
       keepSession();
-      const has = (type, m) => draft.orders.some((line) => line.type === type && line.m === m);
+      const has = (type, m) => earlier.some((line) => line.type === type && line.m === m);
       const twice = kind === "receipts" && rows.find(({ value }) => value?.type === 3 && has(6, value.m));
       if (twice) {
         const name = MATERIAL_NAMES[twice.value.m];
         const text = `A shipping notice and a purchase order for ${name} are both open. If they are the same delivery, delete one of them: both count as supply.`;
         openDialog("Imported, please check", "<p>" + text + "</p>" + dialogActions(""));
       } else {
-        toast(done + " rows added to your edits. Run MRP or replan to use them.");
+        toast(
+          done +
+            " rows added to your edits. " +
+            (kind === "stock" ? "Run MRP from day 1" : "Run MRP or replan") +
+            " to use them.",
+        );
       }
     } catch (error) {
       openDialog("Not imported", "<p>" + safe(error.message) + "</p>" + dialogActions(""));
