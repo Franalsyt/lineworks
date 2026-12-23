@@ -7,7 +7,11 @@ import { readPath, state } from "./state.js";
 export const HINTS = {
   mrp: [
     "MRP type",
-    "PD looks ahead to sales, net forecasts, safety stock and component requirements. VB checks free stock plus open receipts each morning. It ignores future demand and reorders only below the threshold.",
+    "PD looks ahead to sales, net forecasts, safety stock and component requirements. VB checks free stock plus open receipts each morning. It ignores future demand and reorders only below the threshold. M0, for finished products, makes what you set for each week and ignores sales.",
+  ],
+  m0: [
+    "Master schedule",
+    "You decide how many packs to finish each week. They are spread evenly over the working days, and bottles, blend and purchases follow these quantities, not the sales. A fixed receipt counts towards its week. If sales exceed what you make, they ship late. Once a week has begun, its quantity is frozen: only a run from day 1 can change it.",
   ],
   lot: [
     "Lot sizing",

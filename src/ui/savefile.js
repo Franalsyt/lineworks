@@ -2,7 +2,7 @@ import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/
 import { prepareConfig } from "../engine/prepare.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
-const WORDS = ["PD", "VB", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
+const WORDS = ["PD", "VB", "M0", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
 const CODE = /^[A-Z0-9-]{1,24}$/;
 
 const assertValid = (ok) => {
@@ -127,6 +127,13 @@ function checkConfig(config) {
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
   config.mats.forEach((mat, material) => {
     assertValid([mat.back ?? 0, mat.ahead ?? 0].every((n) => Number.isInteger(n) && n >= 0 && n < 28));
+    assertValid(mat.mrp !== "M0" || (MATERIALS[material].finished && mat.weeks));
+    assertValid(
+      mat.weeks === undefined ||
+        (Array.isArray(mat.weeks) &&
+          mat.weeks.length === 4 &&
+          mat.weeks.every((qty) => Number.isInteger(qty) && qty >= 0)),
+    );
     assertValid(!(mat.size < 1 || mat.rop < 0 || mat.make < 0));
     assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
     mat.versions.forEach((version) => {

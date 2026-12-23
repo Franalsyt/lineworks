@@ -67,7 +67,9 @@ test("damaged and malicious files are refused", () => {
 });
 
 test("a two-flavour game is saved and comes back; mismatched materials are refused", () => {
-  const mixed = { opening: prepareConfig(createScenario(4)), decisions: [] };
+  const opening = prepareConfig(createScenario(4));
+  Object.assign(opening.mats[0], { mrp: "M0", weeks: [600, 700, 800, 500] });
+  const mixed = { opening, decisions: [] };
   const packed = () => JSON.parse(JSON.stringify(packGames({ game: mixed, base: mixed, checkpoints: [] })));
   assert.deepEqual(unpackGames(packed()).game, mixed);
   const bad = {
@@ -77,6 +79,11 @@ test("a two-flavour game is saved and comes back; mismatched materials are refus
     "no limit on lemon bottles": (config) => (config.limits[7] = null),
     "a recipe that uses itself": (config) => (config.mats[7].versions[0].bom[0].m = 7),
     "a recipe that uses its own product": (config) => (config.mats[8].versions[0].bom[0].m = 1),
+    "a weekly schedule on a component": (config) =>
+      Object.assign(config.mats[1], { mrp: "M0", weeks: [1, 1, 1, 1] }),
+    "a weekly schedule without quantities": (config) => (config.mats[6].mrp = "M0"),
+    "a week too few": (config) => (config.mats[6].weeks = [1, 2, 3]),
+    "a broken weekly quantity": (config) => (config.mats[6].weeks = [1, 2, 3, "4"]),
     "an unknown material": (config) => (config.orders[0].m = 11),
     "a broken material number": (config) => (config.orders[0].m = 0.5),
   };

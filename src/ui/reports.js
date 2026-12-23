@@ -239,7 +239,7 @@ export function ledgerView() {
     ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
     ["Safety stock", Array(28).fill(mat.mrp === "VB" ? mat.rop : mat.ss), TARGET_COLOR, true],
   ];
-  if (mat.mrp === "PD") {
+  if (mat.mrp !== "VB") {
     lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
   } else {
     lines[1][0] = "Reorder point";
@@ -269,7 +269,7 @@ export function ledgerView() {
             label,
             formatNumber(state.run.gross[material][day]),
             formatNumber(state.run.supply[material][day]),
-            mat.mrp === "PD" ? formatNumber(state.run.projected[material][day]) : "—",
+            mat.mrp !== "VB" ? formatNumber(state.run.projected[material][day]) : "—",
             formatNumber(state.run.snap[day].stock[material]),
             formatNumber(state.run.snap[day].quality[material]),
             formatNumber(state.run.snap[day].held[material]),

@@ -32,6 +32,7 @@ npm test
 | --- | --- |
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
+| `src/engine/master.js` | The master schedule: weekly proposals and the check against line hours |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for orange alone, eleven with lemon |
 | `src/floor/` | The 3D plant. It only draws what the engine reports. `boards.js` decides which order cards stand on the boards and their colour. `motion.js` turns engine events into the movements of the robot, the forklift and the workers. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
@@ -52,7 +53,7 @@ Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do n
 
 ## Status
 
-Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is under way: forecast consumption windows and the second product work. The scenario "Two flavours" adds a lemon four-pack that shares the empty bottles, the lines and the belts with the orange six-pack. The master schedule and data imports do not exist yet. Known limits:
+Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is under way: forecast consumption windows, the second product and the master schedule work. The scenario "Two flavours" adds a lemon four-pack that shares the empty bottles, the lines and the belts with the orange six-pack. With the MRP type "M0 · Weekly", a finished product follows the quantities you set per week instead of its sales, and a table checks them against demand and line hours. Data imports do not exist yet. Known limits:
 
 - With two flavours, a line that waits 30 minutes for a component puts its job aside if it can work on the other flavour. Otherwise a bottle without room in its rack could hold the shared belt, and the line waiting behind it, for good.
 - If you add a second operation that sends a product back to a line that also needs it (bottles to packing, for example), that line can jam for the rest of the run. The original app does the same, and the parity test keeps it that way.
