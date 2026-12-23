@@ -1,4 +1,11 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_CODES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import {
+  ELEMENT_NAMES,
+  LINE_NAMES,
+  MATERIAL_CODES,
+  MATERIAL_NAMES,
+  SCENARIO_NAMES,
+  UNITS,
+} from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, options } from "./dom.js";
@@ -421,7 +428,10 @@ export function releaseTab() {
         lineItem(
           "restorePoint:" + k,
           timestamp(point.t),
-          (point.decisions.length === 1 ? "1 decision" : point.decisions.length + " decisions") + " so far",
+          SCENARIO_NAMES[point.opening.scene] +
+            " · " +
+            (point.decisions.length === 1 ? "1 decision" : point.decisions.length + " decisions") +
+            " so far",
           "<small>Restore</small>",
         ) +
         button("deletePoint:" + k, ICONS.Trash2, "icon", "Delete this checkpoint") +

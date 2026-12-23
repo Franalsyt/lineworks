@@ -3,6 +3,7 @@ import { configAt, orderStatus, prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
 import { runFactory } from "../engine/simulate.js";
 import { DAY } from "./format.js";
+import { packGames, unpackGames } from "./savefile.js";
 
 /**
  * Everything the interface shares. A game is its opening data plus the player's decisions.
@@ -67,29 +68,16 @@ export function adoptGame(game, run, keepDraft = false) {
   state.scene = state.config.scene;
 }
 
-/** What a save file and the browser session hold. */
-export const savedGame = () => ({
-  v: 5,
-  game: currentGame(),
-  base: state.base,
-  checkpoints: state.checkpoints,
-});
-
-/** Reads version 5, and version 4 from before decisions existed. */
-export function readSaved(saved) {
-  const asGame = (config) => ({ opening: prepareConfig(config), decisions: [] });
-  const {
-    game,
-    base,
-    checkpoints = [],
-  } = saved.v === 5 ? saved : { game: asGame(saved.config), base: asGame(saved.base) };
-  return { game, base, checkpoints };
-}
-
+/** False if the browser refuses, for example because its storage is full. */
 export function saveSession() {
   try {
-    localStorage.setItem("lineworks.5", JSON.stringify(savedGame()));
-  } catch {}
+    const { base, checkpoints } = state;
+    const saved = packGames({ game: currentGame(), base, checkpoints });
+    localStorage.setItem("lineworks.5", JSON.stringify(saved));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function recompute() {
@@ -122,8 +110,8 @@ export function loadSession() {
   try {
     const saved =
       JSON.parse(localStorage.getItem("lineworks.5")) ?? JSON.parse(localStorage.getItem("lineworks.4"));
-    if (saved?.base) {
-      const { game, base, checkpoints } = readSaved(saved);
+    if (saved) {
+      const { game, base, checkpoints } = unpackGames(saved);
       Object.assign(state, { ...game, base, checkpoints });
     }
   } catch {}

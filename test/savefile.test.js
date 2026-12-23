@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { prepareConfig } from "../src/engine/prepare.js";
+import { createScenario } from "../src/engine/scenarios.js";
+import { packGames, unpackGames } from "../src/ui/savefile.js";
+
+const opening = prepareConfig(createScenario());
+const replans = Array.from({ length: 50 }, (_, k) => {
+  const config = structuredClone(opening);
+  config.mats[0].ss = k;
+  return { t: k * 40000, type: "replan", config };
+});
+const game = {
+  opening,
+  decisions: [
+    { t: 0, type: "place", orders: ["PK420-D03-1"] },
+    { t: 0, type: "move", order: "PK420-D04-1", d: 9, q: 240 },
+    { t: 0, type: "reject", orders: ["PK420-D05-1"] },
+    ...replans,
+  ],
+};
+const checkpoints = Array.from({ length: 56 }, (_, k) => ({
+  t: k * 40000,
+  opening,
+  decisions: game.decisions.slice(0, k),
+  fingerprint: "a" + k,
+}));
+const all = { game, base: { opening, decisions: [] }, checkpoints };
+const file = () => JSON.parse(JSON.stringify(packGames(all)));
+
+test("a saved game comes back unchanged", () => assert.deepEqual(unpackGames(file()), all));
+
+test("a full month with two replans and two checkpoints a day fits in the browser", () => {
+  assert.ok(JSON.stringify(packGames(all)).length < 1_000_000);
+});
+
+test("a version 4 file still loads, as a game without decisions", () => {
+  const config = createScenario(1);
+  const saved = unpackGames(JSON.parse(JSON.stringify({ v: 4, config, base: config })));
+  assert.deepEqual(saved.game.decisions, []);
+  assert.equal(saved.game.opening.scene, 1);
+  assert.ok(saved.game.opening.orders.every((line) => line.id));
+});
+
+test("damaged and malicious files are refused", () => {
+  const bad = {
+    "no switches": (saved) => delete saved.pool[saved.game.opening].manual,
+    "no store limits": (saved) => delete saved.pool[saved.game.opening].limits,
+    "markup in a line id": (saved) => (saved.pool[saved.game.opening].orders[0].id = "<img onerror=x>"),
+    "markup in an order number": (saved) => (saved.pool[saved.game.decisions[0]].orders = ["<b>"]),
+    "markup in a fingerprint": (saved) => (saved.checkpoints[0].fingerprint = "<b>"),
+    "a line id used twice": ({ pool, game: { opening: k } }) => (pool[k].orders[1].id = pool[k].orders[0].id),
+    "a counter behind its ids": (saved) => (saved.pool[saved.game.opening].lastLine = 1),
+    "a checkpoint after day 28": (saved) => (saved.checkpoints[0].t = 1e9),
+    "decisions out of order": (saved) => saved.game.decisions.reverse(),
+    "an unknown decision": (saved) => (saved.pool[saved.game.decisions[0]].type = "constructor"),
+    "an unknown field": (saved) => (saved.pool[saved.game.decisions[0]].extra = 1),
+    "a missing pool entry": (saved) => (saved.game.opening = 999),
+    "no checkpoints": (saved) => (saved.checkpoints = null),
+  };
+  for (const [name, damage] of Object.entries(bad)) {
+    const saved = file();
+    damage(saved);
+    assert.throws(() => unpackGames(saved), undefined, name);
+  }
+  for (const saved of [null, {}, { v: 5 }, { v: 6 }, []]) assert.throws(() => unpackGames(saved));
+});

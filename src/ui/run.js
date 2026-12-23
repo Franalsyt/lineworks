@@ -24,11 +24,18 @@ export function startLotExperiment() {
   runLotExperiment();
 }
 
-export function runLotExperiment() {
+const RESTART_WARNING =
+  "Running from day 1 starts a new factory and removes #. To keep them, replan from the clock position instead.";
+
+export function runLotExperiment(confirmed = false) {
+  const erased = confirmed ? 0 : state.decisions.length;
+  if (!eraseCheck(erased, RESTART_WARNING, () => runLotExperiment(true))) {
+    return;
+  }
   dialogEl.close();
   state.draft.mats[1].lot = "FX";
   state.draft.mats[1].size = 1440;
-  runMrp(true);
+  runMrp(true, true);
 }
 
 export function refreshAll(keepPlace = true) {
@@ -37,7 +44,18 @@ export function refreshAll(keepPlace = true) {
   renderTimeline();
   renderDesk(keepPlace);
   renderReport();
-  saveSession();
+  keepSession();
+}
+
+let warned = false;
+
+/** Saves the session, and tells the player once if that no longer works. */
+export function keepSession() {
+  const saved = saveSession();
+  if (!saved && !warned) {
+    setTimeout(() => toast("This browser cannot keep your game. Use Save scenario to keep it."), 2500);
+  }
+  warned = !saved;
 }
 
 /** Edits without the receipts the player unlocked: the plan makes its own supply for those. */
@@ -61,9 +79,7 @@ function eraseCheck(count, message, action) {
 /** Runs the 28 days again from the start with the edited data. */
 export function runMrp(replay = false, confirmed = false) {
   const erased = confirmed ? 0 : state.decisions.length;
-  const warning =
-    "Running from day 1 starts a new factory and removes #. To keep them, replan from the clock position instead.";
-  if (!eraseCheck(erased, warning, () => runMrp(replay, true))) {
+  if (!eraseCheck(erased, RESTART_WARNING, () => runMrp(replay, true))) {
     return;
   }
   dialogEl.close();
@@ -161,6 +177,9 @@ export function undoDecision() {
   if (last) {
     const edited = !sameData(state.config, state.draft);
     adoptGame(game, runGame(game), edited);
+    if (last.config && !edited) {
+      state.draft = last.config; // the edits that were replanned are pending again
+    }
     refreshAll();
     toast("Undone · " + timestamp(last.t));
   }
@@ -184,7 +203,7 @@ export function restoreCheckpoint(index) {
   try {
     run = runGame({ opening, decisions }, [t]);
   } catch {}
-  if (run?.captured[0].fingerprint !== fingerprint) {
+  if (run?.captured[0]?.fingerprint !== fingerprint) {
     openDialog(
       "Checkpoint not restored",
       "<p>This version of Lineworks rebuilds a different factory state from it. Your current run is unchanged.</p>" +

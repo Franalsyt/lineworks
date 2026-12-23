@@ -8,11 +8,8 @@ import {
   currentGame,
   isManual,
   openProposals,
-  readSaved,
   recompute,
   runGame,
-  saveSession,
-  savedGame,
   startFresh,
   state,
   writePath,
@@ -52,6 +49,7 @@ import {
 } from "./dialogs.js";
 import {
   decide,
+  keepSession,
   refreshAll,
   replanNow,
   restoreCheckpoint,
@@ -61,71 +59,10 @@ import {
   startLotExperiment,
   undoDecision,
 } from "./run.js";
+import { packGames, unpackGames } from "./savefile.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
 let scrubbing = false;
-
-const WORDS = ["PD", "VB", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
-const CODE = /^[A-Z0-9-]{1,24}$/;
-
-const assertValid = (ok) => {
-  if (!ok) {
-    throw Error();
-  }
-};
-
-/** Only known words, codes and plain numbers may enter from a file: texts end up in the page. */
-function checkValues(value, key = "") {
-  if (typeof value === "string") {
-    assertValid(key === "id" ? CODE.test(value) : WORDS.includes(value));
-  } else if (typeof value === "number") {
-    assertValid(Number.isFinite(value) && value <= 999999 && value >= -1);
-  } else if (typeof value === "object") {
-    assertValid(value);
-    Object.entries(value).forEach(([name, entry]) => checkValues(entry, name));
-  }
-}
-
-/** Throws unless a loaded file has the structure the engine expects. */
-function checkConfigShape(config) {
-  checkValues(config);
-  assertValid(config.mats.length === 6 && config.shifts.length === 3 && !(config.orders.length > 300));
-  assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
-  config.mats.forEach((mat, material) => {
-    assertValid(!(mat.size < 1 || mat.rop < 0 || mat.make < 0));
-    assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
-    mat.versions.forEach((version) => {
-      assertValid(version.ops.length && !(version.ops.length > 4));
-      assertValid(!version.ops.some((op) => op.rate < 1 || !LINE_NAMES[op.line]));
-      assertValid(!version.bom.some((item) => item.m <= material || !MATERIAL_NAMES[item.m] || item.q < 0));
-    });
-  });
-  assertValid(
-    !config.orders.some(
-      (order) =>
-        !ELEMENT_NAMES[order.type] || !MATERIAL_NAMES[order.m] || !DAY_LABELS[order.d] || order.q <= 0,
-    ),
-  );
-  if (config.limits) {
-    assertValid(Array.isArray(config.limits) && config.limits.length === 3);
-    assertValid(!config.limits.some((limit) => !Number.isInteger(limit) || limit < 1 || limit > 99999));
-  }
-}
-
-/** Checks a game from a file, then runs it, which throws if a decision does not fit. */
-function checkGame({ opening, decisions }) {
-  const configs = [opening, ...decisions.flatMap((decision) => decision.config ?? [])];
-  configs.forEach(checkConfigShape);
-  for (const { orders } of configs) {
-    assertValid(new Set(orders.map((line) => line.id)).size === orders.length);
-  }
-  assertValid(decisions.length <= 500);
-  for (const { t, type, orders = [], order = "NONE", d = 0, q = 0, config, ...other } of decisions) {
-    assertValid(["place", "move", "reject", "replan"].includes(type) && !Object.keys(other).length);
-    assertValid([...orders, order].every((no) => typeof no === "string" && CODE.test(no)));
-    assertValid([t, d, q].every(Number.isFinite));
-  }
-}
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
@@ -499,7 +436,7 @@ export function handleAction(command) {
   }
   if (action === "deletePoint") {
     state.checkpoints.splice(index, 1);
-    saveSession();
+    keepSession();
     renderDesk(true);
     return;
   }
@@ -541,7 +478,7 @@ export function handleAction(command) {
   if (action === "pin") {
     state.base = currentGame();
     state.baseRun = state.run;
-    saveSession();
+    keepSession();
     renderReport();
     renderDesk(true);
     toast("Last run set as baseline");
@@ -614,7 +551,11 @@ export function handleAction(command) {
     return;
   }
   if (action === "backup") {
-    download("Lineworks.json", JSON.stringify(savedGame()), "application/json");
+    download(
+      "Lineworks.json",
+      JSON.stringify(packGames({ game: currentGame(), base: state.base, checkpoints: state.checkpoints })),
+      "application/json",
+    );
     return;
   }
   if (action === "import") {
@@ -673,15 +614,7 @@ export function bindEvents() {
           throw Error();
         }
         const saved = JSON.parse(await field.files[0].text());
-        if (saved.v !== 4 && saved.v !== 5) {
-          throw Error();
-        }
-        const { game, base, checkpoints } = readSaved(saved);
-        assertValid(Array.isArray(checkpoints) && checkpoints.length <= 200);
-        [game, base, ...checkpoints].forEach(checkGame);
-        for (const { t, fingerprint } of checkpoints) {
-          assertValid(Number.isFinite(t) && /^[a-z0-9]{1,20}$/.test(fingerprint));
-        }
+        const { game, base, checkpoints } = unpackGames(saved);
         const run = runGame(game);
         const baseRun = runGame(base);
         adoptGame(game, run);

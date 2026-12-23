@@ -246,6 +246,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     receiveTrucks();
     const lastPlanned = planner.lastOrder();
     mats.forEach((mat, material) => {
+      if (mat.mrp === "VB") {
+        planner.reorder(material, onHand()[material], today);
+        return;
+      }
       const openSupply = sum(plan, (order) =>
         order.m === material && !order.invalid && order.finish == null ? order.q - (order.posted || 0) : 0,
       );
@@ -254,17 +258,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         openSupply +
         planner.declinedQty(material) +
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
-      if (mat.mrp === "VB") {
-        if (position < mat.rop - EPS) {
-          coverShortage(
-            material,
-            today,
-            mat.rop - position,
-            today,
-            "Position " + formatNumber(position) + " below " + formatNumber(mat.rop),
-          );
-        }
-      } else if (jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))) {
+      if (jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))) {
         const demand = sum(jobs, (job) =>
           job.step === 0
             ? sum(job.bom, (item) => (item.m === material ? item.q * (1 - (job.issued || 0) / job.q) : 0))
@@ -276,10 +270,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
       }
     });
-    receiveTrucks();
     if (planner.lastOrder() > lastPlanned) {
-      planner.link(onHand());
+      planner.link(onHand()); // before the trucks, which can bring some of these orders at once
     }
+    receiveTrucks();
   }
   /** Free stock now, including opening stock still staged at the dock. */
   const onHand = () =>
@@ -561,6 +555,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       reservations,
       orders: planner.book.map(({ order, ...life }) => ({ ...life, order })),
       requirements,
+      settings: { ...planner.settings(), limits },
       totals: { packed, delivered, onTimeQty, lateQty, backlog, lastUnit },
       lines: lineStats,
       usage,
@@ -640,12 +635,6 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (++steps > 285000) {
         throw Error("This run exceeds 285,000 events. Reduce order quantities or line rates.");
       }
-      while (waiting.length && waiting[0].t <= now) {
-        decide(waiting.shift());
-      }
-      while (checkpoints.length && checkpoints[0] <= now) {
-        captured.push({ t: checkpoints.shift(), ...factoryState() });
-      }
       if (now >= morning - EPS && !received) {
         morningReplan();
         releaseJobs();
@@ -708,6 +697,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
       }
       queue = queue.filter((job) => job.step < job.ops.length);
+      // The player decides on what the screens show: the state after everything due at this time.
+      if (waiting.length && waiting[0].t <= now) {
+        while (waiting.length && waiting[0].t <= now) {
+          decide(waiting.shift());
+        }
+        continue; // let the floor react at the same time
+      }
+      while (checkpoints.length && checkpoints[0] <= now) {
+        captured.push({ t: checkpoints.shift(), ...factoryState() });
+      }
       let nextTime = dayEnd;
       const consider = (time) => {
         if (time > now + EPS && time < nextTime) {
@@ -958,5 +957,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     config,
     sales,
   };
+  if (waiting.length) {
+    throw Error("The 28 days are over.");
+  }
+  for (const t of checkpoints) {
+    captured.push({ t, ...factoryState() }); // the state at the end
+  }
   return { result, planner, captured };
 }

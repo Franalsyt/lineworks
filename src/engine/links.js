@@ -15,8 +15,8 @@ const RANK = ["Safety stock", "Sales order", "Reservation", "Order", "Forecast"]
  *   where `done` is the component quantity already issued and `per` the quantity per parent unit
  * supplies: { m, d, q, order, done } where `done` is the quantity already received; order is
  *   null for stock on hand
- * Returns a Map from order to { covers, feeds }, in the order's own unit. `covers` always adds
- * up to the open quantity.
+ * Returns a Map from order to { covers, feeds, spare }, in the order's own unit. `covers` always
+ * adds up to the open quantity; `spare` is the part no demand asks for.
  */
 export function linkSupply(materialCount, needs, supplies, spareKind) {
   const links = new Map();
@@ -60,7 +60,7 @@ export function linkSupply(materialCount, needs, supplies, spareKind) {
         add(covers, { kind: spareKind(material), id: null, d: null, q: left });
       }
       if (order) {
-        links.set(order, { done, covers: tidy(covers), feeds: tidy(feeds) });
+        links.set(order, { done, covers: tidy(covers), feeds: tidy(feeds), spare: round6(left) });
       }
     }
   }

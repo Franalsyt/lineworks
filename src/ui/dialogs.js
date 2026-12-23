@@ -306,7 +306,7 @@ export function orderDialog(no) {
     );
   }
   openDialog(
-    "Order " + no + " · " + order.kind,
+    no + " · " + order.kind,
     html +
       (mine
         ? dialogActions(button("close", "Close", "link"), "place:" + no, verb + " now")

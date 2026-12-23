@@ -14,7 +14,7 @@ import {
   stateTone,
   timestamp,
 } from "./format.js";
-import { openProposals, secondsIntoDay, state } from "./state.js";
+import { secondsIntoDay, state } from "./state.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
@@ -27,8 +27,6 @@ let lastFrame = 0;
 let frameRequest = null;
 
 let lastRefresh = -1;
-
-let shownProposals = "";
 
 export function beltCells(belt) {
   const slots = state.run.des.slots[belt];
@@ -248,19 +246,16 @@ export function refreshLive(force = false) {
   byId("replan").title = "Keep everything before this moment and plan the rest again";
   if (byId("proposals")) {
     byId("releaseClock").textContent = timestamp(state.time);
-    // Redraw only when an order appears or leaves, so that buttons stay put while playing.
-    const shown =
-      state.day +
-      openProposals()
-        .map((order) => order.no)
-        .join();
-    if (shown !== shownProposals) {
+    // Redraw only when something changed, so that buttons stay put while playing.
+    const list = byId("proposals");
+    const html = proposalList();
+    if (html !== list.shown) {
       const open = byId("autolist")?.open;
-      byId("proposals").innerHTML = proposalList();
+      list.innerHTML = html;
+      list.shown = html;
       if (byId("autolist")) {
         byId("autolist").open = !!open;
       }
-      shownProposals = shown;
     }
   }
   const liveStock = byId("liveStock");
