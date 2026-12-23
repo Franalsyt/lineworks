@@ -438,21 +438,32 @@ export function createPlanner(config, { numbered = false } = {}) {
     drop(record, "Rejected");
     declined.push({ no, m, d, q, feeds: record.feeds ?? [], spare: record.spare ?? 0 });
   }
-  /** What is left of a rejected need. The part for jobs that are gone since is gone too. */
-  function declinedPart({ m, q, feeds, spare }) {
+  /**
+   * What is left of each rejected need of a material: [entry, quantity]. The part for jobs that
+   * are gone since is gone too, and together they never claim more than a job still needs.
+   */
+  function declinedParts(material) {
+    const claimed = new Map(); // per job
+    return declined
+      .filter((entry) => entry.m === material)
+      .map((entry) => [entry, declinedPart(entry, claimed)]);
+  }
+  function declinedPart({ m, q, feeds, spare }, claimed) {
     if (!feeds.length || mats[m].mrp === "VB") {
       return q;
     }
     const forJobs = sum(feeds, (feed) => {
       const job = find(feed.id)?.order;
       const need = sum(job?.bom ?? [], (item) => (item.m === m ? item.q * (1 - issuedShare(job)) : 0));
-      return Math.min(feed.q, need);
+      const before = claimed.get(feed.id) ?? 0;
+      const part = Math.min(feed.q, Math.max(0, need - before));
+      claimed.set(feed.id, before + part);
+      return part;
     });
     const wanted = q - sum(feeds, (feed) => feed.q) - spare + forJobs;
     return wanted > EPS ? round6(wanted + spare) : 0;
   }
-  const declinedQty = (material) =>
-    sum(declined, (entry) => (entry.m === material ? declinedPart(entry) : 0));
+  const declinedQty = (material) => sum(declinedParts(material), ([, qty]) => qty);
   /** Reorder level: proposes an order when stock plus open orders is below it. */
   function reorder(material, onHandQty, day) {
     const { rop } = mats[material];
@@ -606,12 +617,22 @@ export function createPlanner(config, { numbered = false } = {}) {
     const firstDay = shipped ? today + 1 : today;
     hoursFixedTo = today;
     const reorderDay = []; // per material, the first day of the reorder proposals to renew
+    // The reorder level looks at stock and open orders only, so its proposals stay as they are
+    // unless the player changed the material, its receipts, or wants a rejected one back.
+    const receiptsOf = (lines, m) => lines.filter((line) => line.m === m && line.type >= 3).map(lineKey);
+    const unchanged = mats.map(
+      (mat, m) =>
+        !next ||
+        (JSON.stringify(mat) === JSON.stringify(next.mats[m]) &&
+          receiptsOf(orders, m).join() === receiptsOf(next.orders, m).join() &&
+          !declined.some((entry) => entry.m === m)),
+    );
     const renew = ({ m, d }) => (reorderDay[m] = Math.min(reorderDay[m] ?? today, d));
     for (const record of book) {
       if (record.dropped == null && record.placed == null && !record.order.fixed) {
         if (mats[record.order.m].mrp === "VB") {
-          if (!next) {
-            continue; // a move or rejection elsewhere does not change the reorder level
+          if (unchanged[record.order.m]) {
+            continue;
           }
           renew(record.order);
         }
@@ -689,10 +710,8 @@ export function createPlanner(config, { numbered = false } = {}) {
         return;
       }
       const skipped = times(28);
-      for (const entry of declined) {
-        if (entry.m === material) {
-          skipped[entry.d] += declinedPart(entry);
-        }
+      for (const [entry, qty] of declinedParts(material)) {
+        skipped[entry.d] += qty;
       }
       // What is due by today serves the overdue needs first, in order of their own day.
       let counted = supply[material][today]; // of what the daily tables have on today

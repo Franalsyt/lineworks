@@ -657,7 +657,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       done: 0,
       setup: 0,
     }));
-    const byUrgency = (a, b) => a.d - b.d || Number(b.fixed) - Number(a.fixed) || a.id - b.id;
+    // On the same day orange goes first; ids alone would change that with every replan.
+    const byUrgency = (a, b) =>
+      a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
     const decide = ({ type, orders: numbers, order, d, q, config: next }) => {
       planner.at(now, today, received);
       const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });

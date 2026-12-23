@@ -5,6 +5,7 @@ import { MATERIALS, planningOrder } from "../src/engine/catalog.js";
 import { orderStatus, prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
+import { hashText } from "../src/engine/util.js";
 
 const EPS = 1e-4;
 const HOUR = 3600;
@@ -290,4 +291,23 @@ test("a blocked line names a store without room or a belt that is still moving",
     other += stop.m !== run.orders[stop.job - 1].m;
   }
   assert.ok(other > 0, "no stop caused by the other flavour");
+});
+
+test("replanning with nothing changed does not change which flavour goes first", () => {
+  const opening = Object.assign(mix(), { manual: { buy: false, make: true } });
+  const jobs = runFactory(opening).orders.filter((order) => order.ops);
+  const numbers = (flavour) =>
+    jobs.filter((order) => MATERIALS[order.m].flavour === flavour).map((order) => order.no);
+  const release = (hour, flavour) => ({ t: hour * HOUR, type: "place", orders: numbers(flavour) });
+  const go = (between) =>
+    runFactory(opening, { decisions: [release(1, "Lemon"), ...between, release(3, "Orange")] });
+  const again = { t: 2 * HOUR, type: "replan", config: structuredClone(opening) };
+  const course = (run) => {
+    const work = run.des.periods.map((list) =>
+      list.map(({ a, b, state, job }) => [a, b, state, job && run.orderNo(job)]),
+    );
+    const shipped = run.events.filter((move) => move.why === "Shipped").map(({ t, m, q }) => [t, m, q]);
+    return hashText(JSON.stringify([work, shipped]));
+  };
+  assert.equal(course(go([again])), course(go([])));
 });
