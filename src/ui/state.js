@@ -79,6 +79,12 @@ export function adoptGame(game, run, keepDraft = false) {
   }
 }
 
+/** A challenge keeps the sales it came with. Those the player adds can be changed. */
+export const isChallengeSale = (line) =>
+  state.scene > 0 &&
+  line.type === 0 &&
+  prepareConfig(createScenario(state.scene)).orders.some(({ type, id }) => type === 0 && id === line.id);
+
 /** The names of the materials in this scenario, by index. */
 export const materialNames = () => MATERIAL_NAMES.slice(0, state.config.mats.length);
 

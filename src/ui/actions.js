@@ -10,6 +10,7 @@ import {
   openProposals,
   recompute,
   runGame,
+  isChallengeSale,
   materialNames,
   startFresh,
   state,
@@ -342,7 +343,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "edit") {
-    if (state.scene && state.draft.orders[index].type === 0) {
+    if (isChallengeSale(state.draft.orders[index])) {
       openDialog(
         "Challenge demand",
         note("Customer orders stay fixed during challenges. Use Sandbox to edit all demand.") +

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MATERIALS, planningOrder } from "../src/engine/catalog.js";
-import { prepareConfig } from "../src/engine/prepare.js";
+import { orderStatus, prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
 
@@ -253,4 +253,41 @@ test("a run rebuilt from its decisions gives the same factory state, also while 
       assert.equal(runFactory(structuredClone(opening), { capture: [t] }).captured[0].fingerprint, first[k]);
     }
   });
+});
+
+test("a job that is put aside says so, and no line has two running jobs", () => {
+  let pauses = 0;
+  for (const [name, run] of runs) {
+    for (const order of run.orders.filter((order) => order.aside)) {
+      for (const { from, to } of order.aside) {
+        pauses++;
+        assert.equal(orderStatus(order, from), "Put aside", name);
+        assert.ok(to == null || orderStatus(order, to) === "Running", name);
+        const busy = run.des.periods[order.ops[0].line].some(
+          (period) =>
+            ["Running", "Setup"].includes(period.state) &&
+            period.job === order.id &&
+            period.a >= from &&
+            period.b <= (to ?? Infinity),
+        );
+        assert.ok(!busy || order.ops.length > 1, `${name}: ${order.no} works while put aside`);
+      }
+    }
+  }
+  assert.ok(pauses > 0);
+});
+
+test("a blocked line names a store without room or a belt that is still moving", () => {
+  const run = runFactory(
+    mix((config) => {
+      config.limits[1] = 300;
+      [1, 7].forEach((m) => Object.assign(config.mats[m], { lot: "FX", size: 240 }));
+    }),
+  );
+  let other = 0;
+  for (const stop of run.des.blocks.filter((stop) => stop.b - stop.a > 60)) {
+    assert.ok(run.des.stockAt(stop.m, stop.a) >= run.des.limit[stop.m] - 10, `at ${stop.a}`);
+    other += stop.m !== run.orders[stop.job - 1].m;
+  }
+  assert.ok(other > 0, "no stop caused by the other flavour");
 });

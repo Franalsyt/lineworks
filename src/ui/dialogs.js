@@ -137,7 +137,13 @@ export function elementDialog(index = -1) {
       index < 0
         ? {
             type: state.orderTab ? 3 : 0,
-            m: state.orderTab ? (state.orderFilter < 0 ? 4 : state.orderFilter) : 0,
+            m: state.orderTab
+              ? state.orderFilter < 0
+                ? 4
+                : state.orderFilter
+              : MATERIALS[state.orderFilter]?.finished
+                ? state.orderFilter
+                : 0,
             d: state.day,
             q: 100,
             locked: true,

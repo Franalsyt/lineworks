@@ -19,7 +19,7 @@ export function cardTone(order, manual, time) {
     const byHand = order.ops ? manual.make : manual.buy;
     return byHand && (order.release ?? order.d) <= today ? "yours" : "planned";
   }
-  if (!["Placed", "Released", "Running", "Unloading"].includes(status)) {
+  if (!["Placed", "Released", "Running", "Put aside", "Unloading"].includes(status)) {
     return null;
   }
   if (today > order.d || (!order.ops && order.arrival > order.d)) {

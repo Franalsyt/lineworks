@@ -403,6 +403,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       job.startAt = now;
     }
     job.begun = true;
+    const pause = job.aside?.at(-1);
+    if (pause && pause.to == null) {
+      pause.to = now;
+    }
   }
   /** The first job a free line can work on now. */
   const nextJob = (line, suits = () => true) =>
@@ -428,6 +432,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const other = nextJob(line, (job) => MATERIALS[job.m].flavour !== flavour);
     if (other) {
       machine.job.begun = false; // back in the queue with what it has made so far
+      (machine.job.aside ??= []).push({ from: now, to: null });
       machine.waitSince = null;
       startJob(other, line);
     }
@@ -822,6 +827,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
             material = job.m;
             qty = machine.part.left;
             if (state === "Blocked") {
+              // On a shared belt the first unit decides, and it can be the other flavour's.
+              material = belt?.queue[0].j.m ?? material;
               stats.blocked += elapsed / HOUR;
               stats.blockedBy[material] = (stats.blockedBy[material] || 0) + elapsed / HOUR;
             }
