@@ -81,6 +81,19 @@ function eraseCheck(count, message, action) {
   return false;
 }
 
+/** True if the run on the screen meets the goal with all the sales the scenario came with. */
+function meetsGoal() {
+  const { service, total } = state.run.kpi;
+  return (
+    state.scene > 0 &&
+    service >= SERVICE_GOALS[state.scene] &&
+    total >=
+      createScenario(state.scene)
+        .orders.filter((order) => order.type === 0)
+        .reduce((qty, order) => qty + order.q, 0)
+  );
+}
+
 /** Runs the 28 days again from the start with the edited data. */
 export function runMrp(replay = false, confirmed = false) {
   const erased = confirmed ? 0 : state.decisions.length;
@@ -119,20 +132,16 @@ export function runMrp(replay = false, confirmed = false) {
       }
       message = "No filler blockage with these settings. " + message;
     }
-    toast(message);
     if (run.issues.length) {
+      toast(message);
       issuesDialog();
-    } else if (
-      state.scene &&
-      state.run.kpi.service >= SERVICE_GOALS[state.scene] &&
-      state.run.kpi.total >=
-        createScenario(state.scene)
-          .orders.filter((order) => order.type === 0)
-          .reduce((total, order) => total + order.q, 0)
-    ) {
-      goalDialog();
-    } else if (innerWidth <= 800) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (meetsGoal() && !same) {
+      goalDialog(true);
+    } else {
+      toast(message);
+      if (innerWidth <= 800) {
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      }
     }
   } catch (error) {
     openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
@@ -170,9 +179,14 @@ export function decide(decision, message, confirmed = false) {
     };
     const edited = !sameData(state.config, state.draft);
     const { kpi } = state.run;
+    const met = meetsGoal();
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
     showChange(kpi);
     refreshAll();
+    if (!met && meetsGoal() && !state.run.issues.length) {
+      goalDialog(true);
+      return;
+    }
     const later = lastMoved().list.filter((entry) => entry.later).length;
     toast(message + ". " + resultText(kpi, state.run.kpi), {
       undo: "Undo",

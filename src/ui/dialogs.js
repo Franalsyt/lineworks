@@ -27,8 +27,10 @@ import {
   segments,
   selectField,
   statRow,
+  table,
+  tableRow,
 } from "./parts.js";
-import { SERVICE_GOALS } from "./metrics.js";
+import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
 import { renderDesk } from "./desk.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 
@@ -85,7 +87,53 @@ export function goalStatus() {
 const isClosed = ({ no }) =>
   state.decisions.some((entry) => entry.type === "close" && entry.order === no && entry.t <= state.time);
 
-export function goalDialog() {
+/** Counts a figure up on the screen, or shows it at once where motion is not wanted. */
+function countUp(element, from, to) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  const began = performance.now();
+  const step = () => {
+    const share = Math.min(1, (performance.now() - began) / 600);
+    element.textContent = percent(from + (to - from) * (1 - (1 - share) ** 3));
+    if (share < 1 && element.isConnected) {
+      requestAnimationFrame(step);
+    }
+  };
+  step();
+}
+
+function goalReachedDialog() {
+  const [before, now] = [state.baseRun.kpi, state.run.kpi];
+  const rows = METRICS.map((metric) => {
+    const [, title, key, format, unit] = metric;
+    const better = changeOf(metric, before, now)?.better;
+    const show = (kpi) => format(kpi[key]) + (unit ? " " + unit : "");
+    const tone = better == null ? "" : better ? "good" : "bad";
+    return tableRow([title, show(before), `<b class="${tone}">${show(now)}</b>`]);
+  });
+  const next = state.scene + 1 < SCENARIO_NAMES.length;
+  openDialog(
+    "Goal reached",
+    `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
+      table(["", "Before", "Now"], rows) +
+      (next
+        ? dialogActions(
+            button("close", "Keep improving", "secondary"),
+            "scene:" + (state.scene + 1),
+            "Next scenario",
+          )
+        : dialogActions("", "close", "Keep improving")),
+  );
+  countUp(byId("goalCount"), before.service, now.service);
+}
+
+/** The brief of the scenario, or what was gained once a run reaches its goal. */
+export function goalDialog(reached = false) {
+  if (reached) {
+    goalReachedDialog();
+    return;
+  }
   const briefs = [
     "Explore all planning rules with four weeks of customer demand.",
     "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
