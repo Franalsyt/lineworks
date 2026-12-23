@@ -3,7 +3,7 @@ import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, options, reportEl } from "./dom.js";
 import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
-import { state } from "./state.js";
+import { materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
   CURRENT_COLOR,
@@ -26,13 +26,15 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
+  const mixed = state.config.mats.length > 6;
   return sheet(
     "Late customer orders",
     table(
-      ["Due", "Ordered", "Late packs", "Last shipment", "Backlog"],
+      ["Due", ...(mixed ? ["Product"] : []), "Ordered", "Late packs", "Last shipment", "Backlog"],
       late.map((sale) =>
         tableRow([
           button("jump:" + sale.d, dayCode(sale.d), "link"),
+          ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
           formatNumber(sale.late),
           sale.finished == null ? "Pending" : dayCode(sale.finished),
@@ -231,7 +233,7 @@ export function ledgerView() {
   let html = pageHeading(
     "Stock ledger",
     "Follow one material through requirements, proposals and execution.",
-    `<select data-mat aria-label="Ledger material">${options(MATERIAL_NAMES, material)}</select>`,
+    `<select data-mat aria-label="Ledger material">${options(materialNames(), material)}</select>`,
   );
   const lines = [
     ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
@@ -362,9 +364,27 @@ function orderChangesSheet() {
   );
 }
 
+/** On-time share per product: { service0, service6 }. */
+function serviceByProduct(run) {
+  const shares = {};
+  for (const m of storesOf(2)) {
+    const sales = run.sales.filter((sale) => sale.m === m);
+    const total = sales.reduce((qty, sale) => qty + sale.q, 0);
+    const late = sales.reduce((qty, sale) => qty + (sale.late ?? 0), 0);
+    shares["service" + m] = total ? (100 * (total - late)) / total : null;
+  }
+  return shares;
+}
+
 export function compareView() {
-  const baseline = state.baseRun.kpi;
-  const current = state.run.kpi;
+  const baseline = { ...state.baseRun.kpi, ...serviceByProduct(state.baseRun) };
+  const current = { ...state.run.kpi, ...serviceByProduct(state.run) };
+  const measures = [...COMPARE_MEASURES];
+  if (state.config.mats.length > 6) {
+    // Right after the overall figure, which hides who paid for whom.
+    const products = storesOf(2).map((m) => [MATERIAL_NAMES[m] + " on time", "service" + m, percent]);
+    measures.splice(1, 0, ...products);
+  }
   let html = pageHeading(
     "Compare runs",
     "Baseline and current plan over the same 28 days.",
@@ -374,18 +394,19 @@ export function compareView() {
     "Plan outcomes",
     table(
       ["Measure", "Baseline", "Current", "Change"],
-      COMPARE_MEASURES.map(([name, key, format]) => {
+      measures.map(([name, key, format]) => {
         const change = current[key] - baseline[key];
+        const share = key.startsWith("service");
         const neutral = key === "orders" || key === "packed" || key === "avgStock";
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : (change > 0 ? "+" : "") + (key === "service" ? oneDecimal(change) + " pp" : format(change));
+            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " pp" : format(change));
         return tableRow([
           name,
           format(baseline[key]),
           "<b>" + format(current[key]) + "</b>",
-          chip(text, !change || neutral ? "" : change > 0 == (key === "service") ? "ok" : "warn"),
+          chip(text, !change || neutral ? "" : change > 0 == share ? "ok" : "warn"),
         ]);
       }),
     ),

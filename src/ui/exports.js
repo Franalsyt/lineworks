@@ -1,6 +1,6 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { DAY_LABELS, clock } from "./format.js";
-import { state } from "./state.js";
+import { materialNames, state } from "./state.js";
 
 export function exportEvents() {
   const rows = [
@@ -94,7 +94,7 @@ export function exportReport() {
             "Reserved",
           ],
           ...DAY_LABELS.flatMap((_, day) =>
-            MATERIAL_NAMES.map((name, material) => [
+            materialNames().map((name, material) => [
               day + 1,
               name,
               UNITS[material],

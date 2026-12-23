@@ -1,4 +1,4 @@
-import { LINE_NAMES, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
@@ -14,7 +14,7 @@ import {
   stateTone,
   timestamp,
 } from "./format.js";
-import { manualNow, secondsIntoDay, state } from "./state.js";
+import { currentStore, manualNow, secondsIntoDay, state } from "./state.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
@@ -46,7 +46,9 @@ export function beltCells(belt) {
           ? button(
               "unit:" + unit.id,
               "",
-              "position " + (belt ? "btl" : "case"),
+              "position " +
+                (belt ? "btl" : "case") +
+                (MATERIALS[unit.j.m].flavour === "Lemon" ? " lemon" : ""),
               "Order " + unit.j.no + " · #" + formatNumber(unit.index + 1),
             )
           : "<i></i>",
@@ -58,14 +60,15 @@ export function beltCells(belt) {
 
 export const lineStatus = (line) => {
   const station = state.now.stations[line];
-  const store = station.state === "Blocked" ? station.m : 2 - line;
+  const store = station.state === "Blocked" ? station.m : currentStore(line);
+  const belt = MATERIALS[store].belt?.id;
   const qty = state.now.stock[store];
   const limit = state.run.des.limit[store];
   const unit = station.part;
   const baseline = state.baseRun.des.at(state.time);
   const message =
     station.state === "Blocked"
-      ? `<p class="blocked-text">${qty >= limit ? STORE_NAMES[store] + " full. " : ""}${store < 2 ? "All " + state.run.des.slots[store] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
+      ? `<p class="blocked-text">${qty >= limit ? STORE_NAMES[store] + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
       : station.state === "Starved"
         ? note(
             "Missing " +
@@ -115,7 +118,7 @@ export const lineStatus = (line) => {
           "link wide",
         )
       : "") +
-    (store < 3
+    (limit != null
       ? '<div style="margin-top:12px">' +
         statRow(STORE_NAMES[store], formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store]) +
         '<div class="meter"><i style="background:' +
@@ -124,11 +127,11 @@ export const lineStatus = (line) => {
         Math.min(100, (qty / limit) * 100) +
         '%"></i></div></div>'
       : "") +
-    (store < 2
-      ? statRow("On conveyor", state.now.conveyors[store].length + " of " + state.run.des.slots[store]) +
-        beltCells(store)
+    (belt != null
+      ? statRow("On conveyor", state.now.conveyors[belt].length + " of " + state.run.des.slots[belt]) +
+        beltCells(belt)
       : "") +
-    (store < 3
+    (limit != null
       ? '<div class="atbase">' +
         statRow(
           "Baseline · " + baseline.stations[line].state.toLowerCase(),
@@ -222,8 +225,7 @@ export function refreshLive(force = false) {
   if (!state.view) {
     state.floorView?.update(state.run, state.now, manualNow());
   }
-  const cue = document.querySelector(".intrashift .cue");
-  if (cue) {
+  for (const cue of document.querySelectorAll(".intrashift .cue")) {
     cue.style.left = (100 * secondsIntoDay()) / DAY + "%";
   }
   const clockEl = byId("clock");
@@ -266,7 +268,9 @@ export function refreshLive(force = false) {
     const limit = state.run.des.limit[material];
     liveStock.innerHTML =
       "<span>" +
-      [...STORE_NAMES, "Concentrate", "Empty stock", "Carton stock"][material] +
+      (STORE_NAMES[material] ??
+        { 4: "Empty stock", 5: "Carton stock" }[material] ??
+        MATERIAL_NAMES[material]) +
       "</span><b>" +
       formatNumber(qty) +
       (limit ? " / " + formatNumber(limit) : "") +

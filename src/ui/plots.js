@@ -1,7 +1,7 @@
 import { LINE_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { DAY, STORE_NAMES } from "./format.js";
-import { secondsIntoDay, state } from "./state.js";
+import { secondsIntoDay, state, storesOf } from "./state.js";
 import { daySelect, legend, segments, sheet } from "./parts.js";
 
 export function stockPlot(store, large = false) {
@@ -58,17 +58,28 @@ export function stockPlot(store, large = false) {
 }
 
 export function inventorySheet() {
-  const store = 2 - state.line;
+  const stores = storesOf(state.line);
   return sheet(
-    "Inventory · " + STORE_NAMES[store],
+    "Inventory · " + stores.map((store) => STORE_NAMES[store]).join(" and "),
     '<div class="intraday">' +
       segments("traceLine", LINE_NAMES, state.line) +
-      stockPlot(store, true) +
+      stores
+        .map(
+          (store) =>
+            (stores.length > 1 ? "<h3>" + STORE_NAMES[store] + "</h3>" : "") + stockPlot(store, true),
+        )
+        .join("") +
       legend([
         ["Current", "#13967c"],
         ["Baseline", "#7f909c"],
         ["Blocked", "#facac0"],
-        ["Capacity · " + formatNumber(state.run.des.limit[store]) + " " + UNITS[store], "#dd8975"],
+        [
+          "Capacity · " +
+            stores
+              .map((store) => formatNumber(state.run.des.limit[store]) + " " + UNITS[store])
+              .join(" and "),
+          "#dd8975",
+        ],
       ]) +
       "</div>",
     daySelect(),

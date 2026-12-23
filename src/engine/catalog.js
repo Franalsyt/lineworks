@@ -85,6 +85,10 @@ export const MATERIALS = [
   { code: "PK-425", name: "Four-pack carton", unit: "pcs", whole: true, level: 3, flavour: "Lemon" },
 ];
 
+/** The materials a line makes, one per product: level 2 on blending, 1 on filling, 0 on packing. */
+export const madeOn = (line, count) =>
+  MATERIALS.flatMap((material, m) => (m < count && material.level === 2 - line ? [m] : []));
+
 /** Materials of a scenario in planning order: whatever uses a material comes before it. */
 export const planningOrder = (count) =>
   MATERIALS.slice(0, count)

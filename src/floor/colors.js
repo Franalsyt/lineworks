@@ -19,3 +19,5 @@ export const GLASS = 0x84b9d1;
 export const STEEL_BLUE = 0x567d8b;
 export const RED = 0xf36f52;
 export const PI = Math.PI;
+export const LEMON = 0xf7de1e;
+export const LEMON_LIGHT = 0xfbec7a;

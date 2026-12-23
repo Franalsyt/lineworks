@@ -65,3 +65,24 @@ test("damaged and malicious files are refused", () => {
   }
   for (const saved of [null, {}, { v: 5 }, { v: 6 }, []]) assert.throws(() => unpackGames(saved));
 });
+
+test("a two-flavour game is saved and comes back; mismatched materials are refused", () => {
+  const mixed = { opening: prepareConfig(createScenario(4)), decisions: [] };
+  const packed = () => JSON.parse(JSON.stringify(packGames({ game: mixed, base: mixed, checkpoints: [] })));
+  assert.deepEqual(unpackGames(packed()).game, mixed);
+  const bad = {
+    "lemon materials in an orange scenario": (config) => (config.scene = 0),
+    "a missing material": (config) => config.mats.pop(),
+    "a limit on bought material": (config) => (config.limits[4] = 5),
+    "no limit on lemon bottles": (config) => (config.limits[7] = null),
+    "a recipe that uses itself": (config) => (config.mats[7].versions[0].bom[0].m = 7),
+    "a recipe that uses its own product": (config) => (config.mats[8].versions[0].bom[0].m = 1),
+    "an unknown material": (config) => (config.orders[0].m = 11),
+    "a broken material number": (config) => (config.orders[0].m = 0.5),
+  };
+  for (const [name, damage] of Object.entries(bad)) {
+    const saved = packed();
+    damage(saved.pool[saved.game.opening]);
+    assert.throws(() => unpackGames(saved), undefined, name);
+  }
+});

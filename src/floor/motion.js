@@ -1,5 +1,7 @@
 // Where the robot, the forklift and the workers are at a moment. Everything follows from what the
 // engine reports: the same run and time always give the same picture, forwards or backwards.
+import { MATERIALS } from "../engine/catalog.js";
+
 export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
 export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
 export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
@@ -10,6 +12,10 @@ const FORKS = 1.42; // from the middle of the forklift to the middle of its load
 const AISLE = -1.8;
 const HOME = { x: 4.4, z: AISLE, turn: 0, h: 0 };
 export const BAYS = [1.8, 0.06, -1.68]; // the rack fills from the dock side
+
+/** The finished products of a run: [0], or [0, 6] with two flavours. */
+const productsOf = (des) =>
+  MATERIALS.flatMap((material, m) => (material.finished && m < des.units.length ? [m] : []));
 
 const mix = (a, b, share) => a + (b - a) * share;
 const clamp = (value) => Math.max(0, Math.min(1, value));
@@ -47,9 +53,10 @@ const RAISED = 42;
 const BACK = 62;
 
 function planRobot(des) {
-  const picks = des.units[0]
+  const picks = productsOf(des)
+    .flatMap((m) => des.units[m])
     .filter((unit) => unit.out != null)
-    .map((unit) => ({ out: unit.out }))
+    .map((unit) => ({ out: unit.out, m: unit.j.m }))
     .sort((a, b) => a.out - b.out);
   picks.forEach((pick, k) => {
     // Fewer seconds per move if the next pack is close behind.
@@ -111,7 +118,7 @@ function robotAt({ picks }, time) {
     fore: Math.atan2(rise - elbow[1], at.radius - elbow[0]),
     elbow: { x: elbowX, y: ROBOT.y + elbow[1], z: elbowZ },
     wrist: { x: wristX, y: wristY, z: wristZ },
-    holding: holding ? { x: wristX, y: at.y, z: wristZ } : null,
+    holding: holding ? { x: wristX, y: at.y, z: wristZ, m: pick.m } : null,
   };
 }
 
@@ -134,9 +141,15 @@ function drive(start, steps) {
 }
 const NORTH = Math.PI / 2;
 const WEST = Math.PI;
-/** The free place in the rack for a given number of packs. */
-function rackPlace(packs, limit) {
-  const box = Math.min(47, Math.max(0, Math.ceil((48 * packs) / limit - 1e-8)));
+/**
+ * The free place in the rack for a given number of packs. One product has the whole rack; with
+ * two, orange has the lower level and lemon the upper one.
+ */
+function rackPlace(des, m, packs) {
+  const products = productsOf(des);
+  const room = 48 / products.length;
+  const share = Math.ceil((room * packs) / des.limit[m] - 1e-8);
+  const box = products.indexOf(m) * room + Math.min(room - 1, Math.max(0, share));
   return { x: Math.max(BAYS[1], BAYS[Math.floor((box % 24) / 8)]), h: box < 24 ? 0.06 : 1.28 };
 }
 const atRack = ({ x, h }) => [{ x }, { turn: NORTH, h: h + 0.12 }, { z: -2.09 }];
@@ -146,7 +159,7 @@ const TRUCK_X = 5.42;
 function putAway(start, packs, place) {
   return drive(start, [
     { x: OUTFEED.x - FORKS },
-    { load: { kind: "pack", q: packs } },
+    { load: { kind: "pack", q: packs.length, packs } },
     { h: 0.12 },
     ...atRack(place),
     { h: place.h },
@@ -155,10 +168,10 @@ function putAway(start, packs, place) {
     HOME,
   ]);
 }
-function loadTruck(start, place) {
+function loadTruck(start, place, m) {
   return drive(start, [
     ...atRack(place),
-    { load: { kind: "pack", q: BATCH } },
+    { load: { kind: "pack", q: BATCH, packs: Array(BATCH).fill(m) } },
     { h: place.h + 0.15 },
     ...fromRack,
     { x: TRUCK_X },
@@ -196,15 +209,23 @@ function planLift(des, picks) {
   for (const truck of des.trucks) {
     // Goods are booked at truck.t: bottles come off the truck before that, packs go on after it.
     const inbound = truck.kind === "Inbound";
-    const material = inbound ? 4 : 0;
-    const qty = truck.items.reduce((total, item) => total + (item.m === material ? item.q : 0), 0);
-    const pallets = Math.min(3, Math.ceil(qty / (inbound ? 800 : (BATCH * des.limit[0]) / 48)));
+    const sizes = new Map(); // quantity per material on this truck, for what the forklift moves
+    for (const item of truck.items) {
+      if (inbound ? item.m === 4 : MATERIALS[item.m].finished) {
+        sizes.set(item.m, (sizes.get(item.m) ?? 0) + item.q);
+      }
+    }
+    const material = [...sizes].sort(([, a], [, b]) => b - a)[0]?.[0] ?? 0;
+    const qty = sizes.get(material) ?? 0;
+    const pallets = Math.min(3, Math.ceil(qty / (inbound ? 800 : (BATCH * des.limit[material]) / 48)));
     const until = inbound ? truck.t : truck.t + 300;
     let start = Math.max(free, inbound ? truck.t - 600 : truck.t);
     for (let k = 0; k < pallets; k++) {
       const level = Math.min(3, Math.ceil(des.stockAt(4, truck.t - 1) / 800) + k);
-      const left = des.stockAt(0, truck.t);
-      const keys = inbound ? unloadBottles(start, level) : loadTruck(start, rackPlace(left, des.limit[0]));
+      const left = des.stockAt(material, truck.t);
+      const keys = inbound
+        ? unloadBottles(start, level)
+        : loadTruck(start, rackPlace(des, material, left), material);
       const emptied = keys.findLast((key, at) => at && !key.load && keys[at - 1].load);
       if (emptied.t > until) {
         break;
@@ -220,7 +241,7 @@ function planLift(des, picks) {
   free = -Infinity;
   while (total + BATCH <= picks.length) {
     let start = Math.max(free, picks[total + BATCH - 1].placed);
-    const probe = putAway(start, 0, { x: BAYS[2], h: 1.28 });
+    const probe = putAway(start, [], { x: BAYS[2], h: 1.28 });
     const length = probe.at(-1).t - start;
     for (const trip of busy) {
       if (start < trip.to && start + length > trip.from) {
@@ -228,9 +249,11 @@ function planLift(des, picks) {
       }
     }
     const grab = start + (probe[2].t - probe[0].t);
-    const packs = count(picks, grab, "placed") - total;
-    add(putAway(start, packs, rackPlace(des.stockAt(0, start) - packs, des.limit[0])));
-    total += packs;
+    const packs = picks.slice(total, count(picks, grab, "placed")).map((pick) => pick.m);
+    const { m } = picks[total]; // a mixed pallet goes to the place of its first pack
+    const same = packs.filter((other) => other === m).length;
+    add(putAway(start, packs, rackPlace(des, m, des.stockAt(m, start) - same)));
+    total += packs.length;
     taken.push({ t: grab, total });
   }
   trips.sort((a, b) => a.from - b.from);
@@ -372,16 +395,30 @@ export function motionAt(des, time) {
   const robot = robotAt(plan, time);
   const lift = liftAt(plan, time);
   const taken = plan.taken[count(plan.taken, time, "t") - 1]?.total ?? 0;
-  const stock = des.stockAt(0, time);
   // Packs in the robot's hand, on its pallet and on the forklift are in stock, but not in the rack.
   // A shipment can book them out first, so never show more than there are.
-  const outfeed = Math.min(stock, count(plan.picks, time, "placed") - taken);
-  const away = outfeed + (robot.holding ? 1 : 0) + (lift.load?.kind === "pack" ? lift.load.q : 0);
+  const placed = plan.picks.slice(taken, count(plan.picks, time, "placed"));
+  const carried = lift.load?.packs ?? [];
+  const outfeed = [];
+  const rack = {};
+  for (const m of productsOf(des)) {
+    const mine = placed.filter((pick) => pick.m === m).length;
+    const stock = des.stockAt(m, time);
+    const out = Math.min(stock, mine);
+    const away = out + (robot.holding?.m === m ? 1 : 0) + carried.filter((other) => other === m).length;
+    rack[m] = Math.max(0, stock - away);
+    let left = out;
+    placed.forEach((pick, k) => {
+      if (pick.m === m && left-- > 0) {
+        outfeed.push({ m, slot: k });
+      }
+    });
+  }
   return {
     robot,
     lift,
-    outfeed,
-    rack: Math.max(0, stock - away),
+    outfeed, // the packs on the robot's pallet: { m, slot }
+    rack, // packs in the rack, per product
     workers: plan.workers.map((moves, line) => workerAt(moves, line, time)),
   };
 }

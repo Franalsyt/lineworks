@@ -11,7 +11,7 @@ import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, options } from "./dom.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
-import { isManual, openProposals, sameData, state } from "./state.js";
+import { isManual, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
   DIVIDER,
   checkboxField,
@@ -29,7 +29,45 @@ import {
 import { stockPlot } from "./plots.js";
 import { lineStatus, refreshLive } from "./playback.js";
 
+const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
+const kindOf = (material) =>
+  KINDS[MATERIALS[material].level] ?? (MATERIALS[material].whole ? "Packaging" : "Raw material");
+const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity"];
+const CAPACITY_STEPS = [10, 60, 20];
+/** The capacity of one store. With two products, the label says whose store it is. */
+const capacityField = (material) =>
+  numberField(
+    storesOf(2 - MATERIALS[material].level).length > 1
+      ? MATERIALS[material].flavour + " · " + CAPACITY_NAMES[MATERIALS[material].level].toLowerCase()
+      : CAPACITY_NAMES[MATERIALS[material].level],
+    "limits." + material,
+    UNITS[material],
+    1,
+    1,
+    99999,
+    "",
+    CAPACITY_STEPS[MATERIALS[material].level],
+  );
+
 export function materialArt(material) {
+  // Drawn as its orange counterpart, in its own colour.
+  const lemon = MATERIALS[material].flavour === "Lemon";
+  const like = lemon
+    ? MATERIALS.findIndex(
+        ({ level, unit, flavour }) =>
+          flavour === "Orange" && level === MATERIALS[material].level && unit === MATERIALS[material].unit,
+      )
+    : material;
+  const art = drawArt(like);
+  return lemon
+    ? art
+        .replace(/#ffa222|#ffad2e|#fb942e|#f7a940/g, "#f5d90a")
+        .replace(/#ffce80|#f3b869/g, "#f3e08a")
+        .replace("#51baac", "#c9c04a")
+    : art;
+}
+
+function drawArt(material) {
   const bottle = (x, y, color = "#ffa222") =>
     `<g transform="translate(${x} ${y})"><rect y="2" x="3" width="6" height="8" fill="${color}"/><path d="M3 8h6l3 5v15q0 2-2 2H2q-2 0-2-2V13Z" fill="${color}" stroke="#71411a" stroke-opacity=".15"/><rect x="2" width="8" height="4" rx="1" fill="#16866d"/><path d="M0 16h12v8H0Z" fill="#fffdf3"/><circle cx="6" cy="20" r="2.5" fill="#ffad2e"/><path d="M2 14v-1l2-3" fill="none" stroke="#fff9" stroke-width="1.5"/></g>`;
   return `<span class="art"><svg viewBox="0 0 48 48">${material === 0 ? bottle(7, 5) + bottle(18, 3) + bottle(29, 6) + bottle(3, 10) + bottle(15, 9) + bottle(27, 10) + '<path d="m3 25 27 3 12-4v14l-12 5-27-4Z" fill="#e0a45b"/><path d="m3 25 27 3v15L3 39Z" fill="#ffce80"/><circle cx="16" cy="34" r="4.3" fill="#fff8d8"/><circle cx="16" cy="34" r="3" fill="#fb942e"/>' : material === 1 || material === 4 ? '<g transform="scale(1.25)">' + bottle(13, 4, material === 1 ? "#ffa222" : "#b8d5dc") + "</g>" : material === 5 ? '<path fill="#f3b869" d="M5 14 24 6l19 8v22l-19 8-19-8Z"/><path fill="#ffda91" d="m5 14 19-8 19 8-19 8Z"/><path fill="#c58345" d="m24 22 19-8v22l-19 8Z"/><path fill="#fff0bd" d="m15 10 5-2 19 8-5 2Z"/>' : '<g fill="' + (material === 2 ? "#51baac" : "#f7a940") + '"><rect x="9" y="10" width="30" height="28"/><ellipse cx="24" cy="38" rx="15" ry="5"/><ellipse cx="24" cy="10" rx="15" ry="5" fill="#9ac8c7"/><path d="M9 19q15 9 30 0v9q-15 9-30 0Z" fill="#fffaf4"/><circle cx="24" cy="26" r="3" fill="#ffa222"/></g>'}</svg></span>`;
@@ -39,7 +77,7 @@ export const materialCard = (material, asChoice = false) =>
   button(
     asChoice ? "choose:" + material : "materials",
     materialArt(material) +
-      `<span><strong>${MATERIAL_NAMES[material]}</strong><small>${MATERIAL_CODES[material]} · ${asChoice ? UNITS[material] : ["Finished product", "Semi-finished", "Semi-finished", "Raw material", "Packaging", "Packaging"][material]}</small></span>` +
+      `<span><strong>${MATERIAL_NAMES[material]}</strong><small>${MATERIAL_CODES[material]} · ${asChoice ? UNITS[material] : kindOf(material)}</small></span>` +
       (asChoice ? (state.material === material ? ICONS.Check : "") : ICONS.ChevronDown),
     "material " + (asChoice && material === state.material ? "selected" : ""),
   );
@@ -89,17 +127,8 @@ export function materialTab() {
   if (mat.source === "X") {
     html += checkboxField("Prefer external procurement", path + "buy");
   }
-  if (state.material < 3) {
-    html += numberField(
-      ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity"][state.material],
-      "limits." + state.material,
-      unit,
-      1,
-      1,
-      99999,
-      "",
-      state.material === 2 ? 20 : state.material === 1 ? 60 : 10,
-    );
+  if (STORE_NAMES[state.material]) {
+    html += capacityField(state.material);
   }
   if (mat.mrp === "PD") {
     html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
@@ -180,7 +209,7 @@ export function materialTab() {
     recipe +=
       DIVIDER +
       "<h3>Bill of materials</h3>" +
-      note("Quantity per " + ["pack", "bottle", "litre", "litre", "bottle", "carton"][state.material] + ".");
+      note("Quantity per " + { packs: "pack", btls: "bottle", L: "litre", pcs: "carton" }[unit] + ".");
     if (!version.bom.length) {
       recipe += note("This operation draws on untracked bulk inputs.");
     }
@@ -190,11 +219,11 @@ export function materialTab() {
           MATERIAL_NAMES[item.m],
           versionPath + ".bom." + k + ".q",
           UNITS[item.m],
-          item.m === 2 || item.m === 3 ? 0.01 : 1,
+          MATERIALS[item.m].whole ? 1 : 0.01,
           0,
           100,
           "",
-          item.m === 2 || item.m === 3 ? 0.05 : 1,
+          MATERIALS[item.m].whole ? 1 : 0.05,
         ),
       )
       .join("");
@@ -245,7 +274,7 @@ export function ordersTab() {
     .sort((a, b) => a.d - b.d);
   return (
     `<div class="segments">${["Demand", "Receipts"].map((label, kind) => button("otype:" + kind, label, kind === state.orderTab ? "selected" : "")).join("")}</div>
- <div class="field"><select aria-label="Filter orders by material" data-filter="1">${options(["All materials", ...MATERIAL_NAMES], state.orderFilter + 1)}</select></div>` +
+ <div class="field"><select aria-label="Filter orders by material" data-filter="1">${options(["All materials", ...materialNames()], state.orderFilter + 1)}</select></div>` +
     button("new", ICONS.Plus + " Add " + (state.orderTab ? "receipt" : "demand"), "secondary wide") +
     note(
       state.orderTab
@@ -281,12 +310,16 @@ export function linesTab() {
       "link wide",
     );
   }
-  html +=
-    '<div class="intrashift"><div class="row"><b>' +
-    STORE_NAMES[2 - state.line] +
-    "</b><small>Red · blocked</small></div>" +
-    stockPlot(2 - state.line) +
-    "</div>";
+  html += storesOf(state.line)
+    .map(
+      (store) =>
+        '<div class="intrashift"><div class="row"><b>' +
+        STORE_NAMES[store] +
+        "</b><small>Red · blocked</small></div>" +
+        stockPlot(store) +
+        "</div>",
+    )
+    .join("");
   html += pane(
     "<h3>Day " +
       (state.day + 1) +
@@ -297,16 +330,7 @@ export function linesTab() {
       statRow("Starved", duration(stats.starved * 3600)) +
       (stats.blocked > 1e-5 ? button("replayLine:" + state.line, "Replay a blockage", "link wide") : ""),
   );
-  html += numberField(
-    ["Tank capacity", "Bottle buffer capacity", "Warehouse capacity"][state.line],
-    "limits." + (2 - state.line),
-    UNITS[2 - state.line],
-    1,
-    1,
-    99999,
-    "",
-    [20, 60, 10][state.line],
-  );
+  html += storesOf(state.line).map(capacityField).join("");
   html +=
     numberField("Capacity per day", path + "hours", "hours", 0.5, 1, 24) +
     checkboxField("Run on weekends", path + "weekend");

@@ -7,6 +7,8 @@ import {
   GREEN,
   INK,
   LEAF,
+  LEMON,
+  LEMON_LIGHT,
   LIGHT_MINT,
   MINT,
   ORANGE,
@@ -495,15 +497,24 @@ export function buildPlant() {
     draw();
     return mesh.finish();
   }
-  const bottle = part(() => {
-    cylinder(0, 0.172, 0, 0.113, 0.344, ORANGE, 0, 0, 0.113, 12);
-    cylinder(0, 0.393, 0, 0.113, 0.098, PEACH, 0, 0, 0.059, 12);
-    cylinder(0, 0.465, 0, 0.053, 0.069, ORANGE);
-    cylinder(0, 0.517, 0, 0.067, 0.059, GREEN);
-    cylinder(0, 0.201, 0, 0.116, 0.184, WHITE, 0, 0, 0.116, 12);
-    cylinder(0, 0.223, 0.114, 0.047, 0.013, ORANGE, PI / 2);
-  });
+  const bottleOf = (color, shoulder) =>
+    part(() => {
+      cylinder(0, 0.172, 0, 0.113, 0.344, color, 0, 0, 0.113, 12);
+      cylinder(0, 0.393, 0, 0.113, 0.098, shoulder, 0, 0, 0.059, 12);
+      cylinder(0, 0.465, 0, 0.053, 0.069, color);
+      cylinder(0, 0.517, 0, 0.067, 0.059, GREEN);
+      cylinder(0, 0.201, 0, 0.116, 0.184, WHITE, 0, 0, 0.116, 12);
+      cylinder(0, 0.223, 0.114, 0.047, 0.013, color, PI / 2);
+    });
+  const bottle = bottleOf(ORANGE, PEACH);
+  const lemonBottle = bottleOf(LEMON, LEMON_LIGHT);
   const pack = part(() => carton(0, 0, 0, 0.677, 0.538, 0.649));
+  // Four bottles instead of six: narrower, with a yellow band.
+  const lemonCarton = (w, h, d) => {
+    carton(0, 0, 0, w, h, d);
+    box(0, h * 0.5, 0, w + 0.012, h * 0.3, d + 0.012, LEMON, 0.02);
+  };
+  const lemonPack = part(() => lemonCarton(0.47, 0.538, 0.649));
   const truck = part(() => {
     mesh.group(5.607, 0.04, -3.375, 0, () => {
       box(0, 0.481, 0, 4.588, 0.362, 1.464, INK, 0.055);
@@ -621,26 +632,43 @@ export function buildPlant() {
   const juice = part(() => {
     cylinder(0, 0.5, 0, 0.941, 1, 0xffac41, 0, 0, 0.941, 40);
   });
+  // With two products the small tank in front holds the lemon blend; its band becomes a window.
+  const smallTank = part(() => {
+    cylinder(0, 0.5, 0, 0.711, 1, 0xc1ddd9, 0, 0, 0.711, 40);
+    box(0, 0.5, 0.774, 0.13, 0.9, 0.02, WHITE);
+  });
+  const lemonJuice = part(() => {
+    cylinder(0, 0.5, 0, 0.717, 1, LEMON, 0, 0, 0.717, 40);
+    box(0, 0.5, 0.788, 0.09, 0.9, 0.02, 0xd9b800);
+  });
   const gauge = part(() => box(0, 0.5, 0, 0.125, 1, 0.024, 0xef791d));
-  const crate = part(() => {
-    box(0, 0.19, 0, 0.635, 0.37, 0.571, GREEN, 0.027);
-    box(0, 0.343, 0, 0.651, 0.058, 0.582, MINT);
-    box(0, 0.21, 0.286, 0.22, 0.102, 0.016, LIGHT_MINT);
-    for (const x of [-0.2, 0, 0.2]) {
-      for (const z of [-0.139, 0.139]) {
-        cylinder(x, 0.408, z, 0.081, 0.101, ORANGE, 0, 0, 0.058, 8);
-        cylinder(x, 0.48, z, 0.055, 0.052, GREEN, 0, 0, 0.055, 8);
+  const crateOf = (color) =>
+    part(() => {
+      box(0, 0.19, 0, 0.635, 0.37, 0.571, GREEN, 0.027);
+      box(0, 0.343, 0, 0.651, 0.058, 0.582, MINT);
+      box(0, 0.21, 0.286, 0.22, 0.102, 0.016, LIGHT_MINT);
+      for (const x of [-0.2, 0, 0.2]) {
+        for (const z of [-0.139, 0.139]) {
+          cylinder(x, 0.408, z, 0.081, 0.101, color, 0, 0, 0.058, 8);
+          cylinder(x, 0.48, z, 0.055, 0.052, GREEN, 0, 0, 0.055, 8);
+        }
       }
-    }
-  });
+    });
+  const crate = crateOf(ORANGE);
+  const lemonCrate = crateOf(LEMON);
   const cases = part(() => carton(0, 0, 0));
+  const lemonCases = part(() => lemonCarton(0.5, 0.52, 0.57));
   const drumObj = part(() => drum(0, 0, 0, PEACH));
-  const cartons = part(() => {
-    box(0, 0.084, 0, 1.23, 0.158, 1.09, CARD, 0.02);
-    for (const x of [-0.34, 0.34]) {
-      box(x, 0.09, 0, 0.064, 0.175, 1.111, TAPE);
-    }
-  });
+  const lemonDrum = part(() => drum(0, 0, 0, LEMON));
+  const cartonsOf = (tape) =>
+    part(() => {
+      box(0, 0.084, 0, 1.23, 0.158, 1.09, CARD, 0.02);
+      for (const x of [-0.34, 0.34]) {
+        box(x, 0.09, 0, 0.064, 0.175, 1.111, tape);
+      }
+    });
+  const cartons = cartonsOf(TAPE);
+  const lemonCartons = cartonsOf(LEMON);
   const empties = part(() => {
     box(0, 0.25, 0, 1.32, 0.483, 1.12, STEEL, 0.055);
     box(0, 0.362, 0, 1.345, 0.075, 1.135, WHITE);
@@ -663,6 +691,14 @@ export function buildPlant() {
   return {
     main,
     bottle,
+    lemonBottle,
+    lemonPack,
+    lemonCrate,
+    lemonCases,
+    lemonDrum,
+    lemonCartons,
+    lemonJuice,
+    smallTank,
     empty,
     pack,
     motor,
