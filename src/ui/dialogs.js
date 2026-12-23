@@ -31,6 +31,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
+import { lateText, madeSoFar } from "./progress.js";
 import { renderDesk } from "./desk.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 
@@ -346,6 +347,26 @@ function demandPane(order) {
   );
 }
 
+/** The status of an order in the words of the floor, with what holds it up. */
+function statusText(order, status) {
+  if (!status) {
+    return order.dropped != null ? order.reason : "Not planned yet";
+  }
+  if (status === "Received" && order.ops) {
+    return "Finished";
+  }
+  if (status !== "Running") {
+    return status;
+  }
+  const station = state.now.stations.find(({ job }) => job === order.id);
+  return (
+    "In progress" +
+    (station && !["Running", "Indexing"].includes(station.state)
+      ? " · " + LINE_NAMES[station.l] + " " + station.state.toLowerCase()
+      : "")
+  );
+}
+
 export function orderDialog(no) {
   const order = findOrder(no);
   if (!order) {
@@ -354,39 +375,50 @@ export function orderDialog(no) {
   const status = orderStatus(order, state.time);
   const isOpen = status === "Proposal" || status === "Fixed proposal";
   const verb = order.ops ? "Release" : "Place";
-  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + " " + UNITS[order.m] + "</p>";
+  const unit = " " + UNITS[order.m];
+  const { time } = state;
+  const minute = (t) => timestamp(t).slice(0, -3);
+  const late = lateText(order, time);
+  const placed = order.placed != null && order.placed <= time;
+  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
+  html += late ? '<p class="blocked-text">' + late + "</p>" : "";
   html += pane(
-    statRow(
-      "Status at " + timestamp(state.time),
-      status ?? (order.dropped != null ? order.reason : "Not planned yet"),
-    ) +
-      (order.placed != null
+    "<h3>Now · " +
+      minute(time) +
+      "</h3>" +
+      statRow("Status", statusText(order, status)) +
+      (placed
         ? statRow(
-            order.ops ? "Released" : "Placed",
-            timestamp(order.placed) + (order.byHand ? " · by you" : ""),
-          )
+            order.ops ? "Made so far" : "Arrived so far",
+            formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(order.q) + unit,
+          ) +
+          statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
+        : ""),
+  );
+  const done = order.finishAt != null && order.finishAt <= time;
+  const started = order.startAt != null && order.startAt <= time;
+  const end = order.ops
+    ? [done ? "Finished" : "Expected finish", "Not by day 28"]
+    : [done ? "Arrived" : "Expected arrival", order.arrival == null ? "—" : dayCode(order.arrival)];
+  html += pane(
+    "<h3>Plan</h3>" +
+      statRow("Due", dayCode(order.d)) +
+      (placed ? "" : statRow("Release", order.release == null ? "Fixed" : dayCode(order.release))) +
+      (order.ops && order.startAt != null
+        ? statRow(started ? "Started" : "Starts", minute(order.startAt))
         : "") +
-      statRow("Required", dayCode(order.d)) +
-      statRow("Release", order.release == null ? "Fixed" : dayCode(order.release)) +
-      statRow("Actual receipt", order.finish == null ? "Unfulfilled" : dayCode(order.finish)) +
+      statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt)) +
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
   html += demandPane(order) + batchPane(order);
   if (order.vendor != null) {
     html += pane(
-      statRow("Supplier", order.vendor ? "B" : "A") +
-        statRow("Expected arrival", dayCode(order.arrival)) +
-        statRow("Unit price", "€" + formatNumber(order.price)),
+      statRow("Supplier", order.vendor ? "B" : "A") + statRow("Unit price", "€" + formatNumber(order.price)),
     );
   }
   if (order.ops) {
     html +=
-      pane(
-        statRow("Transferred to stock", formatNumber(order.posted || 0) + " / " + formatNumber(order.q)) +
-          statRow("First setup", order.startAt == null ? "Pending" : timestamp(order.startAt)) +
-          statRow("Last receipt", order.finishAt == null ? "Pending" : timestamp(order.finishAt)),
-      ) +
       DIVIDER +
       "<h3>Bill of materials</h3>" +
       order.bom

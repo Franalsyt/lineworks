@@ -376,6 +376,7 @@ dialog .helper{padding:12px 0 0}
 @media(max-width:480px){.actions.first{flex-direction:column-reverse;align-items:stretch}.actions.first .link{margin:4px auto 0}.actions.first .secondary{min-height:43px}}
 .success{display:flex;align-items:center;gap:12px;color:var(--ink)!important}.success svg{width:30px;height:30px;color:#d9a11f}.success b{font-size:1.5rem;letter-spacing:-.04em;font-variant-numeric:tabular-nums;color:var(--green);margin-right:3px}
 td .bad{color:#b24c37}
+.pane h3{font-size:.87rem}
 /* Compare plans */
 #planTable td:first-child{white-space:normal;min-width:120px}#planTable .primary{min-height:32px;padding:0 14px;font-size:.82rem}#planTable .below{display:none}#planTable .link{padding:6px 0}
 @media(max-width:480px){dialog{padding:18px 16px}#planTable td,#planTable th{padding:10px 6px}#planTable td:last-child,#planTable th:last-child{display:none}#planTable .below{display:flex;width:max-content;margin-top:4px;min-height:36px}#planTable .chip{display:block;width:max-content;margin:2px 0 0 auto}}

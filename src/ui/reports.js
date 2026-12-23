@@ -22,6 +22,7 @@ import {
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
 import { boardSheets } from "./board.js";
+import { daysText } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
@@ -194,10 +195,11 @@ export function scheduleView() {
   );
   html += sheet(
     "Production orders",
-    receiptsTable(
-      state.run.plan.filter((order) => order.ops || order.invalid),
-      true,
-    ),
+    '<div class="helper">Late here means after the planned date. Late customer orders are listed above.</div>' +
+      receiptsTable(
+        state.run.plan.filter((order) => order.ops || order.invalid),
+        true,
+      ),
   );
   return html;
 }
@@ -213,9 +215,9 @@ export function receiptsTable(receipts, showMaterial) {
           : receipt.placed == null
             ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
             : receipt.finish == null
-              ? chip("Open", "warn")
+              ? chip("Open")
               : receipt.finish > receipt.d
-                ? chip("Late", "warn")
+                ? chip(daysText(receipt.finish - receipt.d) + " late", "bad")
                 : chip("On time", "ok");
         return tableRow(
           [
