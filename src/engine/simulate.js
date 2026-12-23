@@ -106,7 +106,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const units = mats.map(() => []);
   const lots = mats.map(() => []);
   const lotHead = mats.map(() => 0);
-  const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
+  const machines = LINES.map(() => ({
+    job: null,
+    part: null,
+    remaining: 0,
+    phase: "Idle",
+    ...(config.site && { worn: 0, down: null, service: false, dark: false }), // see "Repairs"
+  }));
   const staging = [];
   const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
   const rented = mats.map(() => 0); // places on top of the store's own
@@ -814,9 +820,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   /**
    * Gives the crew and the cleaning unit to the lines that can use them now. A line keeps its
    * people while it works and frees them when it is stuck, idle or closed. A cleaning that has
-   * begun keeps the cleaning unit until it is done.
+   * begun keeps the cleaning unit until it is done. With a site a line also needs power, all or
+   * nothing like the people, and is `dark` while there is not enough.
    */
   function allocate(plant, onShift) {
+    const power = site && planner.site().power;
+    const kw = (line) => Math.min(power.needs[line], power.limit);
     const need = (line) => Math.min(plant.needs[line], plant.crew);
     machines.forEach((machine, line) => {
       machine.cleaner &&= machine.phase === "Cleaning";
@@ -838,9 +847,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         units++;
       }
     }
+    let current = power ? power.limit - sum(machines, (machine, line) => (machine.crewed ? kw(line) : 0)) : 0;
     for (const line of FLOW) {
       const machine = machines[line];
+      if (power) {
+        machine.dark = false;
+      }
       if (machine.crewed || !onShift[line] || !wantsPeople(machine) || need(line) > free) {
+        continue;
+      }
+      if (power && kw(line) > current) {
+        machine.dark = true;
         continue;
       }
       if (machine.phase === "Cleaning" && !machine.cleaner) {
@@ -851,8 +868,52 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         machine.cleaner = true;
       }
       free -= need(line);
+      current -= power ? kw(line) : 0;
       machine.crewed = true;
     }
+  }
+  // ---- Repairs ----
+  // With a site a line stops for repair after so many running hours (`worn`), and for a service that
+  // the player planned. Both begin between two units, so no unit is lost, and the job stays on the
+  // line. `down` is the entry of `repairs` that lasts: a the stop, start when a technician came, b
+  // the end. The line asks for no people and no power meanwhile.
+  const repairs = [];
+  const isRepaired = ({ down }) => down?.start != null;
+  const isTeamFree = () => site.isOpen() && machines.filter(isRepaired).length < planner.site().repair.teams;
+  /** Asked again each time: a replan can open or close a day in between. */
+  const repairEnd = ({ kind, start }) => {
+    const { hours, service } = planner.site().repair;
+    return site.workUntil(start, kind === "Repair" ? hours : service);
+  };
+  /** Ends what is done, then sends free technicians to the line that waits longest. */
+  function sendTeams() {
+    for (const machine of machines.filter(isRepaired)) {
+      if (repairEnd(machine.down) <= now + EPS) {
+        machine.down.b = now;
+        Object.assign(machine, { down: null, worn: 0 });
+      }
+    }
+    const waiting = FLOW.flatMap((line) => machines[line].down ?? []).filter(({ start }) => start == null);
+    for (const down of waiting.sort((x, y) => x.a - y.a)) {
+      if (isTeamFree()) {
+        down.start = now;
+      }
+    }
+  }
+  /** Stops the line if it is due for a repair, or for a service that can begin. True while it is down. */
+  function isDown(machine, line) {
+    if (machine.down || !["Ready", "Idle"].includes(machine.phase)) {
+      return !!machine.down;
+    }
+    const after = planner.site().repair.after[line];
+    const breaks = after > 0 && machine.worn >= after - EPS;
+    if (breaks || (machine.service && isTeamFree())) {
+      machine.down = { line, kind: breaks ? "Repair" : "Service", a: now, start: null, b: null };
+      machine.service = false;
+      repairs.push(machine.down);
+      sendTeams();
+    }
+    return !!machine.down;
   }
   function startJob(job, line) {
     const machine = machines[line];
@@ -967,6 +1028,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const unit = machine.part;
     job.processed = round6(job.processed + unit.q);
     unit.done = now;
+    if (site) {
+      machine.worn += unit.q / job.ops[job.step].rate;
+    }
     if (isReject(job)) {
       // It has used components and line time, and is made again.
       unit.rejected = true;
@@ -1126,7 +1190,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       usage,
     });
     let history = "";
-    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits, site.doors] : [])]) {
+    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits] : [])]) {
       history = hashText(
         history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)),
       );
@@ -1176,6 +1240,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       done: 0,
       setup: 0,
       ...(plantNow() && { clean: 0, noCrew: 0, noCleaner: 0 }),
+      ...(site && { down: 0, noPower: 0 }),
     }));
     // On the same day orange goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
@@ -1243,6 +1308,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const movesBefore = movements.length;
         runBatches();
         if (site) {
+          sendTeams();
           site.step();
         }
         runBelts();
@@ -1252,7 +1318,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
         for (const line of FLOW) {
           const machine = machines[line];
-          if (!onShift[line]) {
+          const stopped = site && isDown(machine, line); // also asked at night, when a service is no loss
+          if (!onShift[line] || stopped) {
             machine.waitSince = null;
             continue;
           }
@@ -1336,6 +1403,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       if (site) {
         site.next(consider);
+        machines.filter(isRepaired).forEach(({ down }) => consider(repairEnd(down)));
       }
       for (const batch of batches) {
         if (batch.state === "Testing" || batch.state === "Rework") {
@@ -1364,7 +1432,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           if (job && !stats.jobs.includes(job.id)) {
             stats.jobs.push(job.id);
           }
-          if (wantsPeople(machine) && !working[line]) {
+          if (machine.down) {
+            state = machine.down.start == null ? "No technician" : machine.down.kind;
+            stats.down += elapsed / HOUR;
+          } else if (machine.dark) {
+            state = "No power";
+            stats.noPower += elapsed / HOUR;
+          } else if (wantsPeople(machine) && !working[line]) {
             const { crew, needs, cleaners } = plant;
             const busy = sum(machines, (other, k) => (other.crewed ? Math.min(needs[k], crew) : 0));
             const cleaning = machines.filter((other) => other.cleaner).length;
@@ -1475,7 +1549,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const here = trucks.filter(isHere);
     return here.find(({ no }) => no === atDoor?.no) ?? here.find(({ kind }) => kind === "Outbound");
   }
-  const siteAt = (time) => site.at(time, staff.findLast(({ t }) => t <= time).forklifts);
+  function siteAt(time) {
+    const { forklifts } = staff.findLast(({ t }) => t <= time);
+    const down = LINES.map((_, line) => {
+      const log = repairs.find(
+        (entry) => entry.line === line && entry.a <= time && time < (entry.b ?? Infinity),
+      );
+      return log ? (log.start != null && log.start <= time ? log.kind : "No technician") : null;
+    });
+    return { ...site.at(time, forklifts), down };
+  }
   function stateAt(time) {
     time = Math.min(HORIZON - 1e-4, Math.max(0, time));
     const stations = periods.map((list, line) => {
@@ -1588,12 +1671,14 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   if (site) {
     const came = trucks.filter(({ kind }) => kind === "Outbound").length;
-    Object.assign(kpi, { returned: site.totals.returned, trucks: came });
+    const hours = (key) => sum(snapshots, (snap) => sum(snap.lines, (line) => line[key]));
+    const [down, noPower] = [hours("down"), hours("noPower")];
+    Object.assign(kpi, { down, noPower, returned: site.totals.returned, trucks: came });
   }
   const result = {
     des,
     ...(qualityNow() && { batches }),
-    ...(site && { staff }),
+    ...(site && { staff, repairs }),
     snap: snapshots,
     plan,
     req: requirements,

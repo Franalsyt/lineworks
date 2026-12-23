@@ -231,7 +231,7 @@ test("a replan leaves the past of the site as it was", () => {
     const decisions = [{ t, type: "replan", config: prepareConfig(config) }];
     const after = runFactory(opening, { decisions });
     assert.equal(past(after, t), past(before, t));
-    assert.deepEqual(sitePast(after.des, t), sitePast(before.des, t));
+    assert.deepEqual(sitePast(after, t), sitePast(before, t));
     assert.notDeepEqual(after.des.moves, before.des.moves);
     checkRun(after, (time) => (time < t ? opening : config));
   }
@@ -603,6 +603,114 @@ test("an order cannot be cut below what is picked, nor added once the truck has 
   assert.deepEqual([cut.sales[0].arrived, cut.sales[0].late, cut.sales[0].finished], [40, 0, 4]);
 });
 
+/** Lines that stop often: each one after seven running hours. */
+const weakLines = ({ site }) => (site.repair.after = [7, 7, 7, 7]);
+const FILLING = 1;
+const PACKING = 2;
+
+test("a line stops for repair between two units, and its job goes on where it was", () => {
+  const run = play(siteOpening(({ site }) => (site.repair.after = [0, 5, 0, 0])));
+  const [first] = run.repairs;
+  const { line, kind, a, start, b } = first;
+  assert.deepEqual([line, kind, start, b], [FILLING, "Repair", a, a + 4 * HOUR]);
+  const units = run.des.units.flat().filter((unit) => unit.line === FILLING);
+  const before = units.filter(({ done }) => done <= a + 1e-6);
+  const ran = before.reduce((all, { q, j }) => all + q / j.ops[0].rate, 0);
+  assert.ok(ran > 5 - 1e-6 && ran < 5.1, ran + " running hours");
+  const next = units.find(({ begin }) => begin >= a - 1e-6);
+  assert.ok(next.begin >= b && next.j === before.at(-1).j && next.index === before.at(-1).index + next.q);
+  assert.ok(Math.abs(run.snap[Math.floor(a / DAY)].lines[FILLING].down - 4) < 1e-6);
+  const down = run.des.periods[FILLING].filter(({ state }) => state === "Repair");
+  assert.ok(Math.abs(run.kpi.down - down.reduce((all, { a, b }) => all + (b - a) / HOUR, 0)) < 1e-6);
+  const states = [a - 1, a + 1, b + 1].map((t) => run.des.siteAt(t).down[FILLING]);
+  assert.deepEqual(states, [null, "Repair", null]);
+});
+
+test("one technician goes to the line that waits longest", () => {
+  const run = play(siteOpening(weakLines));
+  const waits = run.repairs.filter(({ a, start }) => start > a);
+  assert.ok(waits.length > 5);
+  for (const { a, start, line } of waits) {
+    const before = run.repairs.filter((other) => other.a < a && (other.start ?? Infinity) > start);
+    assert.deepEqual(before, [], "a line that waited longer was left out");
+    assert.equal(run.des.siteAt(a + 1).down[line], "No technician");
+  }
+  const two = play(siteOpening((config) => (weakLines(config), (config.site.repair.teams = 2))));
+  const hours = ({ repairs }) => repairs.reduce((all, { a, start }) => all + ((start ?? a) - a) / HOUR, 0);
+  assert.ok(hours(two) < hours(run) / 2);
+});
+
+test("a repair takes the hours in which the site is open, over the weekend too", () => {
+  const opening = siteOpening(weakLines);
+  const run = play(opening);
+  const friday = run.repairs.find(({ start }) => clock(start)[0] === 5 && clock(start)[1] > 14);
+  assert.equal(clock(friday.b)[0], 8);
+  // Lines that work at night wait for the technician until the morning.
+  const nights = siteOpening((config) => (weakLines(config), (config.shifts[FILLING].hours = 24)));
+  const night = play(nights).repairs.find(({ a }) => clock(a)[1] > 19);
+  assert.equal(Math.floor(clock(night.start)[1]), 6);
+  // A line that is planned to work on Saturday opens the site, also for a repair under way.
+  const config = structuredClone(opening);
+  config.shifts[0].weekend = true;
+  const after = play(opening, { decisions: [{ t: friday.start + HOUR, type: "replan", config }] });
+  const same = after.repairs.find(({ a }) => a === friday.a);
+  assert.equal(clock(same.b)[0], 6);
+  assert.equal(same.b % DAY, friday.b % DAY);
+});
+
+test("without technicians a line that broke stays down; one that is sent home finishes first", () => {
+  const none = play(siteOpening((config) => (weakLines(config), (config.site.repair.teams = 0))));
+  assert.equal(none.repairs.length, 4);
+  assert.ok(none.repairs.every(({ start, b }) => start == null && b == null));
+  assert.equal(none.des.siteAt(27 * DAY).down[PACKING], "No technician");
+  const opening = siteOpening(weakLines);
+  const config = structuredClone(opening);
+  config.site.repair.teams = 0;
+  const [first] = play(opening).repairs;
+  const t = first.start + HOUR;
+  const run = runFactory(opening, { decisions: [{ t, type: "replan", config }] });
+  checkRun(run, (time) => (time < t ? opening : config));
+  assert.equal(run.repairs[0].b, first.b);
+  assert.ok(run.repairs.slice(1).every(({ start }) => start == null));
+});
+
+test("lines share the power, and the one nearest to the customer gets it first", () => {
+  const run = play(siteOpening(({ site }) => (site.power = { limit: 40, needs: [30, 25, 15, 5] })));
+  assert.ok(run.kpi.noPower > 20);
+  const running = (line, t) => run.des.at(t).stations[line].state === "Running";
+  const dark = run.des.periods.flatMap((list, l) => list.filter(({ state }) => state === "No power"));
+  // Packing (15) and filling (25) fit together, blending (30) with neither packing nor filling.
+  assert.ok(dark.some(({ a, l }) => l === 0 && running(FILLING, a + 0.01)));
+  for (const { a, l } of dark) {
+    const busy = run.des
+      .at(a + 0.01)
+      .stations.map(({ state }) => ["Cleaning", "Setup", "Running"].includes(state));
+    const used = [30, 25, 15, 5].reduce((all, kw, line) => all + (busy[line] ? kw : 0), 0);
+    assert.ok(used + [30, 25, 15, 5][l] > 40, "a line waits although there is power");
+  }
+  // A line that needs more than there is gets all there is.
+  const one = play(siteOpening(({ site }) => (site.power.limit = 1)));
+  assert.ok(one.kpi.packed > 1000);
+});
+
+test("a checkpoint while a truck is loading and a line is repaired gives back the same state", () => {
+  const opening = siteOpening(weakLines);
+  const run = play(opening);
+  const loading = run.des.moves.find(
+    ({ a, to }) =>
+      to.startsWith("OUT") && run.repairs.some(({ start, b }) => start != null && start < a && b > a + 360),
+  );
+  const t = loading.a + 100;
+  const [first, second] = [opening, JSON.parse(JSON.stringify(opening))].map((config) =>
+    runFactory(config, { capture: [t] }),
+  );
+  const { state, fingerprint } = first.captured[0];
+  assert.equal(second.captured[0].fingerprint, fingerprint);
+  assert.equal(state.site.active[0].to, state.site.door);
+  assert.ok(state.site.active[0].pallet.parts[0].sale.startsWith("SO-"));
+  assert.ok(state.machines.some(({ down }) => down?.start != null));
+});
+
 test("tight settings still finish the 28 days", () => {
   const cases = {
     "a pallet as large as its store": ({ site, limits }) =>
@@ -616,6 +724,10 @@ test("tight settings still finish the 28 days", () => {
     "pack stores of one pallet": ({ site, limits, mats }) => {
       site.pallet[0] = site.pallet[6] = 40;
       limits[0] = limits[6] = mats[0].stock = mats[6].stock = 40;
+    },
+    "one kilowatt and no technician": ({ site }) => {
+      site.power.limit = 1;
+      site.repair.teams = 0;
     },
     "stores that just hold the opening stock": ({ limits, mats, site }) =>
       [3, 4, 5, 9, 10].forEach((m) => {

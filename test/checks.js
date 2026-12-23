@@ -40,17 +40,23 @@ export function past(run, time) {
     }
   }
   if (run.des.moves) {
-    hash.update(JSON.stringify(sitePast(run.des, time)));
+    hash.update(JSON.stringify(sitePast(run, time)));
   }
   return hash.digest("hex");
 }
 
-/** What the dock, trucks and forklifts did before `time`. What still lasted then is cut there. */
-export function sitePast({ moves, waits, doors, trucks }, time) {
+/** What dock, trucks, forklifts and technicians did before `time`. What still lasted then is cut there. */
+export function sitePast({ des: { moves, waits, doors, trucks }, repairs }, time) {
   const begun = (list) => list.filter(({ a, t }) => (a ?? t) < time);
   const cut = (list, end) =>
     begun(list).map((entry) => ({ ...entry, [end]: Math.min(entry[end] ?? time, time) }));
-  return { moves: begun(moves), waits: cut(waits, "b"), doors: cut(doors, "b"), trucks: cut(trucks, "out") };
+  return {
+    moves: begun(moves),
+    waits: cut(waits, "b"),
+    doors: cut(doors, "b"),
+    trucks: cut(trucks, "out"),
+    repairs: cut(cut(repairs, "b"), "start"),
+  };
 }
 
 function checkStock(run) {
@@ -137,7 +143,12 @@ function checkLines(run, configAt) {
     const busy = now.map((period) => WORK.includes(period?.state));
     const jobs = now.filter((_, line) => busy[line]).map(({ job }) => job);
     assert.equal(new Set(jobs).size, jobs.length, "a job is on two lines at " + t);
-    const { plant } = configAt(t);
+    const { plant, site } = configAt(t);
+    if (site) {
+      const { limit, needs } = site.power;
+      const kw = needs.reduce((all, need, line) => all + (busy[line] ? Math.min(need, limit) : 0), 0);
+      assert.ok(kw <= limit, `the lines use ${kw} kW at ${t}, the limit is ${limit}`);
+    }
     if (plant) {
       const people = plant.needs.reduce(
         (sum, need, line) => sum + (busy[line] ? Math.min(need, plant.crew) : 0),
@@ -236,11 +247,88 @@ function checkSite(run, configAt) {
     assert.ok(a >= (open.get(what) ?? 0) - 1e-6, what + " waits twice at " + a);
     open.set(what, b ?? Infinity);
   }
+  checkRepairs(run, configAt);
   for (const { no, d, extra, state, leave } of pickups) {
     const missed = !extra && site.pickup.missed.includes(d);
     assert.equal(state, missed ? "Missed" : "Gone", no);
     assert.equal(visits.get(no)?.t, missed ? undefined : leave, no + " left at another time");
   }
+}
+
+/** A line stops for repair in time, does nothing meanwhile, and a technician works the full hours. */
+function checkRepairs(run, configAt) {
+  const { site } = configAt(0);
+  const { repairs } = run;
+  const isDownState = ({ state }) => ["Repair", "Service", "No technician"].includes(state);
+  run.des.periods.forEach((list, line) => {
+    const mine = repairs.filter((log) => log.line === line);
+    for (const [k, { kind, a, start, b }] of mine.entries()) {
+      const name = kind + " of line " + line + " at " + a;
+      assert.ok(!k || a >= mine[k - 1].b, name + " begins during another one");
+      assert.ok(start == null ? kind === "Repair" && b == null : start >= a, name + " starts too early");
+      for (const period of list.filter((entry) => entry.a < (b ?? Infinity) - 1e-6 && entry.b > a + 1e-6)) {
+        const now = period.a < (start ?? Infinity) - 1e-6 ? "No technician" : kind;
+        assert.ok([now, "Off shift"].includes(period.state), name + ": the line is " + period.state);
+      }
+      if (start != null) {
+        // Only the hours count in which the site is open.
+        let hours = 0;
+        for (let day = Math.floor(start / DAY); day < 28; day++) {
+          if (day % 7 < 5 || run.capacity.some((shifts) => shifts[day] > 0)) {
+            const [from, to] = site.hours.map((hour) => day * DAY + hour * HOUR);
+            hours += Math.max(0, Math.min(to, b ?? 28 * DAY) - Math.max(from, start)) / HOUR;
+          }
+        }
+        const hour = (start % DAY) / HOUR;
+        assert.ok(
+          hour >= site.hours[0] - 1e-6 && hour < site.hours[1],
+          name + " starts while the site is closed",
+        );
+        const full = kind === "Repair" ? site.repair.hours : site.repair.service;
+        assert.ok(
+          b == null ? hours <= full + 1e-6 : Math.abs(hours - full) < 1e-6,
+          name + ` takes ${hours} h`,
+        );
+        const same = repairs.filter(
+          (log) => log.start != null && log.start <= start && start < (log.b ?? Infinity),
+        );
+        const teams = Math.max(...[start, start - 0.001].map((t) => configAt(t).site.repair.teams));
+        assert.ok(same.length <= teams, `${same.length} repairs at once with ${teams} technicians`);
+      }
+    }
+    const down = list.filter(isDownState);
+    assert.ok(
+      down.every(({ a, b }) => mine.some((log) => log.a <= a + 1e-6 && b <= (log.b ?? Infinity) + 1e-6)),
+      "line " + line + " is down without a repair",
+    );
+    // Running hours since the last repair, unit by unit.
+    const after = site.repair.after[line];
+    const units = new Map();
+    for (const { state, part, a, b } of list) {
+      if (state === "Running") {
+        const unit = units.get(part) ?? { a, hours: 0 };
+        unit.hours += (b - a) / HOUR;
+        units.set(part, unit);
+      }
+    }
+    for (const { a } of mine) {
+      for (const unit of run.des.units.flat().filter((made) => made.line === line && made.begin < a - 1e-6)) {
+        const isLast = unit.j.ops.length === 1 && !unit.j.ops[0].wait && !unit.rejected;
+        const free = isLast ? (unit.enter ?? unit.out) : unit.done;
+        assert.ok(free <= a + 1e-6, `line ${line} stops at ${a} with a unit on it`);
+      }
+    }
+    let worn = 0;
+    const done = [...mine];
+    for (const { a, hours } of [...units.values(), { a: Infinity, hours: 0 }]) {
+      for (; done.length && done[0].a <= a + 1e-6; done.shift()) {
+        assert.ok(done[0].kind === "Service" || worn > after - 1e-5, `line ${line} broke after ${worn} h`);
+        worn = 0;
+      }
+      assert.ok(!after || a === Infinity || worn < after, `line ${line} ran on after ${worn} h`);
+      worn += hours;
+    }
+  });
 }
 
 /** A pallet goes to the dock once and to a truck once; dock and trucks never hold more than fits. */
