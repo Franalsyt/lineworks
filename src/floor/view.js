@@ -3,7 +3,8 @@ import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
 import { BAYS, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
-import { buildPlant } from "./plant.js";
+import { BOARD_NAMES, boardsAt } from "./boards.js";
+import { BOARD, buildPlant } from "./plant.js";
 
 /**
  * Starts the best renderer that works: WebGPU, then WebGL, then the processor.
@@ -52,14 +53,100 @@ export async function createFloorView(firstCanvas, onPick) {
     listen();
     redraw();
   }
+  const BOARD_X = [-3.9, -1.95, 0, 1.95, 3.9];
+  const BOARD_Z = 3.75;
+  const chips = BOARD_NAMES.map((name, board) => {
+    const chip = document.createElement("button");
+    chip.className = "boardchip";
+    chip.innerHTML = "<b></b><span></span>";
+    chip.firstChild.textContent = name;
+    chip.onclick = () => onPick({ board });
+    tagLayer.append(chip);
+    return chip;
+  });
+  let boards = [];
+  let boardsOf = null; // the run they belong to
+  let lastTime = 0;
+  const shown = new Map(); // per card: where it is drawn, and since when it hops
+  let settling = 0;
+  /** Cards slide to their place, and hop when their order changes. This runs on real time. */
+  function placeCards(place) {
+    const clock = performance.now();
+    let moving = false;
+    boards.forEach(({ cards }, board) => {
+      place(models.board, BOARD_X[board], 0.02, BOARD_Z, { board });
+      cards.forEach((card, k) => {
+        const target = BOARD_X[board] + (k - 2) * 0.32;
+        const spot = shown.get(board + card.key);
+        const passed = Math.min(100, clock - spot.drawn);
+        spot.x = spot.x == null ? target : target + (spot.x - target) * Math.exp(-passed / 90);
+        spot.drawn = clock;
+        if (Math.abs(spot.x - target) < 0.004) {
+          spot.x = target;
+        }
+        const share = Math.min(1, (clock - spot.hop) / 700);
+        moving ||= share < 1 || spot.x !== target;
+        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share);
+        place(
+          models.cards[card.tone],
+          spot.x,
+          y,
+          BOARD_Z + 0.02,
+          card.no ? { order: card.no } : { board },
+          1,
+          [0, BOARD.tilt, 0],
+        );
+      });
+    });
+    if (moving && !settling) {
+      const again = () => {
+        settling = 0;
+        if (performance.now() - clock > 12) {
+          drawMoving();
+        } else {
+          settling = requestAnimationFrame(again);
+        }
+      };
+      settling = requestAnimationFrame(again);
+    }
+  }
+  function updateBoards(run, manual, time) {
+    // A decision or time passing makes cards hop; jumping to another moment does not.
+    const live = run !== boardsOf || (time >= lastTime && time - lastTime < 900);
+    const started = boardsOf != null;
+    boards = boardsAt(run, manual, time);
+    boardsOf = run;
+    lastTime = time;
+    const before = new Map(shown);
+    shown.clear();
+    boards.forEach(({ cards, tone, text }, board) => {
+      for (const { key, tone } of cards) {
+        const id = board + key;
+        const old = before.get(id);
+        const changed = started && live && old?.tone !== tone;
+        const clock = performance.now();
+        shown.set(id, {
+          x: live ? old?.x : null,
+          drawn: old?.drawn ?? clock,
+          tone,
+          hop: changed ? clock : (old?.hop ?? -Infinity),
+        });
+      }
+      const chip = chips[board];
+      chip.className = "boardchip " + tone;
+      if (chip.lastChild.textContent !== text) {
+        chip.lastChild.textContent = text;
+      }
+    });
+  }
   const anchors = [
     [-6.38, 3.54, -0.95],
-    [-1.42, 0.78, 2.04],
+    [-0.5, 2.7, 0.78],
     [4.83, 2.58, 1.05],
   ];
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
-    label.className = "tag " + (line === 1 ? "below" : "");
+    label.className = "tag";
     tagLayer.append(label);
     label.onclick = () => onPick(line + 1);
     return label;
@@ -72,8 +159,9 @@ export async function createFloorView(firstCanvas, onPick) {
         : state === "Starved" || state === "Setup" || state === "Indexing"
           ? "warn"
           : "off";
-  function update(run, state) {
+  function update(run, state, manual) {
     now = state;
+    updateBoards(run, manual, state.t);
     timeline = run.des;
     labels.forEach((label, line) => {
       const station = state.stations[line];
@@ -120,10 +208,9 @@ export async function createFloorView(firstCanvas, onPick) {
       const [x, y] = renderer.project(...anchors[line]);
       const half = label.offsetWidth * 0.5 + 3;
       const left = Math.min(Math.max(x, half), stage.clientWidth - half);
-      const below = line === 1;
-      let top = Math.round(y + (below ? 86 : -82));
+      let top = Math.round(y - 82);
       if (stage.clientWidth < 660) {
-        top = Math.round(y + (below ? 56 : -58));
+        top = Math.round(y - 58);
       }
       if (top < 36) {
         top = 36;
@@ -148,6 +235,15 @@ export async function createFloorView(firstCanvas, onPick) {
         stem.style.transform = top < y ? "" : "rotate(180deg)";
       }
       label.style.visibility =
+        tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
+          ? "visible"
+          : "hidden";
+    });
+    chips.forEach((chip, board) => {
+      const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
+      chip.style.left = Math.round(x) + "px";
+      chip.style.top = Math.round(y + 17) + "px";
+      chip.style.visibility =
         tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
           ? "visible"
           : "hidden";
@@ -215,6 +311,7 @@ export async function createFloorView(firstCanvas, onPick) {
         place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
       }
     }
+    placeCards(place);
     motion.workers.forEach(({ x, z, turn, step, spot, here }, line) => {
       if (!here) {
         return;

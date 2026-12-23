@@ -104,9 +104,11 @@ export const openProposals = () =>
     .filter((order) => ["Proposal", "Fixed proposal"].includes(orderStatus(order, state.time)))
     .sort((a, b) => (a.release ?? a.d) - (b.release ?? b.d) || a.d - b.d || a.id - b.id);
 
-/** Whether this order waits for the player at the clock position. */
+/** Which orders wait for the player at the clock position: { buy, make }. */
+export const manualNow = () => configAt(state.opening, state.decisions, state.time).manual;
+
 export function isManual(order) {
-  const { manual } = configAt(state.opening, state.decisions, state.time);
+  const manual = manualNow();
   return order.ops ? manual.make : manual.buy;
 }
 

@@ -26,6 +26,9 @@ import {
 import { createMeshBuilder } from "./mesh.js";
 import { OUTFEED, ROBOT } from "./motion.js";
 
+/** The order boards lean back a little; their middle is at this height. */
+export const BOARD = { y: 0.62, tilt: -0.45 };
+
 export function buildPlant() {
   const plant = createMeshBuilder();
   let mesh = plant;
@@ -594,6 +597,27 @@ export function buildPlant() {
     box(0, -0.17, 0, 0.132, 0.36, 0.15, INK, 0.029);
     box(0, -0.31, 0.03, 0.146, 0.11, 0.21, TYRE, 0.026);
   });
+  const board = part(() => {
+    for (const x of [-0.72, 0.72]) {
+      box(x, 0.24, -0.02, 0.07, 0.48, 0.07, SLATE);
+      box(x, 0.03, 0, 0.12, 0.05, 0.42, SLATE);
+    }
+    mesh.group(0, BOARD.y, 0, 0, () => {
+      box(0, 0, -0.045, 1.72, 0.52, 0.06, INK, 0.028, BOARD.tilt);
+    });
+  });
+  const cards = Object.fromEntries(
+    Object.entries({ planned: WHITE, yours: YELLOW, set: GREEN, busy: 0x3f8fd0, late: RED }).map(
+      ([tone, color]) => [
+        tone,
+        part(() => {
+          box(0, 0, 0, 0.27, 0.38, 0.035, color, 0.017);
+          box(0, 0.1, 0.02, 0.19, 0.045, 0.01, tone === "planned" ? STEEL : WHITE);
+          box(-0.03, 0.01, 0.02, 0.13, 0.035, 0.01, tone === "planned" ? STEEL : WHITE);
+        }),
+      ],
+    ),
+  );
   const juice = part(() => {
     cylinder(0, 0.5, 0, 0.941, 1, 0xffac41, 0, 0, 0.941, 40);
   });
@@ -650,6 +674,8 @@ export function buildPlant() {
     foreArm,
     grip,
     bodies,
+    board,
+    cards,
     arms,
     leg,
     juice,

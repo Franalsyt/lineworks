@@ -314,7 +314,7 @@ function planWorker(periods, line) {
     if (stay.spot !== moves.at(-1)?.spot && (!moves.length || stay.b - stay.t >= SHORTEST)) {
       const to = SPOTS[line][stay.spot];
       const from = moves.length ? SPOTS[line][moves.at(-1).spot] : to;
-      const path = [from, { x: from.x, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to];
+      const path = moves.length ? [from, { x: from.x, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to] : [to]; // already there when the 28 days begin
       const lengths = path.slice(1).map((point, k) => Math.hypot(point.x - path[k].x, point.z - path[k].z));
       moves.push({ ...stay, path, lengths, length: lengths.reduce((a, b) => a + b, 0) });
     }

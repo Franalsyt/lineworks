@@ -61,3 +61,7 @@ test("jumping in time shows the same as playing", () => {
     first.toReversed(),
   );
 });
+
+test("nobody is at work before the first shift", () => {
+  assert.ok(motionAt(runs[0], 0).workers.every((worker) => !worker.here));
+});

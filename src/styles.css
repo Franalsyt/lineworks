@@ -344,3 +344,11 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 .right small.bad{color:#b24c37}
 .parents{margin-top:9px}
 .fps{position:absolute;left:0;top:0;padding:5px 9px;border-radius:7px;background:#173b38;color:white;font-size:.8rem;font-variant-numeric:tabular-nums;pointer-events:none}
+.boardchip{position:absolute;transform:translate(-50%,0);display:block;padding:3px 7px;border-radius:7px;background:#fffffff2;border:1px solid #cdded9;box-shadow:0 2px 6px #233c4214;pointer-events:auto;white-space:nowrap;text-align:center;font-size:.68rem;line-height:1.25;color:#526664}
+.boardchip b{display:block;font-weight:620;color:#173b38}
+.boardchip:hover{border-color:#41b69e}
+.boardchip.yours{background:#fff3cf;border-color:#e7b53d}
+.boardchip.yours span{color:#7a5200;font-weight:620}
+.boardchip.late{background:#fff0ea;border-color:#e57352}
+.boardchip.late span{color:#ae3c23;font-weight:620}
+@media(max-width:660px){.boardchip{font-size:.6rem;padding:2px 5px}.boardchip:not(.yours):not(.late){display:none}}
