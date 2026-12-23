@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { createScenario } from "../src/engine/scenarios.js";
+import { prepareConfig } from "../src/engine/prepare.js";
+import { addSite, createScenario } from "../src/engine/scenarios.js";
 
 /** The engine exactly as shipped in the original minified file. */
 export function loadOriginalEngine() {
@@ -81,4 +82,12 @@ export function randomConfig(seed) {
     config.orders.push({ type, m, d: int(0, 27), q: int(1, 400), locked: true });
   }
   return config;
+}
+
+/** Batch and quality with the dock, trucks and forklifts of addSite(), changed by `change`. */
+export function siteOpening(change = () => {}) {
+  const config = createScenario(6);
+  addSite(config);
+  change(config);
+  return prepareConfig(config);
 }

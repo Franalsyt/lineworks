@@ -253,3 +253,47 @@ function addQuality(config) {
     config.mats[m].make = 2; // the test takes part of a day
   }
 }
+
+/**
+ * Stage 5: the site around the lines. One door, a dock with few places, forklifts that move one
+ * pallet at a time, customer trucks with fixed hours, technicians, a power connection and prices.
+ * Bought materials get a store of their own here. Hours of a day are clock hours; `pallet` and
+ * `limits` have one entry per material, `after` and `needs` one per line.
+ */
+export function addSite(config) {
+  config.shifts.forEach((shift) => (shift.hours = 10));
+  config.limits = config.mats.map(
+    (_, m) => ({ 0: 160, 3: 800, 4: 4800, 5: 960, 6: 200, 9: 400, 10: 640 })[m] ?? config.limits[m],
+  );
+  config.site = {
+    lanes: 8, // pallet places on the dock
+    pallet: [40, 0, 0, 200, 600, 240, 40, 0, 0, 100, 160], // bottles and blend stay on the lines
+    forklifts: 1,
+    minutes: 6, // per move
+    hours: [6, 18], // dock and technicians
+    // A regular truck at `come`, a booked second one at `extra`. `missed`: days the regular one stays away.
+    pickup: { come: 15, stay: 1.5, extra: 8, room: 8, missed: [9, 10] },
+    // `early`: days before the due day on which customers accept goods
+    delivery: { drive: 3, window: [7, 20], early: 1 },
+    returns: { every: 25, days: 2 }, // every so many pallets, one comes back
+    // Running hours until a line stops for repair, 0 for never; hours of a repair and of a planned service.
+    repair: { teams: 1, after: [0, 40, 40, 0], hours: 4, service: 1.5 },
+    power: { limit: 70, needs: [30, 25, 15, 5] }, // kW
+    rates: {
+      wage: 28, // per person and hour
+      kwh: 0.25,
+      kw: 4, // of the connection, per working day
+      forklift: 120, // per working day, as the next one
+      team: 160,
+      repair: 350,
+      service: 90,
+      truck: 180,
+      extra: 260,
+      room: 0.12, // per rented place and day
+      hold: 0.04, // per pack in stock and day
+      late: 1.5, // per late pack and day
+      missing: 8, // per pack not delivered at the end
+      returned: 4, // per pack
+    },
+  };
+}

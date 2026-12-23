@@ -18,7 +18,7 @@ const EPS = 1e-6;
 export function createPlanner(config, { numbered = false } = {}) {
   const mats = [...config.mats];
   const sequence = planningOrder(mats.length);
-  let { orders, shifts, manual, plant, quality } = config;
+  let { orders, shifts, manual, plant, quality, site } = config;
   let origin = 0; // first day the current plan covers; moves forward when replanning
   let hoursFixedTo = -1;
   const openHours = (line, day) => {
@@ -645,6 +645,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   // ---- Replanning from the actual state ----
   const lineKey = ({ type, m, d, q, locked, price, vendor }) =>
     JSON.stringify([type, m, d, q, type < 3 || !!locked, price, vendor]);
+  /** What a replan may not change about the site: everything but the forklifts and technicians. */
+  const fixedSite = (site) =>
+    site && JSON.stringify({ ...site, forklifts: 0, repair: { ...site.repair, teams: 0 } });
   /** Takes over new planning data. Refuses to rewrite what has already happened. */
   function adopt(next, firstDay) {
     const refuse = (what) => {
@@ -664,6 +667,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     });
     if (JSON.stringify(next.limits) !== JSON.stringify(config.limits)) {
       refuse("Store capacities are fixed once the plant runs.");
+    }
+    if (fixedSite(next.site) !== fixedSite(site)) {
+      refuse("Trucks, dock, power and prices are fixed once the plant runs.");
     }
     if (next.shifts.length !== shifts.length) {
       refuse("The number of lines is fixed once the plant runs.");
@@ -700,7 +706,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
     mats.splice(0, mats.length, ...next.mats);
-    ({ orders, shifts, manual, plant, quality } = next);
+    ({ orders, shifts, manual, plant, quality, site } = next);
     reserveLineNumbers();
     for (const id of changed) {
       const was = before.get(id);
@@ -1004,7 +1010,10 @@ export function createPlanner(config, { numbered = false } = {}) {
       declined,
       ...(plant && { plant }),
       ...(quality && { quality }),
+      ...(site && { site }),
     }),
+    /** The site in force. The event loop asks for it all the time, so it does not go through settings(). */
+    site: () => site,
     book,
     versions,
     plan,

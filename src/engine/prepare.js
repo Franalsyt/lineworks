@@ -1,3 +1,6 @@
+import { MATERIALS } from "./catalog.js";
+import { formatNumber } from "./util.js";
+
 const PREFIXES = ["SO", "FC", "RS", "PO", "PR", "ST", "SN", "PL", "MO", "PC"];
 
 /**
@@ -14,6 +17,16 @@ export function prepareConfig(config) {
   }
   if (quality?.rejectEvery === 1) {
     throw Error("If every bottle is rejected, no order can finish. Reject at most one in two.");
+  }
+  if (config.site) {
+    // Everything that enters a store comes by forklift, so nothing may wait outside on day 1.
+    config.mats.forEach(({ stock }, m) => {
+      const limit = config.limits[m] ?? Infinity;
+      if (stock > limit) {
+        const what = "The opening stock of " + MATERIALS[m].name + " does not fit in its store.";
+        throw Error(what + " Enter " + formatNumber(limit) + " or less.");
+      }
+    });
   }
   for (const line of config.orders) {
     line.id ??= PREFIXES[line.type] + "-" + ++config.lastLine;
