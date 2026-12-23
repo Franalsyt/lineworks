@@ -1,17 +1,40 @@
 export const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export const MATERIAL_NAMES = [
-  "Citrus six-pack",
-  "Filled bottle",
-  "Orange blend",
-  "Concentrate",
-  "Empty bottle",
-  "Carton",
+/**
+ * Everything the engine needs to know about a material besides its planning data. Rules live
+ * here, never in a comparison with a position, so another product is only another row.
+ * whole: counted in pieces · finished: sold to customers · cycle: quantity per machine cycle
+ * belt: conveyor from the machine to the store, with seconds per pitch.
+ */
+export const MATERIALS = [
+  {
+    code: "FG-100",
+    name: "Citrus six-pack",
+    unit: "packs",
+    whole: true,
+    finished: true,
+    cycle: 1,
+    belt: { slots: 4, pitch: 18 },
+  },
+  {
+    code: "SF-210",
+    name: "Filled bottle",
+    unit: "btls",
+    whole: true,
+    cycle: 1,
+    belt: { slots: 12, pitch: 7 },
+  },
+  { code: "SF-220", name: "Orange blend", unit: "L", whole: false, cycle: 10 },
+  { code: "RM-310", name: "Concentrate", unit: "L", whole: false },
+  { code: "PK-410", name: "Empty bottle", unit: "btls", whole: true },
+  { code: "PK-420", name: "Carton", unit: "pcs", whole: true },
 ];
 
-export const UNITS = ["packs", "btls", "L", "L", "btls", "pcs"];
+export const MATERIAL_NAMES = MATERIALS.map((material) => material.name);
 
-export const MATERIAL_CODES = ["FG-100", "SF-210", "SF-220", "RM-310", "PK-410", "PK-420"];
+export const UNITS = MATERIALS.map((material) => material.unit);
+
+export const MATERIAL_CODES = MATERIALS.map((material) => material.code);
 
 export const LINE_NAMES = ["Blending", "Filling", "Packing"];
 
