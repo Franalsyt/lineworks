@@ -1,6 +1,6 @@
 import { SCENARIO_NAMES } from "../engine/catalog.js";
 import { ICONS } from "./icons.js";
-import { button, byId, iconButton } from "./dom.js";
+import { button, byId, iconButton, keepFocus } from "./dom.js";
 import { state } from "./state.js";
 import { METRICS, changeOf } from "./metrics.js";
 
@@ -23,7 +23,7 @@ function delta(metric) {
 }
 
 export function renderHeader() {
-  byId("views").innerHTML = ["Factory floor", "Schedule", "Stock ledger", "Compare"]
+  const views = ["Factory floor", "Schedule", "Stock ledger", "Compare"]
     .map((name, view) =>
       button(
         "view:" + view,
@@ -32,12 +32,13 @@ export function renderHeader() {
       ),
     )
     .join("");
+  keepFocus(byId("views"), () => (byId("views").innerHTML = views));
   byId("help").innerHTML = ICONS.CircleHelp;
   byId("scene").innerHTML =
     ICONS[state.scene ? "Flag" : "Box"] + SCENARIO_NAMES[state.scene] + ICONS.ChevronDown;
   byId("desk").innerHTML = ICONS.SlidersHorizontal + " Planning desk";
   byId("reset").innerHTML = ICONS.RotateCcw;
-  byId("metrics").innerHTML =
+  const metrics =
     '<small class="caption">Result of the 28-day plan</small>' +
     METRICS.map((metric, k) => {
       const [icon, title, key, format, unit] = metric;
@@ -45,16 +46,18 @@ export function renderHeader() {
         "metric:" + k,
         `<div>${ICONS[icon]}${title}</div><b>${format(state.run.kpi[key])}</b>${unit ? "<small>" + unit + "</small>" : ""}${delta(metric)}`,
         "metric",
-        "28 days · " + title,
+        "28 days · " + title + " " + format(state.run.kpi[key]) + (unit ? " " + unit : ""),
       );
     }).join("");
+  keepFocus(byId("metrics"), () => (byId("metrics").innerHTML = metrics));
   renderCamera();
 }
 
 export function renderCamera() {
-  byId("camera").innerHTML =
+  const buttons =
     iconButton("camera:tags", "Tags", "Toggle line labels", state.showTags ? "selected" : "") +
     iconButton("camera:out", "Minus", "Zoom out") +
     iconButton("camera:in", "Plus", "Zoom in") +
     iconButton("camera:home", "Scan", "Reset camera");
+  keepFocus(byId("camera"), () => (byId("camera").innerHTML = buttons));
 }

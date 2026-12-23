@@ -12,7 +12,7 @@ import {
 import { dayCode, formatNumber } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
-import { button, byId, fieldsEl, options } from "./dom.js";
+import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
@@ -690,14 +690,17 @@ export function releaseTab() {
 export function renderDesk(keepPlace = false) {
   const scroll = fieldsEl.scrollTop;
   const open = keepPlace ? [...fieldsEl.querySelectorAll("details[open]")].map((details) => details.id) : [];
-  byId("tabs").innerHTML = ["Material", "Orders", "Lines", "Release"]
+  const tabs = ["Material", "Orders", "Lines", "Release"]
     .map((name, tab) => button("tab:" + tab, name, tab === state.tab ? "selected" : ""))
     .join("");
-  fieldsEl.innerHTML = [materialTab, ordersTab, linesTab, releaseTab][state.tab]();
-  open.forEach((id) => {
-    if (byId(id)) {
-      byId(id).open = true;
-    }
+  keepFocus(byId("tabs"), () => (byId("tabs").innerHTML = tabs));
+  keepFocus(fieldsEl, () => {
+    fieldsEl.innerHTML = [materialTab, ordersTab, linesTab, releaseTab][state.tab]();
+    open.forEach((id) => {
+      if (byId(id)) {
+        byId(id).open = true;
+      }
+    });
   });
   fieldsEl.scrollTop = keepPlace ? scroll : 0;
   renderPending();

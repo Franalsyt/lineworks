@@ -658,6 +658,16 @@ function isNewPlayer() {
   }
 }
 
+/** What a key does on the time slider, in seconds. */
+const SEEK_KEYS = {
+  ArrowLeft: -300,
+  ArrowRight: 300,
+  ArrowDown: -300,
+  ArrowUp: 300,
+  PageDown: -3600,
+  PageUp: 3600,
+};
+
 export function bindEvents() {
   listenToDrags(document);
   dialogEl.addEventListener("close", dropPlans);
@@ -785,14 +795,20 @@ export function bindEvents() {
       }
       return;
     }
-    if (
-      dialogEl.open ||
-      state.view > 1 ||
-      ["BUTTON", "INPUT", "SELECT", "SUMMARY"].includes(event.target.tagName)
-    ) {
+    if (dialogEl.open) {
       return;
     }
-    if (event.code === "Space" && !state.view) {
+    if (event.target.id === "seek" && SEEK_KEYS[event.key]) {
+      event.preventDefault();
+      const seek = event.target;
+      seek.value = Math.max(0, Math.min(DAY - 1, Number(seek.value) + SEEK_KEYS[event.key]));
+      seek.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (state.view > 1 || ["INPUT", "SELECT", "SUMMARY", "TEXTAREA"].includes(event.target.tagName)) {
+      return;
+    }
+    if (event.code === "Space" && !state.view && event.target.tagName !== "BUTTON") {
       event.preventDefault();
       togglePlayback();
     }

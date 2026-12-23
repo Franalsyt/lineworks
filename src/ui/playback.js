@@ -1,7 +1,7 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
-import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
+import { button, byId, chip, dialogEl, iconButton, keepFocus } from "./dom.js";
 import {
   DAY,
   DAY_LABELS,
@@ -170,8 +170,7 @@ export function renderTimeline() {
     state.time = state.day * DAY + (state.time % DAY);
   }
   state.now = state.run.des.at(state.time);
-  byId("timeline").innerHTML =
-    `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map(([speed, long, short]) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + (innerWidth <= 800 ? short : long) + "</option>").join("")}</select></div>
+  const timeline = `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map(([speed, long, short]) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + (innerWidth <= 800 ? short : long) + "</option>").join("")}</select></div>
  <div class="date"><b>${WEEKDAYS[state.day % 7]} · D${pad2(state.day + 1)}</b><small id="clock">${clock(state.time)}</small></div>
  <div class="scrub" aria-label="Daily utilization">${state.run.snap
    .map((snap, day) => {
@@ -189,10 +188,11 @@ export function renderTimeline() {
    })
    .join(
      "",
-   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="${state.run.des.periods.length * 10 - 2}" width="1600"></canvas><input id="seek" aria-label="Time of day in seconds" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="${state.run.des.periods.length * 10 - 2}" width="1600"></canvas><input id="seek" aria-label="Time of day" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+  keepFocus(byId("timeline"), () => (byId("timeline").innerHTML = timeline));
   drawRail();
   const issueCount = state.run.issues.length;
-  byId("notice").innerHTML =
+  const notice =
     (state.replay
       ? button("cancelReplay", ICONS.Pause + " Stop replay", "secondary")
       : button(
@@ -207,6 +207,7 @@ export function renderTimeline() {
       : state.scene
         ? button("goal", ICONS.Trophy + goalStatus(), "link")
         : "");
+  keepFocus(byId("notice"), () => (byId("notice").innerHTML = notice));
   refreshLive(true);
 }
 

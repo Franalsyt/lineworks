@@ -1,7 +1,7 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
-import { button, byId, chip, options, reportEl } from "./dom.js";
+import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
 import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
@@ -471,7 +471,8 @@ export function renderReport() {
   }
   const scroll = reportEl.scrollTop;
   const offsets = [...reportEl.querySelectorAll(".scroll")].map((table) => table.scrollLeft);
-  reportEl.innerHTML = [null, scheduleView, ledgerView, compareView][state.view]();
+  const html = [null, scheduleView, ledgerView, compareView][state.view]();
+  keepFocus(reportEl, () => (reportEl.innerHTML = html));
   reportEl.scrollTop = scroll;
   reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
 }
