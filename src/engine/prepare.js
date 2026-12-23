@@ -36,6 +36,9 @@ export function orderStatus(order, time) {
     return order.fixed ? "Fixed proposal" : "Proposal";
   }
   if (order.ops) {
+    if (order.aside?.some(({ from, to }) => from <= time && time < (to ?? Infinity))) {
+      return "Put aside"; // the line works on the other flavour meanwhile
+    }
     return order.startAt != null && order.startAt <= time ? "Running" : "Released";
   }
   return order.docked != null && order.docked <= time ? "Unloading" : "Placed";

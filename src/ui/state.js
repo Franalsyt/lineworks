@@ -1,3 +1,4 @@
+import { MATERIAL_NAMES, madeOn } from "../engine/catalog.js";
 import { clone } from "../engine/util.js";
 import { configAt, orderStatus, prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
@@ -70,6 +71,32 @@ export function adoptGame(game, run, keepDraft = false) {
     state.draft = clone(state.config);
   }
   state.scene = state.config.scene;
+  if (state.material >= state.config.mats.length) {
+    state.material = 1; // the scenario before this one had more materials
+  }
+  if (state.orderFilter >= state.config.mats.length) {
+    state.orderFilter = -1;
+  }
+}
+
+/** A challenge keeps the sales it came with. Those the player adds can be changed. */
+export const isChallengeSale = (line) =>
+  state.scene > 0 &&
+  line.type === 0 &&
+  prepareConfig(createScenario(state.scene)).orders.some(({ type, id }) => type === 0 && id === line.id);
+
+/** The names of the materials in this scenario, by index. */
+export const materialNames = () => MATERIAL_NAMES.slice(0, state.config.mats.length);
+
+/** The stores a line fills, one per product. */
+export const storesOf = (line) => madeOn(line, state.config.mats.length);
+
+/** The store a line is working for now; the first product's when it has no job. */
+export function currentStore(line) {
+  const { job } = state.now.stations[line];
+  const stores = storesOf(line);
+  const made = job && state.run.orders[job - 1].m;
+  return stores.includes(made) ? made : stores[0];
 }
 
 /** False if the browser refuses, for example because its storage is full. */
@@ -84,8 +111,18 @@ export function saveSession() {
   }
 }
 
+/** Two plants with different products cannot be compared: then this one's opening plan is the baseline. */
+export function matchBaseline() {
+  if (state.base.opening.mats.length !== state.opening.mats.length) {
+    state.base = { opening: clone(state.opening), decisions: [] };
+    state.baseRun = null;
+  }
+  state.baseRun ??= runGame(state.base);
+}
+
 export function recompute() {
   adoptGame(currentGame(), runGame(currentGame()));
+  matchBaseline();
   state.baseRun = sameData(state.base, currentGame()) ? state.run : runGame(state.base);
 }
 

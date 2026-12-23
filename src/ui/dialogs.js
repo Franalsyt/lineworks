@@ -1,10 +1,18 @@
 import { orderStatus } from "../engine/prepare.js";
-import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES, UNITS } from "../engine/catalog.js";
+import {
+  ELEMENT_NAMES,
+  LINE_NAMES,
+  MATERIALS,
+  MATERIAL_NAMES,
+  SCENARIO_NAMES,
+  UNITS,
+} from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { DAY_LABELS, STORE_NAMES, clock, duration, percent, quantity, timestamp } from "./format.js";
-import { isManual, state } from "./state.js";
+import { isManual, materialNames, state } from "./state.js";
+import { floorLoads, pickedStore } from "../floor/loads.js";
 import {
   DIVIDER,
   HINTS,
@@ -65,6 +73,7 @@ export function goalDialog() {
     "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
     "The regular bottle supplier is five days late. Find a new source or change your buffer.",
     "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the routing.",
+    "Lemon four-packs use the same empty bottles and the same three lines as the orange six-packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -89,7 +98,7 @@ export function scenarioDialog() {
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +
@@ -116,7 +125,7 @@ export function helpDialog() {
         "rules",
         "Simulation rules",
         "BookOpen",
-        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
+        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With two flavours there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other flavour, and pays the setup again when it comes back. Cleaning between flavours takes no extra time. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
       ) +
       dialogActions(""),
   );
@@ -128,7 +137,13 @@ export function elementDialog(index = -1) {
       index < 0
         ? {
             type: state.orderTab ? 3 : 0,
-            m: state.orderTab ? (state.orderFilter < 0 ? 4 : state.orderFilter) : 0,
+            m: state.orderTab
+              ? state.orderFilter < 0
+                ? 4
+                : state.orderFilter
+              : MATERIALS[state.orderFilter]?.finished
+                ? state.orderFilter
+                : 0,
             d: state.day,
             q: 100,
             locked: true,
@@ -139,9 +154,20 @@ export function elementDialog(index = -1) {
   const type = state.editing.type;
   let html = selectField("Element", "edit.type", ELEMENT_NAMES);
   if (type === 0) {
-    html += note("Confirmed customer demand is measured in finished six-packs.");
-  } else {
-    html += selectField("Material", "edit.m", MATERIAL_NAMES);
+    html += note("Confirmed customer demand is measured in finished packs.");
+  }
+  // Customers only buy finished products.
+  const choices = materialNames()
+    .map((_, material) => material)
+    .filter((material) => type !== 0 || MATERIALS[material].finished);
+  if (choices.length > 1) {
+    html += selectField(
+      type === 0 ? "Product" : "Material",
+      "edit.m",
+      choices.map((material) => MATERIAL_NAMES[material]),
+      "",
+      choices.map(String),
+    );
   }
   html +=
     selectField(type === 2 ? "Issue date" : "Due date", "edit.d", DAY_LABELS) +
@@ -338,7 +364,7 @@ export function componentList(inputs) {
         .map((input) =>
           button(
             "from:" + input.m + ":" + input.lot + ":" + input.index,
-            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + state.run.orderNo(input.lot) : "Opening stock"} · ${input.m < 2 ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
+            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + state.run.orderNo(input.lot) : "Opening stock"} · ${MATERIALS[input.m].belt ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
             "listitem",
           ),
         )
@@ -378,7 +404,7 @@ export function unitDialog(unit) {
   openDialog(
     MATERIAL_NAMES[job.m] +
       " · " +
-      (job.m < 2 ? "#" + formatNumber(unit.index + 1) : "Transfer " + formatNumber(unit.index)),
+      (MATERIALS[job.m].belt ? "#" + formatNumber(unit.index + 1) : "Transfer " + formatNumber(unit.index)),
     html,
   );
 }
@@ -418,6 +444,9 @@ export function storeDialog(store) {
   const count = state.run.des.upper(movements, state.time, "t");
   const qty = state.now.stock[store];
   const limit = state.run.des.limit[store];
+  const { level, flavour } = MATERIALS[store];
+  const belt = MATERIALS[store].belt?.id;
+  const mixed = state.config.mats.length > 6;
   const lots = new Map();
   for (let k = 0; k < count; k++) {
     const movement = movements[k];
@@ -435,11 +464,11 @@ export function storeDialog(store) {
         ? statRow("Capacity", formatNumber(limit) + " " + UNITS[store]) +
           statRow("Free space", formatNumber(limit - qty) + " " + UNITS[store])
         : "") +
-      (store < 2
-        ? statRow("On the conveyor", state.now.conveyors[store].length + " of " + state.run.des.slots[store])
+      (belt != null
+        ? statRow("On the conveyor", state.now.conveyors[belt].length + " of " + state.run.des.slots[belt])
         : ""),
   );
-  if (store < 3) {
+  if (limit != null) {
     let staged = Math.max(0, state.config.mats[store].stock - limit);
     for (const order of state.run.orders) {
       if (order.m === store && order.docked != null && order.docked <= state.time) {
@@ -458,27 +487,36 @@ export function storeDialog(store) {
       html += pane(statRow("In staging", quantity(store, staged)));
     }
   }
-  if (store < 3 && state.config.mats[store].stock > limit) {
+  if (limit != null && state.config.mats[store].stock > limit) {
     html += note("Excess opening inventory waits in staging and feeds this store as space opens.");
   }
-  if (store === 2) {
+  if (level === 2) {
     html += note(
-      "Two equal tanks share the buffer. Stock occupies the left tank first. Each blend transfer holds up to 10 L.",
+      flavour === "Lemon"
+        ? "The small tank in front holds the lemon blend. Each blend transfer holds up to 10 L."
+        : "Two equal tanks share the buffer. Stock occupies the left tank first. Each blend transfer holds up to 10 L.",
     );
   }
-  if (store < 2) {
+  if (level < 2 && mixed) {
     html += note(
-      store === 0
+      level === 0
+        ? "Orange packs are on the lower level of the rack, lemon packs on the upper one. Each level shows 24 equal shares of its capacity."
+        : "Orange bottles use two pallets, lemon bottles the third. Both flavours share the conveyor.",
+    );
+  } else if (level < 2) {
+    html += note(
+      level === 0
         ? "The six warehouse pallets hold finished packs. The visible cases encode 48 equal shares of storage capacity."
         : "The rack shows 24 equal shares of bottle storage. Each moving bottle on the conveyor is an individual unit.",
     );
   }
-  if (store >= 3) {
+  if (level === 3) {
+    const { loads, size } = floorLoads(store, mixed);
     html += note(
       "The floor shows up to " +
-        [5, 4, 6][store - 3] +
+        loads +
         " loads of " +
-        [100, 800, 100][store - 3] +
+        size +
         " " +
         UNITS[store] +
         " each. Exact quantities are listed here.",
@@ -505,11 +543,11 @@ export function storeDialog(store) {
         )
         .join("");
   }
-  if (store < 2 && state.now.conveyors[store].length) {
+  if (belt != null && state.now.conveyors[belt].length) {
     html +=
       DIVIDER +
       "<h3>On the belt</h3>" +
-      state.now.conveyors[store]
+      state.now.conveyors[belt]
         .map(({ p: unit, pos }) =>
           button(
             "unit:" + unit.id,
@@ -560,8 +598,9 @@ export function onFloorPick(hit) {
   if (hit >= 1 && hit <= 3) {
     return selectLine(hit - 1);
   }
-  if (hit >= 10 && hit <= 15) {
-    return storeDialog(hit - 10);
+  const store = pickedStore(hit);
+  if (store != null) {
+    return storeDialog(store);
   }
   if (hit === 20) {
     return eventsDialog(2);

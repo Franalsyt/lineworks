@@ -3,7 +3,7 @@ import { clone } from "../engine/util.js";
 import { createScenario } from "../engine/scenarios.js";
 import { dialogEl } from "./dom.js";
 import { oneDecimal, percent, timestamp } from "./format.js";
-import { adoptGame, currentGame, runGame, sameData, saveSession, state } from "./state.js";
+import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
 import { SERVICE_GOALS } from "./metrics.js";
 import { renderHeader } from "./header.js";
 import { renderDesk } from "./desk.js";
@@ -212,6 +212,7 @@ export function restoreCheckpoint(index) {
     return;
   }
   adoptGame({ opening, decisions }, run);
+  matchBaseline();
   refreshAll(false);
   goToTime(t);
   renderDesk();

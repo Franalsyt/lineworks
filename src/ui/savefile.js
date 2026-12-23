@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES } from "../engine/catalog.js";
+import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
@@ -117,8 +117,13 @@ function checkValues(value, key = "") {
 
 /** Throws unless planning data has the structure the engine and the screens expect. */
 function checkConfig(config) {
-  checkValues(config);
-  assertValid(config.mats.length === 6 && config.shifts.length === 3 && !(config.orders.length > 300));
+  assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
+  // Only made materials have a store of their own; the others have no limit (null).
+  checkValues({ ...config, limits: config.limits.filter((limit) => limit !== null) });
+  const count = config.mats.length;
+  assertValid(count === (config.scene === 4 ? 11 : 6));
+  const known = (material) => Number.isInteger(material) && material >= 0 && material < count;
+  assertValid(config.shifts.length === 3 && !(config.orders.length > 300));
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
   config.mats.forEach((mat, material) => {
     assertValid([mat.back ?? 0, mat.ahead ?? 0].every((n) => Number.isInteger(n) && n >= 0 && n < 28));
@@ -127,17 +132,24 @@ function checkConfig(config) {
     mat.versions.forEach((version) => {
       assertValid(version.ops.length && !(version.ops.length > 4));
       assertValid(!version.ops.some((op) => op.rate < 1 || !LINE_NAMES[op.line]));
-      assertValid(!version.bom.some((item) => item.m <= material || !MATERIAL_NAMES[item.m] || item.q < 0));
+      assertValid(
+        !version.bom.some(
+          (item) => !known(item.m) || MATERIALS[item.m].level <= MATERIALS[material].level || item.q < 0,
+        ),
+      );
     });
   });
   assertValid(
     !config.orders.some(
-      (order) =>
-        !ELEMENT_NAMES[order.type] || !MATERIAL_NAMES[order.m] || !DAY_LABELS[order.d] || order.q <= 0,
+      (order) => !ELEMENT_NAMES[order.type] || !known(order.m) || !DAY_LABELS[order.d] || order.q <= 0,
     ),
   );
-  assertValid(Array.isArray(config.limits) && config.limits.length === 3);
-  assertValid(!config.limits.some((limit) => !Number.isInteger(limit) || limit < 1 || limit > 99999));
+  assertValid(config.limits.length === (count > 6 ? 9 : 3));
+  assertValid(
+    config.limits.every((limit, material) =>
+      MATERIALS[material].store ? Number.isInteger(limit) && limit >= 1 && limit <= 99999 : limit === null,
+    ),
+  );
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);

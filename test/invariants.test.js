@@ -6,7 +6,7 @@ import { simulate } from "../src/engine/simulate.js";
 import { randomConfig } from "./helpers.js";
 
 const EPS = 1e-4;
-const runs = [0, 1, 2, 3].map((scene) => [`scenario ${scene}`, simulate(createScenario(scene))]);
+const runs = [0, 1, 2, 3, 4].map((scene) => [`scenario ${scene}`, simulate(createScenario(scene))]);
 for (let seed = 101; seed <= 120; seed++) {
   try {
     runs.push([`seed ${seed}`, simulate(randomConfig(seed))]);
@@ -36,7 +36,7 @@ test(
   each((run, name) => {
     for (const move of run.events) {
       assert.ok(move.after > -EPS, `${name}: negative stock at t=${move.t}`);
-      if (move.m < 3) assert.ok(move.after <= run.des.limit[move.m] + EPS, `${name}: over capacity`);
+      if (run.des.limit[move.m] != null) assert.ok(move.after <= run.des.limit[move.m] + EPS, `${name}: over capacity`);
     }
   }),
 );

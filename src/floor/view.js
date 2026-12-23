@@ -1,8 +1,9 @@
-import { LINE_NAMES } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, madeOn } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
 import { BAYS, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
+import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { BOARD, buildPlant } from "./plant.js";
 
@@ -166,7 +167,10 @@ export async function createFloorView(firstCanvas, onPick) {
     labels.forEach((label, line) => {
       const station = state.stations[line];
       const tone = toneOf(station.state);
-      const store = 2 - line;
+      const mixed = run.config.mats.length > 6;
+      const stores = madeOn(line, run.config.mats.length);
+      const made = station.job && run.orders[station.job - 1].m;
+      const store = stores.includes(made) ? made : stores[0]; // of the product now on the line
       if (!label.querySelector("small")) {
         label.innerHTML =
           '<div class="tagtop"><i class="dot"></i>' +
@@ -179,10 +183,11 @@ export async function createFloorView(firstCanvas, onPick) {
       label.querySelector("strong").className = tone;
       label.querySelector("strong").textContent = station.state;
       label.querySelector("small").textContent =
+        (mixed ? MATERIALS[store].flavour + " · " : "") +
         formatNumber(state.stock[store]) +
         " / " +
         formatNumber(timeline.limit[store]) +
-        [" packs", " bottles", " L"][store];
+        [" L", " bottles", " packs"][line];
       label.querySelector(".mini i").style.width = fill + "%";
       label.querySelector(".mini i").style.background =
         fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
@@ -250,6 +255,8 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     drawMoving();
   }
+  const isLemon = (unit) => MATERIALS[unit.j.m].flavour === "Lemon";
+  const packOf = (m) => (m === 0 ? models.pack : models.lemonPack);
   function drawMoving() {
     if (!now || hidden) {
       return;
@@ -262,34 +269,42 @@ export async function createFloorView(firstCanvas, onPick) {
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
-      place(models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
+      place(isLemon(unit) ? models.lemonBottle : models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
-      place(models.pack, 4.38 + 2.99 * pos, 0.882, 1.304, unit);
+      place(isLemon(unit) ? models.lemonPack : models.pack, 4.38 + 2.99 * pos, 0.882, 1.304, unit);
     }
-    if (stations[1].part && stations[1].part.j.m === 1) {
+    if (stations[1].part && MATERIALS[stations[1].part.j.m].level === 1) {
       const unit = stations[1].part;
       place(
-        stations[1].progress < 0.4 && stations[1].state === "Running" ? models.empty : models.bottle,
+        stations[1].progress < 0.4 && stations[1].state === "Running"
+          ? models.empty
+          : isLemon(unit)
+            ? models.lemonBottle
+            : models.bottle,
         -1.62 + 1.55 * (stations[1].state === "Running" ? stations[1].progress : 1),
         0.881,
         1.31,
         unit,
       );
     }
-    if (stations[2].part && stations[2].part.j.m === 0) {
-      place(models.pack, 3.964, 0.88, 1.304, stations[2].part);
+    if (stations[2].part && MATERIALS[stations[2].part.j.m].finished) {
+      const unit = stations[2].part;
+      place(isLemon(unit) ? models.lemonPack : models.pack, 3.964, 0.88, 1.304, unit);
     }
     const { robot, lift } = motion;
     place(models.upperArm, ROBOT.x, ROBOT.y, ROBOT.z, 3, 1, [robot.turn, 0, robot.upper]);
     place(models.foreArm, robot.elbow.x, robot.elbow.y, robot.elbow.z, 3, 1, [robot.turn, 0, robot.fore]);
     place(models.grip, robot.wrist.x, robot.wrist.y, robot.wrist.z, 3);
     if (robot.holding) {
-      place(models.pack, robot.holding.x, robot.holding.y, robot.holding.z, 10);
+      const { x, y, z, m } = robot.holding;
+      place(packOf(m), x, y, z, storePick(m));
     }
-    for (let k = 0; k < Math.min(16, motion.outfeed); k++) {
-      const { x, y, z } = slot(k);
-      place(models.pack, OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, 10);
+    for (const { m, slot: at } of motion.outfeed) {
+      if (at < 16) {
+        const { x, y, z } = slot(at);
+        place(packOf(m), OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, storePick(m));
+      }
     }
     place(models.lift, lift.x, 0.027, lift.z, 20, 1, [lift.turn, 0, 0]);
     place(models.forks, lift.x, 0.027 + lift.h, lift.z, 20, 1, [lift.turn, 0, 0]);
@@ -301,11 +316,15 @@ export async function createFloorView(firstCanvas, onPick) {
         const sin = Math.sin(lift.turn);
         for (let k = 0; k < Math.min(16, lift.load.q); k++) {
           const { x, y, z } = slot(k);
-          place(models.pack, at.x + x * cos + z * sin, at.y + 0.19 + y, at.z - x * sin + z * cos, 20, 1, [
-            lift.turn,
-            0,
-            0,
-          ]);
+          place(
+            packOf(lift.load.packs[k]),
+            at.x + x * cos + z * sin,
+            at.y + 0.19 + y,
+            at.z - x * sin + z * cos,
+            20,
+            1,
+            [lift.turn, 0, 0],
+          );
         }
       } else {
         place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
@@ -337,43 +356,73 @@ export async function createFloorView(firstCanvas, onPick) {
         place(models.juice, x, 1.11, -0.95, 12, 1.767 * fill);
         place(models.gauge, x, 1.518, 0.053, 12, 1.12 * fill);
       }
-      const spin = stations[0].state === "Running" ? stations[0].progress : 0;
+      const spin = stations[0].state === "Running" && !isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
     }
+    const mixed = plant.stock.length > 6;
+    if (mixed) {
+      const [x, y, z] = [-6.34, 1.13, 0.88];
+      place(models.smallTank, x, y, z, storePick(8), 0.86);
+      const fill = Math.min(1, plant.stock[8] / timeline.limit[8]);
+      if (fill > 0) {
+        place(models.lemonJuice, x, y, z, storePick(8), 0.86 * fill);
+      }
+      const spin = stations[0].state === "Running" && isLemon(stations[0].part) ? stations[0].progress : 0;
+      place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);
+    }
     const movingCount = items.length;
-    const cases = Math.ceil((48 * motion.rack) / timeline.limit[0] - 1e-8);
-    const crates = Math.ceil((24 * plant.stock[1]) / timeline.limit[1] - 1e-8);
-    for (let k = 0; k < cases; k++) {
+    /** Shares of a store that are taken, as numbered places from `from` on. */
+    const places = (m, qty, from, room) =>
+      Array.from({ length: Math.ceil((room * qty) / timeline.limit[m] - 1e-8) }, (_, k) => [from + k, m]);
+    const cases = mixed
+      ? [...places(0, motion.rack[0], 0, 24), ...places(6, motion.rack[6], 24, 24)]
+      : places(0, motion.rack[0], 0, 48);
+    const crates = mixed
+      ? [...places(1, plant.stock[1], 0, 16), ...places(7, plant.stock[7], 16, 8)]
+      : places(1, plant.stock[1], 0, 24);
+    for (const [k, m] of cases) {
       const level = Math.floor(k / 24);
       const bay = Math.floor((k % 24) / 8);
       const layer = Math.floor((k % 8) / 4);
       place(
-        models.cases,
+        m === 0 ? models.cases : models.lemonCases,
         BAYS[bay] + (k % 2 ? 0.337 : -0.337),
         0.342 + level * 1.22 + layer * 0.535,
         -3.61 + (k % 4 > 1 ? 0.3 : -0.3),
-        10,
+        storePick(m),
       );
     }
-    for (let k = 0; k < crates; k++) {
+    for (const [k, m] of crates) {
       const rack = Math.floor(k / 8);
       const layer = Math.floor((k % 8) / 4);
       place(
-        models.crate,
+        m === 1 ? models.crate : models.lemonCrate,
         1.32 + 1.45 * rack + (k % 2 ? 0.337 : -0.337),
         0.23 + layer * 0.513,
         -0.73 + (k % 4 > 1 ? 0.3 : -0.3),
-        11,
+        storePick(m),
       );
     }
-    for (let k = 0; k < Math.min(5, Math.ceil(plant.stock[3] / 100)); k++) {
+    const loadsOf = (m) => {
+      const { loads, size } = floorLoads(m, mixed);
+      return Math.min(loads, Math.ceil(plant.stock[m] / size));
+    };
+    for (let k = 0; k < loadsOf(3); k++) {
       place(models.drumObj, -7.13 + k * 0.83, 0, -3.67, 13);
     }
-    for (let k = 0; k < Math.min(6, Math.ceil(plant.stock[5] / 100)); k++) {
+    for (let k = 0; k < loadsOf(5); k++) {
       place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
     }
-    for (let k = 0; k < Math.min(4, Math.ceil(plant.stock[4] / 800)); k++) {
+    for (let k = 0; k < loadsOf(4); k++) {
       place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
+    }
+    if (mixed) {
+      for (let k = 0; k < loadsOf(9); k++) {
+        place(models.lemonDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
+      }
+      for (let k = 0; k < loadsOf(10); k++) {
+        place(models.lemonCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
+      }
     }
     const stored = items.splice(movingCount);
     const beaconSpots = [

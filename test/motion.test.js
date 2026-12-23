@@ -5,7 +5,7 @@ import { simulate } from "../src/engine/simulate.js";
 import { motionAt } from "../src/floor/motion.js";
 import { randomConfig } from "./helpers.js";
 
-const runs = [createScenario(), createScenario(1), randomConfig(3), randomConfig(8)].map(
+const runs = [createScenario(), createScenario(1), createScenario(4), randomConfig(3), randomConfig(8)].map(
   (config) => simulate(config).des,
 );
 const DAY = 86400;
@@ -42,10 +42,16 @@ test("the plant never shows more or fewer packs than the stock", () => {
   for (const des of runs) {
     for (let t = 0; t < 28 * DAY; t += 97) {
       const { rack, outfeed, robot, lift } = motionAt(des, t);
-      const carried = lift.load?.kind === "pack" ? lift.load.q : 0;
-      const shown = rack + outfeed + (robot.holding ? 1 : 0) + carried;
-      const stock = des.stockAt(0, t);
-      assert.ok(shown >= stock - 1e-6 && (rack === 0 || Math.abs(shown - stock) < 1e-6), `at ${t}`);
+      for (const m of Object.keys(rack).map(Number)) {
+        const carried = (lift.load?.packs ?? []).filter((other) => other === m).length;
+        const shown =
+          rack[m] +
+          outfeed.filter((pack) => pack.m === m).length +
+          (robot.holding?.m === m ? 1 : 0) +
+          carried;
+        const stock = des.stockAt(m, t);
+        assert.ok(shown >= stock - 1e-6 && (rack[m] === 0 || Math.abs(shown - stock) < 1e-6), `${m} at ${t}`);
+      }
     }
   }
 });

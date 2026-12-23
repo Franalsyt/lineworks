@@ -314,6 +314,8 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 .cells .position{cursor:pointer;background:#ffffff}
 .cells .position:hover{outline:2px solid #08795c}
 .cells .btl:before{content:"";position:absolute;left:50%;top:3px;transform:translateX(-50%);width:9px;height:14px;background:linear-gradient(to bottom,#168672 0 20%,#ffa52c 20% 54%,#fff5cf 54% 76%,#f19320 76% 100%);clip-path:polygon(23% 0,77% 0,77% 28%,100% 42%,100% 100%,0 100%,0 42%,23% 28%)}
+.cells .btl.lemon:before{background:linear-gradient(to bottom,#168672 0 20%,#f7de1e 20% 54%,#fffbe0 54% 76%,#e3c70c 76% 100%)}
+.cells .case.lemon:before{background:linear-gradient(90deg,#eadf7a 42%,#fff6b8 42% 60%,#eadf7a 60%);width:14px;left:calc(50% - 7px)}
 .cells .case:before{content:"";width:18px;height:13px;border-radius:2px;background:linear-gradient(90deg,#ebaf6b 42%,#ffdd9e 42% 60%,#ebaf6b 60%);position:absolute;left:calc(50% - 9px);top:3px}
 #watchLine .atbase{margin-top:9px;padding-top:9px;border-top:1px solid #d6e5df}
 #watchLine .atbase b,#watchLine .atbase span{font-size:.77rem;color:#58706d}

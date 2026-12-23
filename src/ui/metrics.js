@@ -13,10 +13,10 @@ export const COMPARE_MEASURES = [
   ["Peak backlog", "peak", formatNumber],
   ["Late at due date", "late", formatNumber],
   ["End backlog", "backlog", formatNumber],
-  ["Mean six-pack stock", "avgStock", oneDecimal],
+  ["Mean pack stock", "avgStock", oneDecimal],
   ["Planned overload (h)", "overload", oneDecimal],
   ["Waiting for components (h)", "starved", oneDecimal],
   ["Receipt count", "orders", formatNumber],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95];

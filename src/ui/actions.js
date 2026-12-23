@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES } from "../engine/catalog.js";
+import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -10,6 +10,8 @@ import {
   openProposals,
   recompute,
   runGame,
+  isChallengeSale,
+  materialNames,
   startFresh,
   state,
   writePath,
@@ -66,8 +68,11 @@ let scrubbing = false;
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
+    if (path === "edit.m") {
+      value = Number(value);
+    }
     writePath({ edit: state.editing }, path, value);
-    if (state.editing.type === 0) {
+    if (state.editing.type === 0 && !MATERIALS[state.editing.m].finished) {
       state.editing.m = 0;
     }
     if (path !== "edit.q" && !state.editing.no) {
@@ -226,7 +231,12 @@ export function handleAction(command) {
     return;
   }
   if (action === "materials") {
-    openDialog("Select material", MATERIAL_NAMES.map((_, material) => materialCard(material, true)).join(""));
+    openDialog(
+      "Select material",
+      materialNames()
+        .map((_, material) => materialCard(material, true))
+        .join(""),
+    );
     return;
   }
   if (action === "choose" || action === "recipe" || action === "ledger") {
@@ -333,7 +343,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "edit") {
-    if (state.scene && state.draft.orders[index].type === 0) {
+    if (isChallengeSale(state.draft.orders[index])) {
       openDialog(
         "Challenge demand",
         note("Customer orders stay fixed during challenges. Use Sandbox to edit all demand.") +
