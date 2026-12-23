@@ -108,6 +108,13 @@ export function delaySheet() {
   );
 }
 
+/** A cell filled from the bottom: hours used in green, blocked in red, the rest pale. */
+function dayFill({ used, blocked, cap }) {
+  const share = (hours) => Math.min(100, (100 * hours) / Math.max(cap, 0.01)).toFixed(1) + "%";
+  const [green, red] = [share(used), share(used + blocked)];
+  return `linear-gradient(to top,#84d2bd ${green},#f4a48c ${green} ${red},#eff4f1 ${red})`;
+}
+
 export function scheduleView() {
   let grid =
     '<div class="scroll"><div class="strip"><span>Day</span>' +
@@ -118,27 +125,32 @@ export function scheduleView() {
       const stats = state.run.snap[day].lines[line];
       const hours = state.scheduleMode ? state.run.load[line][day] : stats.used;
       const ratio = stats.cap ? hours / stats.cap : 0;
-      const color =
-        !state.scheduleMode && stats.blocked > 1e-4
-          ? "#f7b19c"
-          : ratio > 1.00001
-            ? "#f7b578"
-            : !state.scheduleMode && stats.wait.length && !stats.used
-              ? "#fbd99d"
-              : ratio
-                ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
-                : "#eff4f1";
-      grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${oneDecimal(hours)} / ${stats.cap} h">${hours > 0 ? (hours < 0.5 ? "&lt;1" : Math.round(hours)) : ""}</button>`;
+      const color = state.scheduleMode
+        ? ratio > 1.00001
+          ? "#f7b578"
+          : ratio
+            ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
+            : "#eff4f1"
+        : stats.wait.length && !hours && !stats.blocked
+          ? "#fbd99d"
+          : dayFill(stats);
+      const title = state.scheduleMode
+        ? `${oneDecimal(hours)} / ${stats.cap} h`
+        : `${oneDecimal(hours)} h used · ${oneDecimal(stats.blocked)} h blocked of ${stats.cap} h`;
+      const stuck = !state.scheduleMode && stats.cap && stats.blocked > 1e-4;
+      const number = hours < 0.05 ? (stuck ? "0" : "") : hours < 0.5 ? "&lt;1" : Math.round(hours);
+      grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${title}">${number}</button>`;
     });
   });
   grid +=
     '</div></div><div class="helper">' +
     legend([
-      [state.scheduleMode ? "Planned hours" : "Hours used", "#80cbb7"],
+      [state.scheduleMode ? "Planned hours" : "Hours used", "#84d2bd"],
       [state.scheduleMode ? "Above capacity" : "Waiting for stock", "#f8c685"],
       ["Closed", "#dfe7e4"],
-      ...(state.scheduleMode ? [] : [["Blocked", "#f7b19c"]]),
+      ...(state.scheduleMode ? [] : [["Blocked", "#f4a48c"]]),
     ]) +
+    (state.scheduleMode ? "" : note("Number = hours used")) +
     "</div>";
   const rows = state.run.snap[state.day].lines.map((stats, line) => {
     const shortage = stats.wait[0];
