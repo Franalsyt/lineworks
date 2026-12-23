@@ -66,9 +66,10 @@ export const FIELD_NAMES = {
 const HEADINGS = {
   document: ["document", "doc", "order", "ordernumber", "orderno", "number", "po", "so", "id"],
   type: ["type", "element", "ordertype", "documenttype"],
+  // The most specific name comes first: a table can hold an order date and a due date.
   material: ["material", "materialcode", "product", "sku", "item", "article", "code"],
-  date: ["date", "duedate", "due", "day", "deliverydate", "requireddate"],
-  quantity: ["quantity", "qty", "freestock", "stock", "unrestricted", "amount", "ordered"],
+  date: ["duedate", "due", "deliverydate", "requireddate", "date", "day"],
+  quantity: ["freestock", "unrestricted", "quantity", "qty", "amount", "ordered", "stock"],
   unit: ["unit", "uom", "unitofmeasure"],
   received: ["received", "alreadyreceived", "goodsreceipt", "delivered"],
   reference: ["reference", "ref", "refersto", "purchaseorder"],
@@ -151,7 +152,10 @@ export function guessMapping(kind, headings) {
   const used = new Set();
   return Object.fromEntries(
     IMPORT_KINDS[kind].fields.map((field) => {
-      const column = names.findIndex((name, k) => !used.has(k) && HEADINGS[field].includes(name));
+      const column =
+        HEADINGS[field]
+          .map((heading) => names.findIndex((name, k) => !used.has(k) && name === heading))
+          .find((k) => k >= 0) ?? -1;
       used.add(column);
       return [field, column];
     }),
@@ -168,9 +172,12 @@ export function readNumber(text, european = false) {
   let normal;
   if (/^[+-]?\d+$/.test(value)) {
     normal = value;
-  } else if (/^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$/.test(value) && !(european && value.split(",").length === 2)) {
+  } else if (
+    /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/.test(value) &&
+    !(european && value.split(",").length === 2)
+  ) {
     normal = value.replaceAll(",", "");
-  } else if (/^[+-]?\d{1,3}(\.\d{3})+(,\d+)?$/.test(value) && (european || /,|\..*\./.test(value))) {
+  } else if (/^[+-]?[1-9]\d{0,2}(\.\d{3})+(,\d+)?$/.test(value) && (european || /,|\..*\./.test(value))) {
     normal = value.replaceAll(".", "").replace(",", ".");
   } else if (/^[+-]?\d*[.,]\d+$/.test(value)) {
     normal = value.replace(",", ".");
@@ -179,6 +186,8 @@ export function readNumber(text, european = false) {
 }
 
 const DAY_MS = 86400000;
+/** The entry of a table, never something every object has, such as "constructor". */
+const own = (table, key) => (Object.hasOwn(table, key) ? table[key] : undefined);
 
 /** Day of the plan, 0 to 27. Accepts D05, 5, 2026-03-02 and day-first 02.03.2026 or 2/3/2026. */
 export function readDay(text, start) {
@@ -295,7 +304,7 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
         const { whole, name } = MATERIALS[value.m];
         const read = number(field, { min });
         const unit = plain(text.unit ?? "");
-        const factor = unit ? (whole ? PIECES : VOLUMES)[unit] : 1;
+        const factor = unit ? own(whole ? PIECES : VOLUMES, unit) : 1;
         if (!factor) {
           reject(`Unit ${text.unit} does not fit ${name}`);
         }
@@ -303,13 +312,16 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
         if (whole && !Number.isInteger(qty)) {
           reject(name + " is counted in whole pieces: " + text[field]);
         }
+        if (qty > 999999) {
+          reject(formatNumber(qty) + " is too much. The limit is 999,999");
+        }
         if (factor !== 1) {
           changes.push({ field, from: text[field] + " " + text.unit, to: String(qty), rule: "Unit" });
         }
         return qty;
       };
       if (kind === "demand" || kind === "receipts") {
-        const known = TYPES[kind][plain(text.type)];
+        const known = own(TYPES[kind], plain(text.type));
         if (text.type && known === undefined) {
           reject("Unknown type: " + text.type);
         }
@@ -345,7 +357,9 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
       }
       if (kind === "stock") {
         value.stock = measured("quantity");
-        value.quality = text.quality ? measured("quality") : 0;
+        if (mapping.quality >= 0) {
+          value.quality = text.quality ? measured("quality") : 0;
+        }
       }
       if (kind === "calendar") {
         value.line = LINE_NAMES.findIndex((name, k) => k < lines && plain(name) === plain(text.line));
@@ -444,6 +458,12 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
       Object.assign(order, { value: undefined, skipped: "Fully announced by shipping notices" });
     }
   }
+  for (const notice of rows.filter((entry) => entry.value?.type === 6 && !entry.reference)) {
+    if (rows.some(({ value }) => value?.type === 3 && value.m === notice.value.m)) {
+      const error = "Say in Reference which purchase order this notice belongs to";
+      Object.assign(notice, { value: undefined, changes: [], error });
+    }
+  }
   const step = (rule) => steps.set(rule, (steps.get(rule) ?? 0) + 1);
   for (const entry of rows) {
     entry.changes.forEach(({ rule }) =>
@@ -465,6 +485,11 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
  */
 export function applyRows(kind, config, rows, { replace = false, keepSales = false } = {}) {
   const accepted = rows.filter((entry) => entry.value);
+  const loose = accepted.find(({ value, reference }) => value.type === 6 && !reference);
+  if (loose && !replace && config.orders.some(({ type, m }) => type === 3 && m === loose.value.m)) {
+    const order = `The shipping notice in row ${loose.row} names no purchase order`;
+    throw Error(order + ", and one for this material is open already. Replace the old lines instead.");
+  }
   const origin = [];
   if (kind === "demand" || kind === "receipts") {
     const demand = kind === "demand";
@@ -485,7 +510,8 @@ export function applyRows(kind, config, rows, { replace = false, keepSales = fal
   for (const { value } of accepted) {
     const mat = config.mats[value.m];
     if (kind === "stock") {
-      Object.assign(mat, { stock: value.stock, quality: value.quality });
+      const { m, ...stock } = value;
+      Object.assign(mat, stock); // without a column for it, stock in quality stays
     }
     if (kind === "calendar") {
       const { line, ...shift } = value;

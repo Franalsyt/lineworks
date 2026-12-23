@@ -8,6 +8,13 @@ export function prepareConfig(config) {
   config.limits ??= [320, 720, 640];
   config.manual ??= { buy: false, make: false };
   config.lastLine ??= 0;
+  const { quality } = config;
+  if (quality && quality.least > quality.most) {
+    throw Error("The smallest batch is larger than the largest one.");
+  }
+  if (quality?.rejectEvery === 1) {
+    throw Error("If every bottle is rejected, no order can finish. Reject at most one in two.");
+  }
   for (const line of config.orders) {
     line.id ??= PREFIXES[line.type] + "-" + ++config.lastLine;
   }

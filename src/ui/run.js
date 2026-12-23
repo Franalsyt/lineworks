@@ -4,7 +4,7 @@ import { createScenario } from "../engine/scenarios.js";
 import { dialogEl } from "./dom.js";
 import { oneDecimal, percent, timestamp } from "./format.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
-import { lastMoved } from "./board.js";
+import { beforeLast, lastMoved } from "./board.js";
 import { SERVICE_GOALS } from "./metrics.js";
 import { renderHeader } from "./header.js";
 import { renderDesk } from "./desk.js";
@@ -52,11 +52,15 @@ let warned = false;
 
 /** Saves the session, and tells the player once if that no longer works. */
 export function keepSession() {
-  const saved = saveSession();
-  if (!saved && !warned) {
-    setTimeout(() => toast("This browser cannot keep your game. Use Save scenario to keep it."), 2500);
+  const problem = saveSession();
+  if (problem && !warned) {
+    const text =
+      problem === "storage"
+        ? "This browser cannot keep your game. Use Save scenario to keep it."
+        : "A value in this game is out of range, so it is not kept after you close the page.";
+    setTimeout(() => toast(text), 2500);
   }
-  warned = !saved;
+  warned = !!problem;
 }
 
 /** Edits without the receipts the player unlocked: the plan makes its own supply for those. */
@@ -140,6 +144,15 @@ export function runMrp(replay = false, confirmed = false) {
   }
 }
 
+/** Decisions made together carry the same group number, so that they are undone together. */
+function grouped(before, decision) {
+  if (!Array.isArray(decision)) {
+    return [decision];
+  }
+  const group = 1 + Math.max(0, ...before.map((entry) => entry.group ?? 0));
+  return decision.map((entry) => ({ ...entry, group }));
+}
+
 /**
  * Adds a decision, or several, at the clock position and runs the plan again. Everything before that moment
  * stays as it is; decisions made later are removed, after asking.
@@ -158,7 +171,7 @@ export function decide(decision, message, confirmed = false) {
     const { opening } = currentGame();
     const game = {
       opening,
-      decisions: [...clone(kept), ...[decision].flat().map((entry) => ({ t, ...entry }))],
+      decisions: [...clone(kept), ...grouped(kept, decision).map((entry) => ({ t, ...entry }))],
     };
     const edited = !sameData(state.config, state.draft);
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
@@ -178,8 +191,9 @@ export const replanNow = () =>
 
 export function undoDecision() {
   const game = currentGame();
-  const last = game.decisions.pop();
+  const last = game.decisions.at(-1);
   if (last) {
+    game.decisions = beforeLast(game.decisions);
     const edited = !sameData(state.config, state.draft);
     adoptGame(game, runGame(game), edited);
     if (last.config && !edited) {

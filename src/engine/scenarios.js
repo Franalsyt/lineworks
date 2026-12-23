@@ -128,8 +128,11 @@ export function createScenario(scene = 0) {
   if (scene >= 4) {
     addLemon(config, addOrder);
   }
-  if (scene === 5) {
+  if (scene >= 5) {
     addScarceLines(config);
+  }
+  if (scene === 6) {
+    addQuality(config);
   }
   return config;
 }
@@ -223,4 +226,30 @@ function addScarceLines(config) {
       }
     }
   });
+}
+
+/**
+ * Stage 4: blend is made in batches that stay in quarantine until their test is over, every so
+ * many batches one fails, and every so many bottles one is rejected and made again.
+ */
+function addQuality(config) {
+  config.plant.crew = 6;
+  // The vessel is cleaned after every batch, also between two of the same flavour.
+  config.plant.clean[0] = [
+    [0.25, 0.75],
+    [1, 0.25],
+  ];
+  config.quality = {
+    most: 320, // litres per batch
+    least: 80,
+    hours: 4, // from the end of the batch to the result of its test
+    failEvery: 5,
+    onFail: "Rework",
+    reworkHours: 6,
+    rejectEvery: 40,
+    allowance: 2.5, // percent of extra components the plan expects for rejects
+  };
+  for (const m of [2, 8]) {
+    config.mats[m].make = 2; // the test takes part of a day
+  }
 }

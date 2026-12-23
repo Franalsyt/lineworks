@@ -1,7 +1,7 @@
 // The schedule board: what each line does, in which order, and what a change would do to customers.
 import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { comparePlans } from "../engine/optimize.js";
-import { decisionsUntil } from "../engine/prepare.js";
+import { decisionsUntil, orderStatus } from "../engine/prepare.js";
 import { movedPromises } from "../engine/promises.js";
 import { clone, dayCode, formatNumber } from "../engine/util.js";
 import { button, byId, chip, dialogEl } from "./dom.js";
@@ -41,13 +41,26 @@ function bars(line, from, to) {
   return list.filter((bar) => bar.b - bar.a > 240 || WORK.includes(bar.kind));
 }
 
+/** The job on a machine. An idle line names the job it would like to do. */
+const onMachine = ({ state: doing, job }) => (doing === "Idle" ? 0 : job);
+
 /** Orders still to start on a line at the clock position, in the order this run takes them. */
 export function queueOf(line, run = state.run, time = state.time) {
   const seen = new Set();
+  const elsewhere = new Set(run.des.at(time).stations.map((station, k) => k !== line && onMachine(station)));
   const current = run.des.at(time).stations[line].job;
   const queue = [];
   for (const { job, a, state: doing } of run.des.periods[line]) {
-    if (job && a >= time && job !== current && !seen.has(job) && WORK.includes(doing)) {
+    const order = job && run.orders[job - 1];
+    if (
+      job &&
+      a >= time &&
+      orderStatus(order, time) &&
+      !elsewhere.has(job) &&
+      job !== current &&
+      !seen.has(job) &&
+      WORK.includes(doing)
+    ) {
       seen.add(job);
       queue.push({ ...run.orders[job - 1], at: a });
     }
@@ -174,8 +187,8 @@ function queues() {
   );
 }
 
-const outcome = ({ day, late }, qty) =>
-  (day == null ? "Not complete" : dayCode(day)) +
+const outcome = ({ day, late, left }, qty) =>
+  (day == null ? `Not complete, ${formatNumber(left)} missing` : dayCode(day)) +
   (late > 1e-6 ? ` · ${formatNumber(late)} of ${formatNumber(qty)} late` : " · on time");
 
 export function promiseList(moved) {
@@ -188,6 +201,14 @@ export function promiseList(moved) {
     : '<div class="helper">No existing customer order changed.</div>';
 }
 
+/** The decisions without the last one, and those made together with it. */
+export function beforeLast(decisions) {
+  const { group } = decisions.at(-1);
+  return decisions.filter((entry, k) =>
+    group === undefined ? k < decisions.length - 1 : entry.group !== group,
+  );
+}
+
 /** What the last decision did to orders that already existed, worked out once per run. */
 const moves = new WeakMap();
 export function lastMoved() {
@@ -197,8 +218,7 @@ export function lastMoved() {
   }
   if (!moves.has(state.run)) {
     const { opening, decisions } = currentGame();
-    // Decisions of one moment belong together.
-    const before = runGame({ opening, decisions: decisions.filter(({ t }) => t < last.t) });
+    const before = runGame({ opening, decisions: beforeLast(decisions) });
     moves.set(state.run, { t: last.t, list: movedPromises(before, state.run, last.t) });
   }
   return moves.get(state.run);
@@ -359,6 +379,7 @@ export function boardAction(action, first, rest) {
 export function boardChange(field) {
   if (field.dataset.rule != null) {
     preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value]);
+    field.value = sequencesNow().rule; // until it is applied
   }
 }
 

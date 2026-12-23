@@ -1,4 +1,5 @@
 import {
+  DISPATCH_RULES,
   FLAVOURS,
   ELEMENT_NAMES,
   LINE_NAMES,
@@ -436,7 +437,7 @@ export function linesTab() {
   if (shift.out >= 0) {
     html += numberField("Shutdown length", path + "span", "days", 1, 1, 28);
   }
-  const { plant } = state.draft;
+  const { plant, quality } = state.draft;
   if (plant) {
     const { line } = state;
     html += section(
@@ -450,11 +451,13 @@ export function linesTab() {
         ) +
         FLAVOURS.flatMap((from, a) =>
           FLAVOURS.flatMap((to, b) =>
-            a === b
+            a === b && !quality
               ? []
               : [
                   numberField(
-                    `Cleaning ${from.toLowerCase()} to ${to.toLowerCase()}`,
+                    a === b
+                      ? `Cleaning between two ${from.toLowerCase()} jobs`
+                      : `Cleaning ${from.toLowerCase()} to ${to.toLowerCase()}`,
                     `plant.clean.${line}.${a}.${b}`,
                     "hours",
                     0.25,
@@ -467,6 +470,40 @@ export function linesTab() {
         note(
           "A line takes its people when it can work and frees them when it is stuck, idle or closed. Cleaning also needs a cleaning unit.",
         ),
+    );
+  }
+  if (quality && state.line < 2) {
+    html += section(
+      "quality",
+      state.line ? "Bottle inspection" : "Batches and testing",
+      "ClipboardList",
+      state.line
+        ? pair(
+            numberField("Rejects one in", "quality.rejectEvery", "bottles", 1, 0, 100000),
+            numberField("Planned for", "quality.allowance", "% extra", 0.5, 0, 50),
+          ) +
+            note(
+              "A rejected bottle is made again and uses components and line time twice. 0 means no rejects. Planned extra components cover them.",
+            )
+        : pair(
+            numberField("Largest batch", "quality.most", "L", 10, 10, 9000, "", 10),
+            numberField("Smallest batch", "quality.least", "L", 10, 10, 9000, "", 10),
+          ) +
+            pair(
+              numberField("Test takes", "quality.hours", "hours", 0.5, 0, 96),
+              numberField("Fails one in", "quality.failEvery", "batches", 1, 0, 1000),
+            ) +
+            selectField(
+              "A failed batch",
+              "quality.onFail",
+              ["Is reworked", "Is scrapped", "Waits for me"],
+              "",
+              ["Rework", "Scrap", "Ask"],
+            ) +
+            numberField("Rework takes", "quality.reworkHours", "hours", 0.5, 0, 96) +
+            note(
+              "A batch fills a tank under quarantine. A batch larger than the free tank waits on the blender.",
+            ),
     );
   }
   html += DIVIDER + "<h3>Operations</h3>";
@@ -493,7 +530,21 @@ export function linesTab() {
   return html;
 }
 
-const DECISION_NAMES = { place: "Placed", move: "Moved", reject: "Rejected", replan: "Replanned" };
+const DECISION_NAMES = {
+  place: "Placed",
+  move: "Moved",
+  reject: "Rejected",
+  replan: "Replanned",
+  sequence: "Sequence set",
+  dispatch: "Rule changed",
+  close: "Closed early",
+};
+const BATCH_NAMES = {
+  hold: "Batch on hold",
+  release: "Batch released",
+  rework: "Batch reworked",
+  scrap: "Batch scrapped",
+};
 
 const lineItem = (action, title, detail, side) =>
   button(
@@ -571,10 +622,14 @@ export function releaseTab() {
       const orders = decision.orders ?? (decision.order ? [decision.order] : []);
       const what =
         orders.slice(0, 2).join(", ") + (orders.length > 2 ? " +" + (orders.length - 2) : "") ||
-        "From the state at that time";
+        (decision.type === "dispatch"
+          ? DISPATCH_RULES[decision.rule]
+          : decision.type === "sequence"
+            ? LINE_NAMES[decision.line] + " · cleared"
+            : "From the state at that time");
       return lineItem(
         "goto:" + k,
-        DECISION_NAMES[decision.type],
+        BATCH_NAMES[decision.action] ?? DECISION_NAMES[decision.type],
         what,
         `<small>${timestamp(decision.t)}</small>`,
       );

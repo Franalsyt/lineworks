@@ -137,3 +137,32 @@ test("the source is saved with the game, and a damaged one is refused", () => {
     assert.throws(() => unpackGames(pack(change)));
   }
 });
+
+// ---- Found by trying to break it ----
+test("a notice without its order, odd words and small decimals are never misread", () => {
+  const check = (kind, text) => {
+    const table = readTable(text);
+    return checkRows(kind, table, guessMapping(kind, table.headings), {
+      start: "2026-03-02",
+      count: 6,
+      lines: 3,
+    });
+  };
+  const two = check(
+    "receipts",
+    "Document,Type,Material,Date,Quantity\nA,Purchase order,PK-410,D04,1000\nB,Shipping notice,PK-410,D04,600",
+  );
+  assert.match(two.rows[1].error, /which purchase order/);
+  for (const text of ["RM-310,20000,hl", "RM-310,10,constructor"]) {
+    assert.ok(check("stock", "Material,Qty,Unit\n" + text).rows[0].error, text);
+  }
+  assert.ok(check("demand", "Type;Material;Date;Qty\nconstructor;FG-100;D05;10").rows[0].error);
+  assert.equal(readNumber("0,320"), 0.32);
+  assert.equal(readNumber("0.320", true), 0.32);
+  assert.equal(readNumber("1,200"), 1200);
+});
+
+test("the most specific heading wins", () => {
+  assert.equal(guessMapping("demand", ["Document", "Date", "Due date", "Material", "Quantity"]).date, 2);
+  assert.equal(guessMapping("stock", ["Material", "Stock", "Unrestricted", "In quality"]).quantity, 2);
+});

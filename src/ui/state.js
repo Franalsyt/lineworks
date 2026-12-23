@@ -106,15 +106,20 @@ export function currentStore(line) {
   return stores.includes(made) ? made : stores[0];
 }
 
-/** False if the browser refuses, for example because its storage is full. */
+/** Says whether the game was kept: "" if so, "storage" if the browser refuses, else "invalid". */
 export function saveSession() {
   try {
     const { base, checkpoints, imports } = state;
-    const saved = packGames({ game: currentGame(), base, checkpoints, imports });
-    localStorage.setItem("lineworks.5", JSON.stringify(saved));
-    return true;
+    const saved = JSON.stringify(packGames({ game: currentGame(), base, checkpoints, imports }));
+    try {
+      unpackGames(JSON.parse(saved)); // never keep something that cannot be read back
+    } catch {
+      return "invalid";
+    }
+    localStorage.setItem("lineworks.5", saved);
+    return "";
   } catch {
-    return false;
+    return "storage";
   }
 }
 
@@ -157,6 +162,7 @@ export function isManual(order) {
   return order.ops ? manual.make : manual.buy;
 }
 
+/** False if there was a session that this version cannot read. A copy of it is set aside. */
 export function loadSession() {
   try {
     const saved =
@@ -165,5 +171,17 @@ export function loadSession() {
       const { game, base, checkpoints, imports } = unpackGames(saved);
       Object.assign(state, { ...game, base, checkpoints, imports });
     }
+    return true;
+  } catch {
+    setAside();
+    return false;
+  }
+}
+
+/** Keeps a copy of a session that cannot be opened, before a new game takes its place. */
+export function setAside() {
+  try {
+    localStorage.setItem("lineworks.unread", localStorage.getItem("lineworks.5"));
   } catch {}
+  Object.assign(state, { checkpoints: [], imports: [] });
 }

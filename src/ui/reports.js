@@ -20,6 +20,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
+import { batchSheet } from "./batches.js";
 import { boardSheets } from "./board.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
@@ -164,7 +165,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets();
+  html += boardSheets() + batchSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -381,7 +382,7 @@ function serviceByProduct(run) {
 export function compareView() {
   const baseline = { ...state.baseRun.kpi, ...serviceByProduct(state.baseRun) };
   const current = { ...state.run.kpi, ...serviceByProduct(state.run) };
-  const measures = [...COMPARE_MEASURES];
+  const measures = COMPARE_MEASURES.filter(([, key]) => current[key] !== undefined);
   if (state.config.mats.length > 6) {
     // Right after the overall figure, which hides who paid for whom.
     const products = storesOf(2).map((m) => [MATERIAL_NAMES[m] + " on time", "service" + m, percent]);
