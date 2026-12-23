@@ -13,6 +13,10 @@ export const HINTS = {
     "Lot sizing",
     "EX covers the exact shortfall. FX rounds up to whole fixed lots and creates a separate order for each. More batches mean more setups.",
   ],
+  window: [
+    "Forecast consumption",
+    "A sale uses up the forecast it was expected in, so demand is not counted twice. It takes its own day first, then earlier days, then later days, within these limits. At 0, a sale that moves to another day leaves its old forecast standing and adds to demand.",
+  ],
   ss: [
     "Safety stock",
     "PD adds enough supply to bring the planned balance back to this minimum. Execution can still use the buffer. With VB, include the buffer in your reorder point.",

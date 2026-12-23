@@ -52,7 +52,7 @@ Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do n
 
 ## Status
 
-Stage 1 of the plan, "Plan and release", is built. Stages 2 to 6 are not. Known limits:
+Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", has begun: forecast consumption windows work. The second product, shared materials, recipe versions, master schedule and data imports do not exist yet. Known limits:
 
 - There is one finished product. The material table is ready for more, but the screens and the 3D plant still assume the current six materials.
 - Each decision runs the 28 days again. That takes about 0.3 s on the standard scenario and a few seconds on the heaviest plants.

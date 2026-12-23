@@ -121,6 +121,7 @@ function checkConfig(config) {
   assertValid(config.mats.length === 6 && config.shifts.length === 3 && !(config.orders.length > 300));
   assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
   config.mats.forEach((mat, material) => {
+    assertValid([mat.back ?? 0, mat.ahead ?? 0].every((n) => Number.isInteger(n) && n >= 0 && n < 28));
     assertValid(!(mat.size < 1 || mat.rop < 0 || mat.make < 0));
     assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
     mat.versions.forEach((version) => {

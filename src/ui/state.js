@@ -62,6 +62,10 @@ export function adoptGame(game, run, keepDraft = false) {
   state.decisions = game.decisions;
   state.run = run;
   state.config = clone(configAt(game.opening, game.decisions, Infinity));
+  for (const mat of state.config.mats) {
+    mat.back ??= 0; // games saved before consumption windows existed
+    mat.ahead ??= 0;
+  }
   if (!keepDraft) {
     state.draft = clone(state.config);
   }
