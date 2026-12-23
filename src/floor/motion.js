@@ -371,7 +371,7 @@ export const SPOTS = [
     // hand packing, at its own bench
     panel: { x: BENCH.x, z: BENCH.z + 0.62, turn: BACKWARDS },
     setup: { x: BENCH.x + 0.5, z: BENCH.z + 0.62, turn: BACKWARDS },
-    cart: { x: BENCH.x + 1.15, z: BENCH.z + 0.5 },
+    cart: { x: BENCH.x - 0.03, z: BENCH.z + 0.82 },
     blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.4, turn: 0.4 },
     starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.1, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
