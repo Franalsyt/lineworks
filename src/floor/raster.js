@@ -1,4 +1,7 @@
-// A small software renderer: triangles are drawn into a 2D canvas, no WebGL needed.
+import { Matrix4 } from "three";
+import { placement } from "./mesh.js";
+
+// The fallback without a graphics card: triangles are drawn into a 2D canvas by the processor.
 export function viewMatrix(yaw, pitch) {
   const sinYaw = Math.sin(yaw);
   const cosYaw = Math.cos(yaw);
@@ -17,22 +20,14 @@ export function viewMatrix(yaw, pitch) {
   ];
 }
 
-export function projectMesh(
-  mesh,
-  view,
-  scale,
-  centreX,
-  centreY,
-  offsetX = 0,
-  offsetY = 0,
-  offsetZ = 0,
-  stretchY = 1,
-) {
+const ORIGIN = new Matrix4().elements;
+export function projectMesh(mesh, view, scale, centreX, centreY, at = ORIGIN) {
   const { p: source, v: target } = mesh;
   for (let k = 0; k < source.length; k += 3) {
-    const x = source[k] + offsetX;
-    const y = source[k + 1] * stretchY + offsetY;
-    const z = source[k + 2] + offsetZ;
+    const [sx, sy, sz] = [source[k], source[k + 1], source[k + 2]];
+    const x = at[0] * sx + at[4] * sy + at[8] * sz + at[12];
+    const y = at[1] * sx + at[5] * sy + at[9] * sz + at[13];
+    const z = at[2] * sx + at[6] * sy + at[10] * sz + at[14];
     target[k] = (view[0] * x + view[2] * z) * scale + centreX;
     target[k + 1] = centreY - (view[3] * x + view[4] * y + view[5] * z) * scale;
     target[k + 2] = (view[6] * x + view[7] * y + view[8] * z) * scale;
@@ -276,6 +271,12 @@ export function createRenderer(canvas, scenery) {
       .join(",");
     shadow.firstElementChild.style.clipPath = "polygon(" + outline + ")";
   }
+  const matrix = new Matrix4();
+  function drawItem(item, target) {
+    const { elements } = placement(matrix, item);
+    projectMesh(item[0], view, scale * density, centreX * density, centreY * density, elements);
+    rasterize(item[0], target, 0, item[4]);
+  }
   function animate(moving, stored = []) {
     if (!frame) {
       return;
@@ -295,18 +296,16 @@ export function createRenderer(canvas, scenery) {
           hit: background.hit.slice(),
         };
       }
-      for (const [mesh, x, y, z, tag, stretch] of stored) {
-        projectMesh(mesh, view, scale * density, centreX * density, centreY * density, x, y, z, stretch);
-        rasterize(mesh, layer, 0, tag);
+      for (const item of stored) {
+        drawItem(item, layer);
       }
       layerKey = key;
     }
     frame.data.set(layer.data);
     frame.depth.set(layer.depth);
     frame.hit.set(layer.hit);
-    for (const [mesh, x, y, z, tag, stretch] of moving) {
-      projectMesh(mesh, view, scale * density, centreX * density, centreY * density, x, y, z, stretch);
-      rasterize(mesh, frame, 0, tag);
+    for (const item of moving) {
+      drawItem(item, frame);
     }
     context.putImageData(frame.image, 0, 0);
   }
@@ -318,6 +317,14 @@ export function createRenderer(canvas, scenery) {
     render,
     animate,
     home,
+    /** Where the camera is; give a view to move it there. */
+    camera(next) {
+      if (next) {
+        ({ yaw, pitch, zoomLevel, panX, panY } = next);
+        dirty = true;
+      }
+      return { yaw, pitch, zoomLevel, panX, panY };
+    },
     resize() {
       dirty = true;
     },

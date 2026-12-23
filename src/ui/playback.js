@@ -14,7 +14,7 @@ import {
   stateTone,
   timestamp,
 } from "./format.js";
-import { secondsIntoDay, state } from "./state.js";
+import { manualNow, secondsIntoDay, state } from "./state.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
@@ -220,7 +220,7 @@ export function drawRail() {
 export function refreshLive(force = false) {
   state.now = state.run.des.at(state.time);
   if (!state.view) {
-    state.floorView?.update(state.run, state.now);
+    state.floorView?.update(state.run, state.now, manualNow());
   }
   const cue = document.querySelector(".intrashift .cue");
   if (cue) {
@@ -325,10 +325,6 @@ export function tick(timestamp) {
     return;
   }
   const elapsed = Math.min(0.65, (timestamp - lastFrame) / 1000);
-  if (elapsed < 1 / 28) {
-    frameRequest = requestAnimationFrame(tick);
-    return;
-  }
   lastFrame = timestamp;
   let target = state.time + elapsed * state.speed;
   if (state.replay) {

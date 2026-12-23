@@ -1,9 +1,35 @@
 import { LINE_NAMES } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
+import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
-import { buildPlant } from "./plant.js";
+import { BAYS, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
+import { BOARD_NAMES, boardsAt } from "./boards.js";
+import { BOARD, buildPlant } from "./plant.js";
 
-export function createFloorView(canvas, onPick) {
+/**
+ * Starts the best renderer that works: WebGPU, then WebGL, then the processor.
+ * A canvas keeps the first kind of drawing it was used for, so each attempt gets a fresh one.
+ */
+async function startRenderer(canvas, scenery, onLost, from = 0) {
+  const allowSoftware = location.hash === "#fps-software";
+  for (const forceWebGL of [false, true].slice(from)) {
+    const fresh = canvas.cloneNode();
+    canvas.replaceWith(fresh);
+    canvas = fresh;
+    try {
+      const lost = () => onLost(renderer, forceWebGL ? 2 : 1);
+      const renderer = await createGpuRenderer(canvas, scenery, lost, { forceWebGL, allowSoftware });
+      return { canvas, renderer };
+    } catch (error) {
+      console.info("Graphics: trying the next way to draw.", error.message);
+    }
+  }
+  const fresh = canvas.cloneNode();
+  canvas.replaceWith(fresh);
+  return { canvas: fresh, renderer: { name: "Processor", ...createRenderer(fresh, scenery) } };
+}
+
+export async function createFloorView(firstCanvas, onPick) {
   let now;
   let tagsVisible = true;
   let hidden = false;
@@ -12,18 +38,115 @@ export function createFloorView(canvas, onPick) {
   let pickables = [];
   let ready = false;
   let timeline;
-  const stage = canvas.parentElement;
+  const stage = firstCanvas.parentElement;
   const tagLayer = stage.querySelector(".tags");
   const models = buildPlant();
-  const renderer = createRenderer(canvas, models.main);
+  let { canvas, renderer } = await startRenderer(firstCanvas, models.main, replaceRenderer);
+  const countFrame = createCounter(stage);
+  /** The graphics card was taken away: carry on with the next way to draw. */
+  async function replaceRenderer(lost, from) {
+    if (lost !== renderer) {
+      return;
+    }
+    ready = false;
+    ({ canvas, renderer } = await startRenderer(canvas, models.main, replaceRenderer, from));
+    listen();
+    redraw();
+  }
+  const BOARD_X = [-3.9, -1.95, 0, 1.95, 3.9];
+  const BOARD_Z = 3.75;
+  const chips = BOARD_NAMES.map((name, board) => {
+    const chip = document.createElement("button");
+    chip.className = "boardchip";
+    chip.innerHTML = "<b></b><span></span>";
+    chip.firstChild.textContent = name;
+    chip.onclick = () => onPick({ board });
+    tagLayer.append(chip);
+    return chip;
+  });
+  let boards = [];
+  let boardsOf = null; // the run they belong to
+  let lastTime = 0;
+  const shown = new Map(); // per card: where it is drawn, and since when it hops
+  let settling = 0;
+  /** Cards slide to their place, and hop when their order changes. This runs on real time. */
+  function placeCards(place) {
+    const clock = performance.now();
+    let moving = false;
+    boards.forEach(({ cards }, board) => {
+      place(models.board, BOARD_X[board], 0.02, BOARD_Z, { board });
+      cards.forEach((card, k) => {
+        const target = BOARD_X[board] + (k - 2) * 0.32;
+        const spot = shown.get(board + card.key);
+        const passed = Math.min(100, clock - spot.drawn);
+        spot.x = spot.x == null ? target : target + (spot.x - target) * Math.exp(-passed / 90);
+        spot.drawn = clock;
+        if (Math.abs(spot.x - target) < 0.004) {
+          spot.x = target;
+        }
+        const share = Math.min(1, (clock - spot.hop) / 700);
+        moving ||= share < 1 || spot.x !== target;
+        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share);
+        place(
+          models.cards[card.tone],
+          spot.x,
+          y,
+          BOARD_Z + 0.02,
+          card.no ? { order: card.no } : { board },
+          1,
+          [0, BOARD.tilt, 0],
+        );
+      });
+    });
+    if (moving && !settling) {
+      const again = () => {
+        settling = 0;
+        if (performance.now() - clock > 12) {
+          drawMoving();
+        } else {
+          settling = requestAnimationFrame(again);
+        }
+      };
+      settling = requestAnimationFrame(again);
+    }
+  }
+  function updateBoards(run, manual, time) {
+    // A decision or time passing makes cards hop; jumping to another moment does not.
+    const live = run !== boardsOf || (time >= lastTime && time - lastTime < 900);
+    const started = boardsOf != null;
+    boards = boardsAt(run, manual, time);
+    boardsOf = run;
+    lastTime = time;
+    const before = new Map(shown);
+    shown.clear();
+    boards.forEach(({ cards, tone, text }, board) => {
+      for (const { key, tone } of cards) {
+        const id = board + key;
+        const old = before.get(id);
+        const changed = started && live && old?.tone !== tone;
+        const clock = performance.now();
+        shown.set(id, {
+          x: live ? old?.x : null,
+          drawn: old?.drawn ?? clock,
+          tone,
+          hop: changed ? clock : (old?.hop ?? -Infinity),
+        });
+      }
+      const chip = chips[board];
+      chip.className = "boardchip " + tone;
+      if (chip.lastChild.textContent !== text) {
+        chip.lastChild.textContent = text;
+      }
+    });
+  }
   const anchors = [
     [-6.38, 3.54, -0.95],
-    [-1.42, 0.78, 2.04],
+    [-0.5, 2.7, 0.78],
     [4.83, 2.58, 1.05],
   ];
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
-    label.className = "tag " + (line === 1 ? "below" : "");
+    label.className = "tag";
     tagLayer.append(label);
     label.onclick = () => onPick(line + 1);
     return label;
@@ -36,8 +159,9 @@ export function createFloorView(canvas, onPick) {
         : state === "Starved" || state === "Setup" || state === "Indexing"
           ? "warn"
           : "off";
-  function update(run, state) {
+  function update(run, state, manual) {
     now = state;
+    updateBoards(run, manual, state.t);
     timeline = run.des;
     labels.forEach((label, line) => {
       const station = state.stations[line];
@@ -84,10 +208,9 @@ export function createFloorView(canvas, onPick) {
       const [x, y] = renderer.project(...anchors[line]);
       const half = label.offsetWidth * 0.5 + 3;
       const left = Math.min(Math.max(x, half), stage.clientWidth - half);
-      const below = line === 1;
-      let top = Math.round(y + (below ? 86 : -82));
+      let top = Math.round(y - 82);
       if (stage.clientWidth < 660) {
-        top = Math.round(y + (below ? 56 : -58));
+        top = Math.round(y - 58);
       }
       if (top < 36) {
         top = 36;
@@ -116,6 +239,15 @@ export function createFloorView(canvas, onPick) {
           ? "visible"
           : "hidden";
     });
+    chips.forEach((chip, board) => {
+      const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
+      chip.style.left = Math.round(x) + "px";
+      chip.style.top = Math.round(y + 17) + "px";
+      chip.style.visibility =
+        tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
+          ? "visible"
+          : "hidden";
+    });
     drawMoving();
   }
   function drawMoving() {
@@ -126,8 +258,9 @@ export function createFloorView(canvas, onPick) {
     const plant = now;
     const items = [];
     const stations = plant.stations;
-    const place = (model, x, y, z, pick, stretch = 1) =>
-      items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch]);
+    const motion = motionAt(timeline, plant.t);
+    const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
+      items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
       place(models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
@@ -147,9 +280,56 @@ export function createFloorView(canvas, onPick) {
     if (stations[2].part && stations[2].part.j.m === 0) {
       place(models.pack, 3.964, 0.88, 1.304, stations[2].part);
     }
-    const leading = plant.conveyors[0].at(0);
-    const lowered = leading ? Math.max(0, Math.min(1, (leading.pos - 0.89) / 0.11)) : 0;
-    place(models.grip, 0, -0.348 * lowered, 0, 3);
+    const { robot, lift } = motion;
+    place(models.upperArm, ROBOT.x, ROBOT.y, ROBOT.z, 3, 1, [robot.turn, 0, robot.upper]);
+    place(models.foreArm, robot.elbow.x, robot.elbow.y, robot.elbow.z, 3, 1, [robot.turn, 0, robot.fore]);
+    place(models.grip, robot.wrist.x, robot.wrist.y, robot.wrist.z, 3);
+    if (robot.holding) {
+      place(models.pack, robot.holding.x, robot.holding.y, robot.holding.z, 10);
+    }
+    for (let k = 0; k < Math.min(16, motion.outfeed); k++) {
+      const { x, y, z } = slot(k);
+      place(models.pack, OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, 10);
+    }
+    place(models.lift, lift.x, 0.027, lift.z, 20, 1, [lift.turn, 0, 0]);
+    place(models.forks, lift.x, 0.027 + lift.h, lift.z, 20, 1, [lift.turn, 0, 0]);
+    if (lift.load) {
+      const at = loadSpot(lift);
+      if (lift.load.kind === "pack") {
+        place(models.palletObj, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+        const cos = Math.cos(lift.turn);
+        const sin = Math.sin(lift.turn);
+        for (let k = 0; k < Math.min(16, lift.load.q); k++) {
+          const { x, y, z } = slot(k);
+          place(models.pack, at.x + x * cos + z * sin, at.y + 0.19 + y, at.z - x * sin + z * cos, 20, 1, [
+            lift.turn,
+            0,
+            0,
+          ]);
+        }
+      } else {
+        place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+      }
+    }
+    placeCards(place);
+    motion.workers.forEach(({ x, z, turn, step, spot, here }, line) => {
+      if (!here) {
+        return;
+      }
+      const cos = Math.cos(turn);
+      const sin = Math.sin(turn);
+      place(models.bodies[line], x, 0.02, z, line + 1, 1, [turn, 0, 0]);
+      for (const side of [-1, 1]) {
+        const swing = 0.55 * step * side;
+        // One hand on the panel while the line runs, one hand up when it is stuck.
+        const raised = side === 1 ? { panel: -1.2, setup: -1.4, blocked: -2.8, starved: -2.8 }[spot] : 0;
+        const working = spot !== "panel" || stations[line].state === "Running";
+        const limb = (model, offset, y, angle) =>
+          place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
+        limb(models.leg, 0.09, 0.39, swing);
+        limb(models.arms[line], 0.23, 0.7, (working && raised) || -swing);
+      }
+    });
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
       const fill = Math.max(0, Math.min(1, (2 * plant.stock[2]) / timeline.limit[2] - tank));
@@ -161,7 +341,7 @@ export function createFloorView(canvas, onPick) {
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
     }
     const movingCount = items.length;
-    const cases = Math.ceil((48 * plant.stock[0]) / timeline.limit[0] - 1e-8);
+    const cases = Math.ceil((48 * motion.rack) / timeline.limit[0] - 1e-8);
     const crates = Math.ceil((24 * plant.stock[1]) / timeline.limit[1] - 1e-8);
     for (let k = 0; k < cases; k++) {
       const level = Math.floor(k / 24);
@@ -169,7 +349,7 @@ export function createFloorView(canvas, onPick) {
       const layer = Math.floor((k % 8) / 4);
       place(
         models.cases,
-        -1.68 + 1.74 * bay + (k % 2 ? 0.337 : -0.337),
+        BAYS[bay] + (k % 2 ? 0.337 : -0.337),
         0.342 + level * 1.22 + layer * 0.535,
         -3.61 + (k % 4 > 1 ? 0.3 : -0.3),
         10,
@@ -209,103 +389,153 @@ export function createFloorView(canvas, onPick) {
       ),
     );
     const truck = plant.truck;
-    let liftX = 0;
     if (truck) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
       place(models.truck, away * 5.5, 0, 0, 20);
-      liftX = -4.5 * Math.sin((Math.PI * (plant.t - truck.in)) / (truck.out - truck.in));
     }
-    place(models.lift, liftX, 0, 0, 20);
     renderer.animate(items, stored);
+    countFrame(renderer.name);
   }
+  let request = 0;
+  let quickRequest = true;
+  /** Draws once in the next frame, however many pointer events arrive before it. */
   function redraw(quick = true) {
-    draw(quick);
+    quickRequest = request ? quickRequest && quick : quick;
+    request ||= requestAnimationFrame(() => {
+      request = 0;
+      draw(quickRequest);
+    });
     clearTimeout(settleTimer);
     if (quick) {
-      settleTimer = setTimeout(() => draw(false), 140);
+      settleTimer = setTimeout(() => redraw(false), 140);
     }
+  }
+  let gliding = 0;
+  let aim = null; // where a glide under way will end
+  function stopGlide() {
+    cancelAnimationFrame(gliding);
+    aim = null;
+  }
+  /** Moves the camera smoothly to where `change` puts it. */
+  function glide(change) {
+    cancelAnimationFrame(gliding);
+    renderer.render(true); // so that the current view can be measured
+    const from = renderer.camera();
+    if (aim) {
+      renderer.camera(aim); // a second click adds to the first
+    }
+    change();
+    const to = (aim = renderer.camera());
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      aim = null;
+      redraw();
+      return;
+    }
+    from.yaw -= Math.round((from.yaw - to.yaw) / (2 * Math.PI)) * 2 * Math.PI; // the short way round
+    renderer.camera(from);
+    const began = performance.now();
+    const step = () => {
+      const share = Math.min(1, (performance.now() - began) / 700);
+      const eased = share * share * (3 - 2 * share);
+      renderer.camera(
+        Object.fromEntries(Object.keys(to).map((key) => [key, from[key] + (to[key] - from[key]) * eased])),
+      );
+      redraw();
+      if (share < 1) {
+        gliding = requestAnimationFrame(step);
+      } else {
+        aim = null;
+      }
+    };
+    step();
   }
   const pointers = new Map();
   let spread = 0;
-  canvas.onpointerdown = (event) => {
-    canvas.setPointerCapture(event.pointerId);
-    pointers.set(event.pointerId, [event.clientX, event.clientY]);
-    press = { x: event.clientX, y: event.clientY, moved: false };
-    spread = 0;
-  };
-  canvas.onpointermove = (event) => {
-    const last = pointers.get(event.pointerId);
-    if (last && press) {
+  function listen() {
+    canvas.onpointerdown = (event) => {
+      canvas.setPointerCapture(event.pointerId);
+      stopGlide();
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
-      if (pointers.size > 1) {
-        const [a, b] = Array.from(pointers.values());
-        const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
-        if (spread > 0) {
-          renderer.zoom(distance / spread);
+      press = { x: event.clientX, y: event.clientY, moved: false };
+      spread = 0;
+    };
+    canvas.onpointermove = (event) => {
+      const last = pointers.get(event.pointerId);
+      if (last && press) {
+        pointers.set(event.pointerId, [event.clientX, event.clientY]);
+        if (pointers.size > 1) {
+          const [a, b] = Array.from(pointers.values());
+          const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
+          if (spread > 0) {
+            renderer.zoom(distance / spread);
+          }
+          spread = distance;
+        } else {
+          renderer.drag(
+            event.clientX - last[0],
+            event.clientY - last[1],
+            event.shiftKey || event.buttons === 2,
+          );
         }
-        spread = distance;
-      } else {
-        renderer.drag(
-          event.clientX - last[0],
-          event.clientY - last[1],
-          event.shiftKey || event.buttons === 2,
-        );
+        if (Math.abs(press.x - event.clientX) + Math.abs(press.y - event.clientY) > 3) {
+          press.moved = true;
+        }
+        if (press.moved) {
+          redraw();
+        }
       }
-      if (Math.abs(press.x - event.clientX) + Math.abs(press.y - event.clientY) > 3) {
-        press.moved = true;
+    };
+    canvas.onpointerup = (event) => {
+      pointers.delete(event.pointerId);
+      if (press && !press.moved && event.button === 0) {
+        const hit = renderer.pick(event.offsetX, event.offsetY);
+        if (hit > 0) {
+          onPick(hit >= 100 ? pickables[hit - 100] : hit);
+        }
       }
-      if (press.moved) {
-        redraw();
+      if (!pointers.size) {
+        press = null;
       }
-    }
-  };
-  canvas.onpointerup = (event) => {
-    pointers.delete(event.pointerId);
-    if (press && !press.moved && event.button === 0) {
-      const hit = renderer.pick(event.offsetX, event.offsetY);
-      if (hit > 0) {
-        onPick(hit >= 100 ? pickables[hit - 100] : hit);
-      }
-    }
-    if (!pointers.size) {
+    };
+    canvas.onpointercancel = () => {
+      pointers.clear();
       press = null;
-    }
-  };
-  canvas.onpointercancel = () => {
-    pointers.clear();
-    press = null;
-  };
-  canvas.oncontextmenu = (event) => event.preventDefault();
-  canvas.addEventListener(
-    "wheel",
-    (event) => {
-      event.preventDefault();
-      renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
-      redraw();
-    },
-    { passive: false },
-  );
+    };
+    canvas.oncontextmenu = (event) => event.preventDefault();
+    canvas.addEventListener(
+      "wheel",
+      (event) => {
+        event.preventDefault();
+        stopGlide();
+        renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
+        redraw();
+      },
+      { passive: false },
+    );
+  }
+  listen();
   new ResizeObserver(() => {
     if (!hidden) {
       renderer.resize();
       redraw();
     }
-  }).observe(canvas);
+  }).observe(stage);
   return {
     update,
     focus(line) {
-      renderer.home();
-      renderer.zoom(1.82);
-      renderer.render(true);
-      const [x, y] = renderer.project(
-        ...[
-          [-5.3, 1.67, -0.3],
-          [1.15, 1.25, 1.1],
-          [5.3, 1.35, 1.04],
-        ][line],
-      );
-      renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
-      redraw();
+      glide(() => {
+        renderer.home();
+        renderer.zoom(1.82);
+        renderer.render(true);
+        const [x, y] = renderer.project(
+          ...[
+            [-5.3, 1.67, -0.3],
+            [1.15, 1.25, 1.1],
+            [5.3, 1.35, 1.04],
+          ][line],
+        );
+        renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
+      });
     },
     show(visible) {
       hidden = !visible;
@@ -317,12 +547,37 @@ export function createFloorView(canvas, onPick) {
     control(command) {
       if (command === "tags") {
         tagsVisible = !tagsVisible;
+        redraw(false);
       } else if (command === "home") {
-        renderer.home();
+        glide(() => renderer.home());
       } else {
-        renderer.zoom(command === "in" ? 1.21 : 1 / 1.21);
+        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21));
       }
-      redraw(command !== "tags");
     },
+  };
+}
+
+/** Frames per second in the corner, for pages opened with #fps. Counts only while things move. */
+function createCounter(stage) {
+  if (!location.hash.startsWith("#fps")) {
+    return () => {};
+  }
+  const label = document.createElement("div");
+  label.className = "fps";
+  label.textContent = "Waiting for movement";
+  stage.append(label);
+  let times = [];
+  return (name) => {
+    const now = performance.now();
+    if (times.length && now - times.at(-1) > 400) {
+      times = []; // a pause, not a slow frame
+    }
+    times.push(now);
+    times = times.filter((time) => now - time < 1000);
+    const span = now - times[0];
+    if (span > 500) {
+      const slowest = Math.max(...times.slice(1).map((time, k) => time - times[k]));
+      label.textContent = `${name} · ${Math.round((1000 * (times.length - 1)) / span)} fps · slowest ${Math.round(slowest)} ms`;
+    }
   };
 }

@@ -34,7 +34,7 @@ npm test
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. Another product is another row |
-| `src/floor/` | The 3D plant and its renderer. It only draws what the engine reports. |
+| `src/floor/` | The 3D plant. It only draws what the engine reports. `boards.js` decides which order cards stand on the boards and their colour. `motion.js` turns engine events into the movements of the robot, the forklift and the workers. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
 | `src/ui/` | Planning desk, timeline, reports, dialogs. Shared values live in `state.js`. |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |
@@ -52,7 +52,7 @@ Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do n
 
 ## Status
 
-Stage 1 of the plan, "Plan and release", is built. Stages 2 to 6 are not. Known limits:
+Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", has begun: forecast consumption windows work. The second product, shared materials, recipe versions, master schedule and data imports do not exist yet. Known limits:
 
 - There is one finished product. The material table is ready for more, but the screens and the 3D plant still assume the current six materials.
 - Each decision runs the 28 days again. That takes about 0.3 s on the standard scenario and a few seconds on the heaviest plants.

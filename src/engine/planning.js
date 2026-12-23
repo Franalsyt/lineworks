@@ -310,15 +310,40 @@ export function createPlanner(config, { numbered = false } = {}) {
       addFixed(order, 0);
     }
   });
-  const netForecast = (material, day) =>
-    sum(orders, (order) => (order.type === 1 && order.m === material && order.d === day ? order.q : 0)) -
-    sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0));
+  const forecastOn = (material, day) =>
+    sum(orders, (order) => (order.type === 1 && order.m === material && order.d === day ? order.q : 0));
+  /**
+   * Forecast left per day after sales have consumed it. Sales use the forecast of their own day
+   * first. What they still need then uses earlier days (up to `back`), then later ones (up to
+   * `ahead`), the nearest first. Past days count too, so replanning never consumes twice.
+   */
+  function netForecast(material) {
+    const { back = 0, ahead = 0 } = mats[material];
+    const net = times(
+      28,
+      (day) =>
+        forecastOn(material, day) -
+        sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0)),
+    );
+    for (let day = 0; day < 28 && (back || ahead); day++) {
+      let excess = -net[day];
+      const window = [...times(back, (k) => day - k - 1), ...times(ahead, (k) => day + k + 1)];
+      for (const other of window) {
+        if (excess > EPS && net[other] > 0) {
+          const used = Math.min(excess, net[other]);
+          net[other] = round6(net[other] - used);
+          excess -= used;
+        }
+      }
+    }
+    return net.map((qty) => Math.max(0, qty));
+  }
   const addForecast = (from) =>
     mats.forEach((_, material) => {
+      const net = netForecast(material);
       for (let day = from; day < 28; day++) {
-        const net = netForecast(material, day);
-        if (net > 0) {
-          addRequirement(material, day, net, "Net forecast");
+        if (net[day] > 0) {
+          addRequirement(material, day, net[day], "Net forecast");
         }
       }
     });
@@ -717,9 +742,10 @@ export function createPlanner(config, { numbered = false } = {}) {
       if (mat.mrp === "PD") {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
+      const forecast = netForecast(material);
       for (let day = firstDay; day < 28; day++) {
-        // Sales consume the first forecast lines of their day.
-        let consumed = sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0));
+        // Sales consume the first forecast lines of a day.
+        let consumed = forecastOn(material, day) - forecast[day];
         for (const line of orders) {
           if (line.type === 1 && line.m === material && line.d === day) {
             const net = Math.max(0, line.q - consumed);

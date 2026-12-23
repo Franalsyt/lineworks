@@ -5,6 +5,16 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 const root = new URL("./", import.meta.url);
 const read = (path, encoding = "utf8") => readFile(new URL(path, root), encoding);
 
+// Plain "three" and "three/webgpu" are two builds of one library; ship only the second.
+const oneThree = {
+  name: "one-three",
+  setup(bundler) {
+    bundler.onResolve({ filter: /^three$/ }, ({ importer, resolveDir, kind }) =>
+      bundler.resolve("three/webgpu", { importer, resolveDir, kind }),
+    );
+  },
+};
+
 const bundle = await build({
   absWorkingDir: new URL(".", root).pathname,
   entryPoints: ["src/main.js"],
@@ -13,6 +23,7 @@ const bundle = await build({
   format: "iife",
   target: "es2022",
   charset: "utf8",
+  plugins: [oneThree],
   legalComments: "none", // licences are appended from THIRD_PARTY_NOTICES
   write: false,
 });

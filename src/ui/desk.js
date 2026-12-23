@@ -1,6 +1,7 @@
 import {
   ELEMENT_NAMES,
   LINE_NAMES,
+  MATERIALS,
   MATERIAL_CODES,
   MATERIAL_NAMES,
   SCENARIO_NAMES,
@@ -102,6 +103,12 @@ export function materialTab() {
   }
   if (mat.mrp === "PD") {
     html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
+    if (MATERIALS[state.material].finished) {
+      html += pair(
+        numberField("Forecast, earlier", path + "back", "days", 1, 0, 27, "window"),
+        numberField("Forecast, later", path + "ahead", "days", 1, 0, 27),
+      );
+    }
   }
   if (bought) {
     html += numberField("Planned delivery time", path + "lead", "calendar days", 1, 0, 60, "pir");
@@ -243,7 +250,7 @@ export function ordersTab() {
     note(
       state.orderTab
         ? "Locked receipts survive each run. Manage generated proposals in the ledger."
-        : "Sales consume same-day forecasts first. Reservations set aside free stock.",
+        : "Sales consume same-day forecasts first, then those within the window set per product. Reservations set aside free stock.",
     ) +
     (rows
       .map((order) =>

@@ -1,10 +1,23 @@
 import { Euler, Matrix3, Matrix4, Vector3 } from "three";
 
+/** Where an item [model, x, y, z, pick, stretch, turn] stands; turn = [around y, x, z]. */
+const euler = new Euler();
+const stretched = new Vector3();
+export function placement(matrix, [, x, y, z, , stretch = 1, turn]) {
+  if (turn) {
+    matrix.makeRotationFromEuler(euler.set(turn[1], turn[0], turn[2], "YXZ"));
+  } else {
+    matrix.identity();
+  }
+  return matrix.scale(stretched.set(1, stretch, 1)).setPosition(x, y, z);
+}
+
 export function createMeshBuilder() {
   let tag = 0;
   const tags = [];
   const positions = [];
   const colors = [];
+  const paints = [];
   const normals = [];
   let transform = new Matrix4();
   const point = new Vector3();
@@ -35,6 +48,7 @@ export function createMeshBuilder() {
         normal.fromBufferAttribute(vertexNormals, at).applyMatrix3(normalMatrix).normalize();
         positions.push(point.x, point.y, point.z);
         normals.push(normal.x, normal.y, normal.z);
+        paints.push(red, green, blue);
         const light = Math.max(0, -normal.x * 0.47 + normal.y * 0.82 + normal.z * 0.33);
         const shade = 0.845 + 0.135 * normal.y + 0.108 * light - 0.055 * normal.x;
         colors.push(
@@ -56,7 +70,8 @@ export function createMeshBuilder() {
       return {
         tags: new Uint16Array(tags),
         p: new Float32Array(positions),
-        c: new Float32Array(colors),
+        c: new Float32Array(colors), // shaded for the way the model faces
+        paint: new Float32Array(paints), // not shaded
         n: new Float32Array(normals),
         v: new Float32Array(positions.length),
       };

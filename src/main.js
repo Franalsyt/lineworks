@@ -5,7 +5,7 @@ import { onFloorPick } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
-import { loadSession, recompute, startFresh, state } from "./ui/state.js";
+import { loadSession, manualNow, recompute, startFresh, state } from "./ui/state.js";
 
 loadSession();
 try {
@@ -18,8 +18,8 @@ bindEvents();
 renderDesk();
 renderHeader();
 renderTimeline();
-requestAnimationFrame(() => {
-  state.floorView = createFloorView(byId("factory"), onFloorPick);
-  state.floorView.update(state.run, state.now);
+requestAnimationFrame(async () => {
+  state.floorView = await createFloorView(byId("factory"), onFloorPick);
+  state.floorView.update(state.run, state.now, manualNow());
   state.floorView.show(!state.view);
 });
