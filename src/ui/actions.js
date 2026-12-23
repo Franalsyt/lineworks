@@ -658,6 +658,18 @@ function isNewPlayer() {
   }
 }
 
+/** Enter in a number field applies the dialog. A key held down does nothing more. */
+function enterInDialog(event) {
+  const { tagName, type, dataset } = event.target;
+  if (event.repeat && tagName !== "TEXTAREA" && !dataset.action?.startsWith("step:")) {
+    event.preventDefault();
+  } else if (tagName === "INPUT" && type !== "checkbox" && dataset.key) {
+    event.preventDefault();
+    event.target.blur(); // takes the value over
+    (query('dialog [data-action="moveOrder"]') ?? query("dialog .actions .primary"))?.click();
+  }
+}
+
 /** What a key does on the time slider, in seconds. */
 const SEEK_KEYS = {
   ArrowLeft: -300,
@@ -796,6 +808,9 @@ export function bindEvents() {
       return;
     }
     if (dialogEl.open) {
+      if (event.key === "Enter") {
+        enterInDialog(event);
+      }
       return;
     }
     if (event.target.id === "seek" && SEEK_KEYS[event.key]) {

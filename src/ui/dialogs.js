@@ -60,22 +60,43 @@ export function openDialog(title, content, className = "") {
     stopPlayback();
     renderTimeline();
   }
+  const field =
+    dialogEl.open && dialogEl.contains(document.activeElement) && document.activeElement.dataset.key;
   dialogEl.innerHTML = `<div class="heading"><h2>${title}</h2>${iconButton("close", "X", "Close")}</div>${content}`;
   dialogEl.className = className;
   if (!dialogEl.open) {
     dialogEl.showModal();
   }
+  focusFirst(field);
   dialogEl.scrollTop = 0;
+}
+
+/** Where typing or Enter goes: the field in use before a redraw, a new quantity, or the main button. */
+function focusFirst(field) {
+  const held = field && dialogEl.querySelector(`[data-key="${field}"]`);
+  const quantity = dialogEl.querySelector('[data-key="edit.q"]');
+  const main = dialogEl.querySelector(".actions .primary");
+  if (held) {
+    held.focus({ preventScroll: true });
+  } else if (quantity && main?.dataset.action === "applyOrder" && !matchMedia("(pointer: coarse)").matches) {
+    quantity.focus({ preventScroll: true });
+    quantity.select();
+  } else {
+    main?.focus({ preventScroll: true });
+  }
 }
 
 export const dialogActions = (extra, action = "close", label = "Done") =>
   `<div class="actions">${extra}${button(action, label, "primary")}</div>`;
 
-export const confirmDialog = (title, message, action, label) =>
+/** A question before work is lost, so Enter does the safe thing. */
+export function confirmDialog(title, message, action, label) {
   openDialog(
     title,
     "<p>" + message + "</p>" + dialogActions(button("close", "Cancel", "secondary"), action, label),
   );
+  dialogEl.querySelector('.actions [data-action="close"]').focus();
+}
 
 export function goalStatus() {
   return state.run.kpi.service >= SERVICE_GOALS[state.scene] && state.run.kpi.total >= state.baseRun.kpi.total
