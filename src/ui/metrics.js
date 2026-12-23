@@ -17,6 +17,11 @@ export const COMPARE_MEASURES = [
   ["Planned overload (h)", "overload", oneDecimal],
   ["Waiting for components (h)", "starved", oneDecimal],
   ["Receipt count", "orders", formatNumber],
+  // These exist only in scenarios that have them.
+  ["Cleaning (h)", "clean", oneDecimal],
+  ["Waiting for people (h)", "noCrew", oneDecimal],
+  ["Bottles rejected", "rejected", formatNumber],
+  ["Blend scrapped (L)", "scrapped", formatNumber],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90];

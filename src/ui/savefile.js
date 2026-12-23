@@ -3,7 +3,25 @@ import { IMPORT_KINDS } from "../engine/imports.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
-const WORDS = ["PD", "VB", "M0", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
+const WORDS = [
+  "PD",
+  "VB",
+  "M0",
+  "EX",
+  "FX",
+  "F",
+  "X",
+  "E",
+  "A",
+  "B",
+  "Split",
+  "Basic",
+  "Routing",
+  "Rework",
+  "Scrap",
+  "Ask",
+];
+const BATCH_ACTIONS = ["hold", "release", "rework", "scrap"];
 const CODE = /^[A-Z0-9-]{1,24}$/;
 
 const assertValid = (ok) => {
@@ -110,6 +128,8 @@ const FIELDS = {
   replan: ["config"],
   sequence: ["line", "orders"],
   dispatch: ["rule"],
+  close: ["order"],
+  batch: ["order", "action"],
 };
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
@@ -121,6 +141,7 @@ function checkDecision(decision) {
   assertValid([...orders, order].every((no) => CODE.test(no)));
   assertValid(Number.isInteger(d) && Number.isFinite(q));
   assertValid(decision.type !== "sequence" || (LINE_NAMES[decision.line] && orders.length <= 300));
+  assertValid(decision.type !== "batch" || BATCH_ACTIONS.includes(decision.action));
   assertValid(decision.type !== "dispatch" || Object.hasOwn(DISPATCH_RULES, decision.rule));
 }
 
@@ -145,6 +166,18 @@ function checkPlant(plant, lines) {
   assertValid(plant.needs?.length === lines && plant.needs.every((people) => whole(people, 0)));
   assertValid(plant.clean?.length === lines && plant.clean.flat(2).length === 4 * lines);
   assertValid(plant.clean.every((rows) => rows.every((row) => row.length === 2 && row.every((h) => h >= 0))));
+}
+
+function checkQuality(quality) {
+  if (quality === undefined) {
+    return;
+  }
+  const { most, least, hours, failEvery, onFail, reworkHours, rejectEvery, allowance } = quality;
+  assertValid([most, least, failEvery, rejectEvery].every(Number.isInteger));
+  assertValid(least >= 1 && most >= least && failEvery >= 0);
+  assertValid(rejectEvery === 0 || rejectEvery >= 2); // else no bottle would ever be good
+  assertValid([hours, reworkHours, allowance].every((n) => Number.isFinite(n) && n >= 0));
+  assertValid(["Rework", "Scrap", "Ask"].includes(onFail));
 }
 
 /** Throws unless planning data has the structure the engine and the screens expect. */
@@ -191,6 +224,7 @@ function checkConfig(config) {
     ),
   );
   checkPlant(config.plant, config.shifts.length);
+  checkQuality(config.quality);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);

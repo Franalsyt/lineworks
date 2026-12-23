@@ -37,6 +37,8 @@ export const simulate = (config) => run(config).result;
  *   dispatch { rule }         how a free line chooses its next job, see DISPATCH_RULES
  *   sequence { line, orders: [no] } these jobs first on this line, in this order. A job without
  *     components is skipped until they are there. Work under way is not interrupted.
+ *   close { order }           end a job at what it has made; the rest is planned again
+ *   batch { order, action }   hold, release, rework or scrap a batch of blend
  * capture: times at which to record the whole factory state and its fingerprint.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
@@ -61,9 +63,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const FLOW = [2, 3, 1, 0].filter((line) => LINES[line]); // the line nearest to the customer first
   /** Cleaning, crew and the cleaning unit, in force now. Without it the lines share nothing. */
   const plantNow = () => planner.settings().plant;
+  /** Batches, inspection and rejects, in force now. Without it everything made is usable at once. */
+  const qualityNow = () => planner.settings().quality;
   const { mats, openHours, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
   const { sales, reservations, gross, supply, projected, load, capacity } = planner;
   const stock = mats.map((mat) => mat.stock);
+  const quarantine = mats.map(() => 0); // blend in the tanks that may not be used yet
+  const batches = []; // see "Batches of blend"
   const inspection = mats.map((mat) => mat.quality);
   const held = mats.map(() => 0);
   const movements = [];
@@ -106,7 +112,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   let steps = 0;
   let lastUnit = 0;
   const freeSpace = (material) =>
-    limits[material] == null ? Infinity : Math.max(0, round6(limits[material] - stock[material]));
+    limits[material] == null
+      ? Infinity
+      : Math.max(0, round6(limits[material] - stock[material] - quarantine[material]));
   const addLot = (material, qty, lot, index = 0) => {
     if (qty > EPS) {
       lots[material].push({ lot, q: qty, index });
@@ -274,13 +282,21 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       );
       const position =
         stock[material] +
+        quarantine[material] +
         openSupply +
         planner.declinedQty(material) +
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
-      if (jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))) {
+      if (
+        qualityNow() ||
+        jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))
+      ) {
         const demand = sum(jobs, (job) =>
           job.step === 0
-            ? sum(job.bom, (item) => (item.m === material ? item.q * (1 - (job.issued || 0) / job.q) : 0))
+            ? sum(job.bom, (item) =>
+                item.m === material
+                  ? item.q * planner.allowance(job) * (1 - ((job.issued || 0) - (job.rejected || 0)) / job.q)
+                  : 0,
+              )
             : 0,
         );
         const short = round6(demand + mat.ss - position);
@@ -297,7 +313,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   /** Free stock now, including opening stock still staged at the dock. */
   const onHand = () =>
     mats.map((_, material) =>
-      round6(stock[material] + sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0))),
+      round6(
+        stock[material] +
+          quarantine[material] +
+          sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
+      ),
     );
   function shipOrders() {
     const items = [];
@@ -308,7 +328,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       const qty = Math.min(stock[sale.m], sale.left);
       if (qty) {
         const movement = moveStock(sale.m, -qty, "Shipped", "Due " + dayCode(sale.d));
-        items.push({ m: sale.m, q: qty, d: sale.d, src: movement });
+        items.push({ m: sale.m, q: qty, d: sale.d, src: movement, ...(numbered && { sale: sale.id }) });
         delivered += qty;
         sale.left = minus(sale.left, qty);
         if (sale.d === today) {
@@ -332,7 +352,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const shiftStart = (line, day) => day * DAY + Math.min(6, 24 - openHours(line, day)) * HOUR;
   const shiftEnd = (line, day) => shiftStart(line, day) + openHours(line, day) * HOUR;
   const cycleQty = (job) =>
-    Math.min(MATERIALS[job.m].cycle ?? Math.max(1, Math.min(25, job.q)), minus(job.q, job.processed));
+    Math.min(
+      MATERIALS[job.m].cycle ?? Math.max(1, Math.min(25, job.q)),
+      minus(job.q + (job.rejected ?? 0), job.processed),
+    );
   const componentNeed = (job, item, qty) =>
     round6(((job.processed + qty) * item.q) / job.q) - round6((job.processed * item.q) / job.q);
   function missingComponent(job, qty) {
@@ -349,7 +372,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   function receiveUnit(unit, qty) {
     const job = unit.j;
-    moveStock(job.m, qty, job.kind, planner.label(job), job.id, round6(unit.index + unit.q - unit.left));
+    if (qualityNow() && MATERIALS[job.m].level === 2) {
+      fillBatch(job, qty);
+    } else {
+      moveStock(job.m, qty, job.kind, planner.label(job), job.id, round6(unit.index + unit.q - unit.left));
+    }
     unit.left = minus(unit.left, qty);
     job.posted = round6(job.posted + qty);
     if (MATERIALS[job.m].finished) {
@@ -358,11 +385,189 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     if (unit.left <= EPS) {
       unit.out = now;
     }
-    if (job.posted >= job.q - EPS) {
+    checkFinished(job);
+    fillReservations();
+  }
+  function checkFinished(job) {
+    if (job.finish == null && job.posted >= job.q - EPS) {
       job.finish = today;
       job.finishAt = now;
+      const batch = batchOf(job);
+      if (batch) {
+        const { hours, failEvery } = qualityNow() ?? { hours: 0, failEvery: 0 };
+        batch.due = now + hours * HOUR;
+        batch.count = batches.filter((other) => other.due != null).length;
+        batch.bad = failEvery > 0 && batch.count % failEvery === 0;
+        setBatch(batch, batch.held ? "Held" : "Testing");
+      }
     }
+  }
+  // ---- Batches of blend ----
+  // A batch fills a tank under quarantine: it takes up space, but nothing can use it. When it is
+  // complete the test starts. A good batch is released to stock; a bad one is reworked, scrapped
+  // or waits for the player. `log` holds every state with its time.
+  const batchOf = (job) => batches.find((batch) => batch.id === job.id);
+  function setBatch(batch, state) {
+    batch.state = state;
+    batch.log.push({ t: now, state });
+  }
+  /** Quarantine is not stock, so its movements have quantity 0 and tell the amount apart. */
+  function moveQuarantine(batch, qty, why) {
+    quarantine[batch.m] = round6(quarantine[batch.m] + qty);
+    batch.q = round6(batch.q + qty);
+    moveStock(batch.m, 0, why, planner.label(jobs.find((job) => job.id === batch.id)), batch.id);
+    Object.assign(movements.at(-1), { quarantined: qty, inTest: quarantine[batch.m] });
+  }
+  function fillBatch(job, qty) {
+    let batch = batchOf(job);
+    if (!batch) {
+      batch = { id: job.id, no: planner.recordOf(job).no, m: job.m, q: 0, made: 0, held: false, log: [] };
+      batches.push(batch);
+      setBatch(batch, "Filling");
+      job.batch = batch;
+    }
+    batch.made = round6(batch.made + qty);
+    moveQuarantine(batch, qty, "Into quarantine");
+  }
+  function release(batch) {
+    const qty = batch.q;
+    const pieces = batch.pieces ?? [{ index: 0, q: qty }];
+    delete batch.pieces;
+    moveQuarantine(batch, -qty, "Out of quarantine");
+    for (const piece of pieces) {
+      const job = jobs.find(({ id }) => id === batch.id);
+      moveStock(batch.m, piece.q, "Batch released", planner.label(job), batch.id, piece.index);
+    }
+    setBatch(batch, "Released");
     fillReservations();
+  }
+  function scrap(batch) {
+    batch.scrapped = batch.q;
+    moveQuarantine(batch, -batch.q, "Scrapped");
+    delete batch.pieces;
+    setBatch(batch, "Scrapped");
+  }
+  function rework(batch) {
+    batch.bad = false;
+    batch.reworked = true;
+    batch.due = now + (qualityNow()?.reworkHours ?? 0) * HOUR;
+    setBatch(batch, "Rework");
+  }
+  /** Tests and reworks that are over. */
+  function runBatches() {
+    for (const batch of batches) {
+      if (!["Testing", "Rework"].includes(batch.state) || batch.due > now + EPS) {
+        continue;
+      }
+      if (!batch.bad) {
+        release(batch);
+        continue;
+      }
+      setBatch(batch, "Failed");
+      const { onFail } = qualityNow() ?? {};
+      if (onFail === "Rework") {
+        rework(batch);
+      } else if (onFail === "Scrap") {
+        scrap(batch);
+      }
+    }
+  }
+  /** The player's decision on a batch. */
+  function decideBatch(no, action) {
+    const batch = batches.find((candidate) => candidate.no === no && candidate.state !== "Scrapped");
+    const refuse = (why) => {
+      throw Error("Batch " + no + " " + why);
+    };
+    if (!batch) {
+      refuse("is not in a tank.");
+    }
+    if (action === "hold") {
+      if (batch.held) {
+        refuse("is already on hold.");
+      }
+      if (batch.state === "Released") {
+        recall(batch) || refuse("has been used up.");
+      }
+      batch.held = true;
+      if (batch.state !== "Filling") {
+        batch.before = batch.state;
+        setBatch(batch, "Held");
+      }
+    } else if (action === "release") {
+      if (!batch.held) {
+        refuse(batch.state === "Failed" ? "failed its test: rework or scrap it." : "is not on hold.");
+      }
+      batch.held = false;
+      if (batch.state === "Held") {
+        // The rest of the test, or of the rework, still has to be done.
+        const before = batch.before ?? "Testing";
+        delete batch.before;
+        if (before === "Released") {
+          release(batch);
+        } else {
+          setBatch(batch, before);
+        }
+      }
+    } else if (action === "rework" || action === "scrap") {
+      const open = action === "scrap" ? ["Failed", "Held"] : ["Failed"];
+      if (!open.includes(batch.state)) {
+        refuse(
+          action === "scrap"
+            ? "must be on hold, or have failed its test, to be scrapped."
+            : "did not fail its test.",
+        );
+      }
+      batch.held = false;
+      delete batch.before;
+      (action === "scrap" ? scrap : rework)(batch);
+    } else {
+      throw Error("Unknown action " + action);
+    }
+  }
+  /** Puts what is left of a released batch back under quarantine. False if nothing is left. */
+  function recall(batch) {
+    const list = lots[batch.m];
+    const pieces = list.slice(lotHead[batch.m]).filter((piece) => piece.lot === batch.id && piece.q > EPS);
+    const qty = round6(sum(pieces, (piece) => piece.q));
+    if (qty <= EPS) {
+      return false;
+    }
+    const others = list.slice(lotHead[batch.m]).filter((piece) => piece.lot !== batch.id);
+    lots[batch.m] = [...pieces, ...others]; // so that the movement takes exactly these
+    lotHead[batch.m] = 0;
+    batch.pieces = pieces.map(({ index, q }) => ({ index, q }));
+    const label = planner.label(jobs.find((job) => job.id === batch.id));
+    moveStock(batch.m, -qty, "Back to quarantine", label, batch.id);
+    moveQuarantine(batch, qty, "Into quarantine");
+    return true;
+  }
+  /** Ends a job at what it has made, the unit on the machine included. */
+  function closeJob(no) {
+    const job = jobs.find((candidate) => numberOf(candidate) === no && candidate.finish == null);
+    if (!job || !(job.processed > 0) || job.step > 0) {
+      throw Error("Order " + no + " has made nothing yet, or is already finished.");
+    }
+    if (job.ops.length > 1) {
+      throw Error("Order " + no + " has several operations and cannot be closed early.");
+    }
+    const machine = machines.find((candidate) => candidate.job === job);
+    const inWork = machine?.phase === "Running" ? machine.part.q : 0;
+    const qty = round6(job.processed + inWork - (job.rejected ?? 0));
+    if (qty >= job.q - EPS) {
+      throw Error("Order " + no + " is on its last unit.");
+    }
+    if (qty <= EPS) {
+      throw Error("Order " + no + " has made nothing good yet.");
+    }
+    planner.close(job, qty);
+    if (!inWork && machine?.phase !== "Transfer") {
+      if (machine) {
+        finishOperation(machine);
+      } else {
+        job.step++;
+      }
+    }
+    checkFinished(job);
   }
   const beltExitTime = (belt) =>
     belt.queue.length ? Math.max(belt.queue[0].arrive, belt.last + belt.pitch) : Infinity;
@@ -565,6 +770,18 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     machine.part = null;
     machine.remaining = 0;
   }
+  let rejected = 0;
+  let inspected = 0;
+  /** Every so many bottles, one fails the check behind the filler. */
+  function isReject(job) {
+    const every = qualityNow()?.rejectEvery;
+    if (!every || MATERIALS[job.m].level !== 1 || job.ops.length > 1) {
+      return false;
+    }
+    inspected++;
+    return inspected % every === 0;
+  }
+  const complete = (job) => job.processed >= job.q + (job.rejected ?? 0) - EPS;
   function finishStep(machine) {
     if (!machine.job || machine.remaining > EPS) {
       return;
@@ -585,10 +802,22 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const unit = machine.part;
     job.processed = round6(job.processed + unit.q);
     unit.done = now;
+    if (isReject(job)) {
+      // It has used components and line time, and is made again.
+      unit.rejected = true;
+      job.rejected = round6((job.rejected ?? 0) + unit.q);
+      rejected += unit.q;
+      units[job.m].push(unit);
+      moveStock(job.m, 0, "Rejected at inspection", planner.label(job), job.id, unit.index);
+      Object.assign(movements.at(-1), { rejected: unit.q });
+      machine.part = null;
+      machine.phase = "Ready";
+      return;
+    }
     if (job.step < job.ops.length - 1) {
       machine.part = null;
       machine.phase = "Ready";
-      if (job.processed >= job.q - EPS) {
+      if (complete(job)) {
         finishOperation(machine);
       }
       return;
@@ -599,7 +828,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       resting.push(unit);
       machine.part = null;
       machine.phase = "Ready";
-      if (job.processed >= job.q - EPS) {
+      if (complete(job)) {
         finishOperation(machine);
       }
     } else {
@@ -613,7 +842,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const job = machine.job;
     machine.part = null;
     machine.phase = "Ready";
-    if (job.processed >= job.q - EPS) {
+    if (complete(job)) {
       finishOperation(machine);
     }
   }
@@ -708,6 +937,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       inspection,
       lots: lots.map((list, material) => list.slice(lotHead[material])),
       belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
+      ...(qualityNow() && { quarantine, batches, inspected }),
       machines: machines.map(({ job, part, remaining, phase, waitSince = null, ...shared }) => ({
         job: job && orderNo(job),
         part: plain(part),
@@ -784,7 +1014,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     // On the same day orange goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
-    const decide = ({ type, orders: numbers, order, d, q, config: next, line, rule: wanted }) => {
+    const decide = ({ type, orders: numbers, order, d, q, config: next, line, rule: wanted, action }) => {
       planner.at(now, today, received);
       const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });
       if (type === "place") {
@@ -797,6 +1027,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         replan({ why: "Rejected " + numbers.join(", ") });
       } else if (type === "replan") {
         replan({ next, forgetRejected: true, why: "Replanned" });
+      } else if (type === "close") {
+        closeJob(order);
+        replan({ why: "Closed " + order });
+      } else if (type === "batch") {
+        decideBatch(order, action);
       } else if (type === "sequence") {
         setSequence(line, numbers);
       } else if (type === "dispatch") {
@@ -836,6 +1071,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       for (let pass = 0; pass < 14; pass++) {
         const unitsBefore = lastUnit;
         const movesBefore = movements.length;
+        runBatches();
         runBelts();
         for (let k = 0; k < resting.length; ) {
           if (resting[k].due <= now + EPS && leaveMachine(resting[k])) {
@@ -931,6 +1167,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       for (const unit of resting) {
         consider(unit.due);
       }
+      for (const batch of batches) {
+        if (batch.state === "Testing" || batch.state === "Rework") {
+          consider(batch.due);
+        }
+      }
       const elapsed = nextTime - now;
       if (elapsed <= 0) {
         throw Error("Event clock stalled");
@@ -1007,6 +1248,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     snapshots.push({
       stock: [...stock],
       quality: [...inspection],
+      ...(qualityNow() && { quarantine: [...quarantine] }),
       held: [...held],
       lines: lineStats,
       packed,
@@ -1042,6 +1284,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     return low;
   }
   const stockAt = (material, time) => series[material][upper(series[material], time, "t") - 1]?.after || 0;
+  function quarantineAt(material, time) {
+    let k = qualityNow() ? upper(series[material], time, "t") - 1 : -1;
+    while (k >= 0 && series[material][k].inTest == null) {
+      k--;
+    }
+    return series[material][k]?.inTest ?? 0;
+  }
   function stateAt(time) {
     time = Math.min(HORIZON - 1e-4, Math.max(0, time));
     const stations = periods.map((list, line) => {
@@ -1087,6 +1336,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       stations,
       conveyors,
       stock: mats.map((_, material) => stockAt(material, time)),
+      ...(qualityNow() && { quarantine: mats.map((_, material) => quarantineAt(material, time)) }),
       truck,
       last,
       index,
@@ -1141,8 +1391,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const hours = (key) => sum(snapshots, (snap) => sum(snap.lines, (line) => line[key]));
     Object.assign(kpi, { clean: hours("clean"), noCrew: hours("noCrew") + hours("noCleaner") });
   }
+  if (qualityNow()) {
+    Object.assign(kpi, { rejected, scrapped: sum(batches, (batch) => batch.scrapped ?? 0) });
+  }
   const result = {
     des,
+    ...(qualityNow() && { batches }),
     snap: snapshots,
     plan,
     req: requirements,

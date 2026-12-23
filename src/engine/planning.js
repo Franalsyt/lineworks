@@ -18,7 +18,7 @@ const EPS = 1e-6;
 export function createPlanner(config, { numbered = false } = {}) {
   const mats = [...config.mats];
   const sequence = planningOrder(mats.length);
-  let { orders, shifts, manual, plant } = config;
+  let { orders, shifts, manual, plant, quality } = config;
   let origin = 0; // first day the current plan covers; moves forward when replanning
   let hoursFixedTo = -1;
   const openHours = (line, day) => {
@@ -243,14 +243,30 @@ export function createPlanner(config, { numbered = false } = {}) {
       no,
     );
     for (const item of bom) {
-      addRequirement(item.m, release, item.q, "Dependent req.", label(job));
+      addRequirement(item.m, release, item.q * allowance(job), "Dependent req.", label(job));
     }
     jobs.push(job);
     addLoad(ready, ops);
     return job;
   }
+  /** Components planned per unit asked for: some bottles will be rejected and made again. */
+  const allowance = ({ m, ops }) =>
+    quality && MATERIALS[m].level === 1 && ops.length === 1 ? 1 + quality.allowance / 100 : 1;
+  /** Blend is made in batches: as few as the vessel allows, none below its minimum fill. */
+  function batchSizes(qty) {
+    const count = Math.max(1, Math.ceil(qty / quality.most - EPS));
+    const size = Math.max(quality.least, Math.ceil(qty / count - EPS));
+    return times(count, () => size);
+  }
   function coverShortage(material, day, qty, earliest, why) {
     const mat = mats[material];
+    const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+    if (quality && MATERIALS[material].level === 2 && mat.lot !== "FX" && !bought) {
+      for (const size of batchSizes(qty)) {
+        planJob(material, day, size, "Planned order", false, earliest, why);
+      }
+      return;
+    }
     const lots = mat.lot === "FX" ? Math.max(1, Math.ceil(qty / mat.size - 1e-10)) : 1;
     if (plan.length + lots > 2500) {
       throw Error("Over 2,500 proposals. Increase the fixed lot or reduce demand.");
@@ -541,7 +557,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     const forJobs = sum(feeds, (feed) => {
       const job = find(feed.id)?.order;
-      const need = sum(job?.bom ?? [], (item) => (item.m === m ? item.q * (1 - issuedShare(job)) : 0));
+      const need = sum(job?.bom ?? [], (item) =>
+        item.m === m ? item.q * allowance(job) * (1 - issuedShare(job)) : 0,
+      );
       const before = claimed.get(feed.id) ?? 0;
       const part = Math.min(feed.q, Math.max(0, need - before));
       claimed.set(feed.id, before + part);
@@ -656,7 +674,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
     mats.splice(0, mats.length, ...next.mats);
-    ({ orders, shifts, manual, plant } = next);
+    ({ orders, shifts, manual, plant, quality } = next);
     reserveLineNumbers();
     for (const id of changed) {
       const was = before.get(id);
@@ -693,7 +711,14 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     return changed.map((id) => after.get(id)).filter((line) => line && line.type >= 3 && line.locked);
   }
-  const issuedShare = (job) => (job.step === 0 ? (job.issued || 0) / job.q : 1);
+  /** The share of a job whose components are issued. What was rejected has to be made again. */
+  const issuedShare = (job) => (job.step === 0 ? ((job.issued || 0) - (job.rejected || 0)) / job.q : 1);
+  /** Ends an order at the quantity it has: the rest of the need is open again. */
+  function close(order, qty) {
+    order.closedFrom ??= order.q;
+    order.bom.forEach((item) => (item.q *= qty / order.q));
+    order.q = qty;
+  }
   const openQty = (order) => (order.finish == null ? round6(order.q - (order.posted || 0)) : 0);
   let start = { day: 0, stock: mats.map((mat) => mat.stock) };
   /** Planned balance: from the last plan's starting stock, with all needs and supplies since. */
@@ -785,13 +810,15 @@ export function createPlanner(config, { numbered = false } = {}) {
       const share = 1 - issuedShare(job);
       if (share > EPS && job.finish == null) {
         for (const item of job.bom) {
-          owe(item.m, job.release, round6(item.q * share), "Dependent req.", label(job));
+          owe(item.m, job.release, round6(item.q * share * allowance(job)), "Dependent req.", label(job));
         }
       }
       if (job.step < job.ops.length) {
         const left = job.ops.slice(job.step).map((op, k) => ({
           ...op,
-          hrs: k ? op.hrs : (job.begun ? 0 : op.setup) + (job.q - (job.processed || 0)) / op.rate,
+          hrs: k
+            ? op.hrs
+            : (job.begun ? 0 : op.setup) + (job.q + (job.rejected || 0) - (job.processed || 0)) / op.rate,
         }));
         addLoad(Math.max(today, job.ready), left);
       }
@@ -893,12 +920,12 @@ export function createPlanner(config, { numbered = false } = {}) {
           needs.push({
             m: item.m,
             d: job.release,
-            q: item.q * (1 - share),
+            q: item.q * (1 - share) * allowance(job),
             kind: "Order",
             id: recordOf(job).no,
             parent: job,
-            done: item.q * share,
-            per: item.q / job.q,
+            done: item.q * share * allowance(job),
+            per: (item.q * allowance(job)) / job.q,
           });
         }
       }
@@ -925,6 +952,8 @@ export function createPlanner(config, { numbered = false } = {}) {
     sequence,
     openHours,
     coverShortage,
+    allowance,
+    close,
     at,
     placeDue,
     place,
@@ -939,7 +968,16 @@ export function createPlanner(config, { numbered = false } = {}) {
     declinedQty,
     reorder,
     /** The planning data in force, for the fingerprint. */
-    settings: () => ({ mats, orders, shifts, manual, capacity, declined, ...(plant && { plant }) }),
+    settings: () => ({
+      mats,
+      orders,
+      shifts,
+      manual,
+      capacity,
+      declined,
+      ...(plant && { plant }),
+      ...(quality && { quality }),
+    }),
     book,
     versions,
     plan,

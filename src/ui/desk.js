@@ -436,7 +436,7 @@ export function linesTab() {
   if (shift.out >= 0) {
     html += numberField("Shutdown length", path + "span", "days", 1, 1, 28);
   }
-  const { plant } = state.draft;
+  const { plant, quality } = state.draft;
   if (plant) {
     const { line } = state;
     html += section(
@@ -450,11 +450,13 @@ export function linesTab() {
         ) +
         FLAVOURS.flatMap((from, a) =>
           FLAVOURS.flatMap((to, b) =>
-            a === b
+            a === b && !quality
               ? []
               : [
                   numberField(
-                    `Cleaning ${from.toLowerCase()} to ${to.toLowerCase()}`,
+                    a === b
+                      ? `Cleaning between two ${from.toLowerCase()} jobs`
+                      : `Cleaning ${from.toLowerCase()} to ${to.toLowerCase()}`,
                     `plant.clean.${line}.${a}.${b}`,
                     "hours",
                     0.25,
@@ -467,6 +469,40 @@ export function linesTab() {
         note(
           "A line takes its people when it can work and frees them when it is stuck, idle or closed. Cleaning also needs a cleaning unit.",
         ),
+    );
+  }
+  if (quality && state.line < 2) {
+    html += section(
+      "quality",
+      state.line ? "Bottle inspection" : "Batches and testing",
+      "ClipboardList",
+      state.line
+        ? pair(
+            numberField("Rejects one in", "quality.rejectEvery", "bottles", 1, 0, 100000),
+            numberField("Planned for", "quality.allowance", "% extra", 0.5, 0, 50),
+          ) +
+            note(
+              "A rejected bottle is made again and uses components and line time twice. 0 means no rejects. Planned extra components cover them.",
+            )
+        : pair(
+            numberField("Largest batch", "quality.most", "L", 10, 10, 9000, "", 10),
+            numberField("Smallest batch", "quality.least", "L", 10, 10, 9000, "", 10),
+          ) +
+            pair(
+              numberField("Test takes", "quality.hours", "hours", 0.5, 0, 96),
+              numberField("Fails one in", "quality.failEvery", "batches", 1, 0, 1000),
+            ) +
+            selectField(
+              "A failed batch",
+              "quality.onFail",
+              ["Is reworked", "Is scrapped", "Waits for me"],
+              "",
+              ["Rework", "Scrap", "Ask"],
+            ) +
+            numberField("Rework takes", "quality.reworkHours", "hours", 0.5, 0, 96) +
+            note(
+              "A batch fills a tank under quarantine. A batch larger than the free tank waits on the blender.",
+            ),
     );
   }
   html += DIVIDER + "<h3>Operations</h3>";

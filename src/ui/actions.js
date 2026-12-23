@@ -63,6 +63,7 @@ import {
   undoDecision,
 } from "./run.js";
 import { packGames, unpackGames } from "./savefile.js";
+import { batchAction } from "./batches.js";
 import { boardAction, boardChange, listenToDrags } from "./board.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
@@ -586,6 +587,9 @@ export function handleAction(command) {
       ),
       "application/json",
     );
+    return;
+  }
+  if (batchAction(action, first, command.split(":").slice(2))) {
     return;
   }
   if (boardAction(action, first, command.split(":").slice(2))) {

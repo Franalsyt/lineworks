@@ -136,4 +136,5 @@ export const SCENARIO_NAMES = [
   "Short shifts",
   "Two flavours",
   "Scarce lines",
+  "Batch and quality",
 ];

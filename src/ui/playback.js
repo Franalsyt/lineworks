@@ -64,11 +64,12 @@ export const lineStatus = (line) => {
   const belt = MATERIALS[store].belt?.id;
   const qty = state.now.stock[store];
   const limit = state.run.des.limit[store];
+  const inTest = state.now.quarantine?.[store] ?? 0;
   const unit = station.part;
   const baseline = state.baseRun.des.at(state.time);
   const message =
     station.state === "Blocked"
-      ? `<p class="blocked-text">${qty >= limit ? STORE_NAMES[store] + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
+      ? `<p class="blocked-text">${qty + inTest >= limit ? STORE_NAMES[store] + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
       : station.state === "Starved"
         ? note(
             "Missing " +
@@ -77,7 +78,10 @@ export const lineStatus = (line) => {
               UNITS[station.m] +
               " of " +
               MATERIAL_NAMES[station.m] +
-              " for the next cycle.",
+              " for the next cycle." +
+              (state.now.quarantine?.[station.m]
+                ? ` ${quantity(station.m, state.now.quarantine[station.m])} are filling, in test or on hold.`
+                : ""),
           )
         : station.state === "Off shift"
           ? note("This line is closed. Work resumes on its next open shift.")
@@ -121,10 +125,11 @@ export const lineStatus = (line) => {
     (limit != null
       ? '<div style="margin-top:12px">' +
         statRow(STORE_NAMES[store], formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store]) +
+        (inTest ? statRow("Filling, in test or on hold", quantity(store, inTest)) : "") +
         '<div class="meter"><i style="background:' +
-        (qty >= limit ? "#de6a4e" : "#27ad91") +
+        (qty + inTest >= limit ? "#de6a4e" : "#27ad91") +
         ";width:" +
-        Math.min(100, (qty / limit) * 100) +
+        Math.min(100, ((qty + inTest) / limit) * 100) +
         '%"></i></div></div>'
       : "") +
     (belt != null

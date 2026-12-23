@@ -182,7 +182,8 @@ export async function createFloorView(firstCanvas, onPick) {
           LINE_NAMES[line] +
           ' <strong></strong></div><small></small><div class="mini"><i></i></div><span></span>';
       }
-      const fill = Math.min(100, (100 * state.stock[store]) / timeline.limit[store]);
+      const inTest = state.quarantine?.[store] ?? 0;
+      const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / timeline.limit[store]);
       label.classList.toggle("jam", tone === "bad");
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
@@ -192,7 +193,8 @@ export async function createFloorView(firstCanvas, onPick) {
         formatNumber(state.stock[store]) +
         " / " +
         formatNumber(timeline.limit[store]) +
-        [" L", " bottles", " packs", " packs"][line];
+        [" L", " bottles", " packs", " packs"][line] +
+        (inTest ? " + " + formatNumber(inTest) + " not free" : "");
       label.querySelector(".mini i").style.width = fill + "%";
       label.querySelector(".mini i").style.background =
         fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
@@ -274,6 +276,8 @@ export async function createFloorView(firstCanvas, onPick) {
     const items = [];
     const stations = plant.stations;
     const motion = motionAt(timeline, plant.t);
+    /** Blend on hand plus what is filling, in test or on hold. */
+    const inTank = (m) => plant.stock[m] + (plant.quarantine?.[m] ?? 0);
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
@@ -366,7 +370,7 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
-      const fill = Math.max(0, Math.min(1, (2 * plant.stock[2]) / timeline.limit[2] - tank));
+      const fill = Math.max(0, Math.min(1, (2 * inTank(2)) / timeline.limit[2] - tank));
       if (fill > 0) {
         place(models.juice, x, 1.11, -0.95, 12, 1.767 * fill);
         place(models.gauge, x, 1.518, 0.053, 12, 1.12 * fill);
@@ -378,7 +382,7 @@ export async function createFloorView(firstCanvas, onPick) {
     if (mixed) {
       const [x, y, z] = [-6.34, 1.13, 0.88];
       place(models.smallTank, x, y, z, storePick(8), 0.86);
-      const fill = Math.min(1, plant.stock[8] / timeline.limit[8]);
+      const fill = Math.min(1, inTank(8) / timeline.limit[8]);
       if (fill > 0) {
         place(models.lemonJuice, x, y, z, storePick(8), 0.86 * fill);
       }
