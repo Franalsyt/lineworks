@@ -94,7 +94,11 @@ export function goalDialog() {
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
       note("Keep all original sales orders. You can edit other settings freely.") +
-      dialogActions(""),
+      dialogActions(
+        state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
+          ? button("late", "See late orders", "secondary")
+          : "",
+      ),
   );
 }
 

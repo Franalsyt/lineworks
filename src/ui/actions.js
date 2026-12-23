@@ -328,7 +328,10 @@ export function handleAction(command) {
         "</p>" +
         dialogActions(
           (index === 2 ? button("flow", ICONS.History + " Events", "link") : "") +
-            button("compare", "Compare runs", "secondary"),
+            (state.run === state.baseRun ? "" : button("compare", "Compare runs", "secondary")),
+          ...(index === 0 && kpi.late
+            ? ["late", "Show " + formatNumber(kpi.late) + " late " + (kpi.late === 1 ? "pack" : "packs")]
+            : []),
         ),
     );
     return;
@@ -336,6 +339,12 @@ export function handleAction(command) {
   if (action === "compare") {
     dialogEl.close();
     showView(3);
+    return;
+  }
+  if (action === "late") {
+    dialogEl.close();
+    showView(1);
+    byId("lateOrders").scrollIntoView({ block: "start" });
     return;
   }
   if (action === "line") {

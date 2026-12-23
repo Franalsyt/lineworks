@@ -22,6 +22,7 @@ import {
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
 import { boardSheets } from "./board.js";
+import { lateReason, makerOf } from "./late.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
@@ -29,23 +30,35 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
   const mixed = state.config.mats.length > 6;
-  return sheet(
+  return `<div id="lateOrders">${sheet(
     "Late customer orders",
     table(
-      ["Due", ...(mixed ? ["Product"] : []), "Ordered", "Late packs", "Last shipment", "Backlog"],
-      late.map((sale) =>
-        tableRow([
-          button("jump:" + sale.d, dayCode(sale.d), "link"),
+      [
+        "Customer order",
+        "Due",
+        ...(mixed ? ["Product"] : []),
+        "Ordered",
+        "Late packs",
+        "Last shipment",
+        "Made by",
+        "Main reason",
+      ],
+      late.map((sale) => {
+        const order = makerOf(sale, state.run);
+        return tableRow([
+          "<b>" + sale.id + "</b>",
+          button("jump:" + sale.d, dayCode(sale.d), "link", "Go to " + dayCode(sale.d)),
           ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
           formatNumber(sale.late),
           sale.finished == null ? "Pending" : dayCode(sale.finished),
-          formatNumber(sale.left),
-        ]),
-      ),
+          order ? button("order:" + order.no, order.no, "link") : "—",
+          lateReason(sale, order, state.run),
+        ]);
+      }),
       "All sales shipped on time.",
     ),
-  );
+  )}</div>`;
 }
 
 export function delaySheet() {
@@ -165,7 +178,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + batchSheet();
+  html += boardSheets() + lateOrdersSheet() + batchSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -179,7 +192,6 @@ export function scheduleView() {
       ["Baseline", state.baseRun.snap.map((snap) => snap.backlog), BASELINE_COLOR, true],
     ]),
   );
-  html += lateOrdersSheet();
   html += sheet(
     "Production orders",
     receiptsTable(
