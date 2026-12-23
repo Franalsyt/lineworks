@@ -134,13 +134,23 @@ export function scenarioDialog() {
   );
 }
 
+export function welcomeDialog() {
+  openDialog(
+    "Welcome to Lineworks",
+    "<p>You plan a bottling plant for 28 days. Ship orders on time, without buying or storing too much.</p>" +
+      "<p>The plan is already calculated. Play shows it happening.</p>" +
+      `<div class="actions first">${button("help", "How it works", "link")}${button("demo", "Try a first experiment", "secondary")}${button("watchPlant", ICONS.Play + " Watch the plant", "primary")}</div>`,
+    "welcome",
+  );
+}
+
 export function helpDialog() {
   openDialog(
     "Playing Lineworks",
     `<p>You run a citrus bottling plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
- <h3>Try a first experiment</h3><p>On Filled bottle, select Try a 1,440-bottle lot. Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>
+ <h3>Try a first experiment</h3><p>${state.scene ? "In the Sandbox, on Filled bottle, select Try a 1,440-bottle lot." : "Fill bottles in lots of 1,440."} Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>${state.scene ? "" : button("demo", ICONS.CirclePlay + " Try a first experiment", "secondary")}
  <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing. Green means running, red blocked, yellow starved and blue setup. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
- <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is being made or unloaded, and red is late. Click a card to open its order.</p>
+ <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is in progress, and red ones arrive late. Click a card to open its order.</p>
  <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>

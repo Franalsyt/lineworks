@@ -49,6 +49,7 @@ import {
   storeDialog,
   toast,
   unitDialog,
+  welcomeDialog,
 } from "./dialogs.js";
 import {
   decide,
@@ -305,6 +306,13 @@ export function handleAction(command) {
   }
   if (action === "play") {
     togglePlayback();
+    return;
+  }
+  if (action === "watchPlant") {
+    dialogEl.close();
+    if (!state.playing) {
+      togglePlayback();
+    }
     return;
   }
   if (action === "help") {
@@ -641,6 +649,15 @@ export function handleAction(command) {
   }
 }
 
+/** True in a browser that has never kept a game. */
+function isNewPlayer() {
+  try {
+    return ["lineworks.5", "lineworks.4"].every((key) => localStorage.getItem(key) == null);
+  } catch {
+    return false;
+  }
+}
+
 export function bindEvents() {
   listenToDrags(document);
   dialogEl.addEventListener("close", dropPlans);
@@ -801,5 +818,9 @@ export function bindEvents() {
   });
   for (const type of ["pointerup", "pointercancel"]) {
     document.addEventListener(type, () => (scrubbing = false));
+  }
+  if (isNewPlayer()) {
+    welcomeDialog();
+    keepSession(); // so that the card comes once
   }
 }

@@ -180,6 +180,9 @@ footer .primary{width:100%;min-height:46px}
 .meter i{height:100%;background:#21a98c;display:block;border-radius:40px}
 dialog{border:none;padding:24px;box-shadow:0 20px 70px #16282629;border-radius:19px;width:min(470px,94vw);max-height:88dvh;color:var(--ink);scrollbar-width:thin}
 dialog.wide{width:min(680px,94vw)}
+dialog.welcome{width:min(540px,94vw)}
+.actions.first button{white-space:nowrap}
+dialog p+.secondary{margin-bottom:16px}
 dialog::backdrop{background:#16373845;backdrop-filter:blur(3px)}
 dialog h2{font-size:1.21rem}
 dialog p{margin:9px 0 13px;color:#536768}
@@ -370,6 +373,7 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 .until{display:block;color:var(--faint)}
 dialog .helper{padding:12px 0 0}
 .dayskip{display:flex;align-items:center;gap:4px}.dayskip .icon{border:1px solid var(--b);width:36px;height:36px}
+@media(max-width:480px){.actions.first{flex-direction:column-reverse;align-items:stretch}.actions.first .link{margin:4px auto 0}.actions.first .secondary{min-height:43px}}
 /* Compare plans */
 #planTable td:first-child{white-space:normal;min-width:120px}#planTable .primary{min-height:32px;padding:0 14px;font-size:.82rem}#planTable .below{display:none}#planTable .link{padding:6px 0}
 @media(max-width:480px){dialog{padding:18px 16px}#planTable td,#planTable th{padding:10px 6px}#planTable td:last-child,#planTable th:last-child{display:none}#planTable .below{display:flex;width:max-content;margin-top:4px;min-height:36px}#planTable .chip{display:block;width:max-content;margin:2px 0 0 auto}}
