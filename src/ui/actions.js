@@ -63,6 +63,7 @@ import {
   undoDecision,
 } from "./run.js";
 import { packGames, unpackGames } from "./savefile.js";
+import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
 let scrubbing = false;
@@ -574,9 +575,20 @@ export function handleAction(command) {
   if (action === "backup") {
     download(
       "Lineworks.json",
-      JSON.stringify(packGames({ game: currentGame(), base: state.base, checkpoints: state.checkpoints })),
+      JSON.stringify(
+        packGames({
+          game: currentGame(),
+          base: state.base,
+          checkpoints: state.checkpoints,
+          imports: state.imports,
+        }),
+      ),
       "application/json",
     );
+    return;
+  }
+  if (action.startsWith("import") && action !== "import") {
+    importAction(action, first);
     return;
   }
   if (action === "import") {
@@ -595,6 +607,7 @@ export function bindEvents() {
       renderTimeline();
       return;
     }
+    importChange(field);
     if (path) {
       const value =
         field.type === "checkbox"
@@ -638,11 +651,11 @@ export function bindEvents() {
           throw Error();
         }
         const saved = JSON.parse(await field.files[0].text());
-        const { game, base, checkpoints } = unpackGames(saved);
+        const { game, base, checkpoints, imports } = unpackGames(saved);
         const run = runGame(game);
         const baseRun = runGame(base);
         adoptGame(game, run);
-        Object.assign(state, { base, baseRun, checkpoints });
+        Object.assign(state, { base, baseRun, checkpoints, imports });
         dialogEl.close();
         state.day = 0;
         state.time = 7.5 * 3600;

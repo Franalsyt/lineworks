@@ -36,7 +36,8 @@ test(
   each((run, name) => {
     for (const move of run.events) {
       assert.ok(move.after > -EPS, `${name}: negative stock at t=${move.t}`);
-      if (run.des.limit[move.m] != null) assert.ok(move.after <= run.des.limit[move.m] + EPS, `${name}: over capacity`);
+      if (run.des.limit[move.m] != null)
+        assert.ok(move.after <= run.des.limit[move.m] + EPS, `${name}: over capacity`);
     }
   }),
 );

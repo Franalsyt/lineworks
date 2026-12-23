@@ -349,7 +349,10 @@ export function ordersTab() {
   return (
     `<div class="segments">${["Demand", "Receipts"].map((label, kind) => button("otype:" + kind, label, kind === state.orderTab ? "selected" : "")).join("")}</div>
  <div class="field"><select aria-label="Filter orders by material" data-filter="1">${options(["All materials", ...materialNames()], state.orderFilter + 1)}</select></div>` +
-    button("new", ICONS.Plus + " Add " + (state.orderTab ? "receipt" : "demand"), "secondary wide") +
+    '<div class="duo stacked">' +
+    button("new", ICONS.Plus + " Add " + (state.orderTab ? "receipt" : "demand"), "secondary") +
+    button("importData", ICONS.Upload + " Import a table", "secondary") +
+    "</div>" +
     note(
       state.orderTab
         ? "Locked receipts survive each run. Manage generated proposals in the ledger."
