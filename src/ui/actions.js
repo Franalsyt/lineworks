@@ -751,12 +751,12 @@ export function bindEvents() {
   document.addEventListener("keydown", (event) => {
     if (
       dialogEl.open ||
-      state.view ||
+      state.view > 1 ||
       ["BUTTON", "INPUT", "SELECT", "SUMMARY"].includes(event.target.tagName)
     ) {
       return;
     }
-    if (event.code === "Space") {
+    if (event.code === "Space" && !state.view) {
       event.preventDefault();
       togglePlayback();
     }

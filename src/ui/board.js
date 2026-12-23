@@ -1,14 +1,15 @@
 // The schedule board: what each line does, in which order, and what a change would do to customers.
-import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
+import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, WEEKDAYS } from "../engine/catalog.js";
 import { comparePlans } from "../engine/optimize.js";
 import { decisionsUntil, orderStatus } from "../engine/prepare.js";
 import { movedPromises } from "../engine/promises.js";
 import { clone, dayCode, formatNumber } from "../engine/util.js";
-import { button, byId, chip, dialogEl } from "./dom.js";
+import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
 import { DAY, percent, timestamp } from "./format.js";
-import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
+import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { timeAxis } from "./shifts.js";
 import { currentGame, lineNames, runGame, state } from "./state.js";
 
 const DAYS = 3; // shown at once
@@ -94,18 +95,33 @@ function sequencesNow() {
   return { lists, rule };
 }
 
+const pad = (value) => String(value).padStart(2, "0");
+/** "06-14", or "06:30-14" when a shift does not start on the hour. */
+const hoursOf = ({ a, b }) =>
+  [a % DAY, b % DAY || DAY]
+    .map((time) => {
+      const minutes = Math.round(time / 60);
+      return pad(Math.floor(minutes / 60)) + (minutes % 60 ? ":" + pad(minutes % 60) : "");
+    })
+    .join("-");
+
+const boardAxis = () => timeAxis(state.run.des.periods, state.day, DAYS);
+
 function chart() {
-  const from = Math.min(state.day, 28 - DAYS) * DAY;
-  const to = from + DAYS * DAY;
-  const place = (a, b) =>
-    `left:${((100 * (Math.max(a, from) - from)) / (to - from)).toFixed(3)}%;width:${((100 * (Math.min(b, to) - Math.max(a, from))) / (to - from)).toFixed(3)}%`;
+  const { spans, at, from, to } = boardAxis();
+  const place = (a, b) => `left:${at(a).toFixed(3)}%;width:${(at(b) - at(a)).toFixed(3)}%`;
   const row = (name, content) => `<b>${name}</b><div class="lane">${content}</div>`;
   const bar = ({ kind, job, a, b }) => {
     const order = job && state.run.orders[job - 1];
     const title = `${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
     const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? flavourOf(order));
+    // The style sheet shows the whole number, the day in it, or nothing, by the width of the bar.
+    const text =
+      order && !TONES[kind]
+        ? `<span class="whole">${order.no}</span><span class="short">${order.no.match(/D\d+/)?.[0] ?? ""}</span>`
+        : "";
     return order
-      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}">${b - a > 9000 && !TONES[kind] ? order.no : ""}</button>`
+      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}" aria-label="${title}">${text}</button>`
       : `<i class="${tone}" style="${place(a, b)}" title="${title}"></i>`;
   };
   const { plant } = state.config;
@@ -129,9 +145,14 @@ function chart() {
   }
   const now =
     state.time >= from && state.time < to
-      ? `<u style="left:${(100 * (state.time - from)) / (to - from)}%"></u>`
+      ? `<u style="left:${at(state.time).toFixed(3)}%;height:${20 + 36 * (state.run.des.periods.length + (plant ? 1 : 0))}px"></u>`
       : "";
-  const days = Array.from({ length: DAYS }, (_, k) => `<span>${dayCode(from / DAY + k)}</span>`).join("");
+  const days = spans
+    .map(
+      (span) =>
+        `<span style="left:${span.from.toFixed(3)}%;width:${(span.to - span.from).toFixed(3)}%">${WEEKDAYS[span.day % 7]} ${dayCode(span.day)} · ${hoursOf(span)}</span>`,
+    )
+    .join("");
   return (
     `<div class="scroll"><div class="gantt"><b></b><div class="lane days">${days}${now}</div>${html}</div></div>` +
     '<div class="helper ganttkey">' +
@@ -164,12 +185,21 @@ function queues() {
           return (
             `<li draggable="true" data-no="${order.no}" data-line="${line}" class="${flavourOf(order)}">` +
             button("order:" + order.no, order.no, "link") +
-            `<small>${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
-            (k ? button(`shift:${line}:${order.no}:${k - 1}`, "Earlier", "link") : "") +
-            (k < queue.length - 1 ? button(`shift:${line}:${order.no}:${k + 1}`, "Later", "link") : "") +
+            `<small>${MATERIAL_NAMES[order.m]} · ${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
+            (k
+              ? button(`shift:${line}:${order.no}:${k - 1}`, "Earlier", "link", `Move ${order.no} earlier`)
+              : "") +
+            (k < queue.length - 1
+              ? button(`shift:${line}:${order.no}:${k + 1}`, "Later", "link", `Move ${order.no} later`)
+              : "") +
             others
               .map((other) =>
-                button(`shift:${other}:${order.no}:0`, "To " + LINE_NAMES[other].toLowerCase(), "link"),
+                button(
+                  `shift:${other}:${order.no}:0`,
+                  "To " + LINE_NAMES[other].toLowerCase(),
+                  "link",
+                  `Move ${order.no} to ${LINE_NAMES[other].toLowerCase()}`,
+                ),
               )
               .join("") +
             "</div></li>"
@@ -233,7 +263,15 @@ export function boardSheets() {
   const { plant } = state.config;
   const moved = lastMoved();
   return (
-    sheet("Schedule board · from day " + (Math.min(state.day, 28 - DAYS) + 1), chart()) +
+    sheet(
+      "Schedule board",
+      chart(),
+      '<div class="dayskip">' +
+        iconButton("prev", "ChevronLeft", "Previous day") +
+        daySelect() +
+        iconButton("next", "ChevronRight", "Next day") +
+        "</div>",
+    ) +
     sheet(
       "Next jobs at " + timestamp(state.time),
       `<div class="helper">Drag a job, or use its buttons. You see what changes for customers before anything moves. A job whose components are missing is passed over until they arrive.${
