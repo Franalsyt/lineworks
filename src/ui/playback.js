@@ -16,7 +16,7 @@ import {
 } from "./format.js";
 import { secondsIntoDay, state } from "./state.js";
 import { note, statRow } from "./parts.js";
-import { renderDesk } from "./desk.js";
+import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
 import { goalStatus, toast } from "./dialogs.js";
 
@@ -33,7 +33,7 @@ export function beltCells(belt) {
   const cells = Array(slots).fill(null);
   for (const entry of state.now.conveyors[belt]) {
     let slot = Math.min(slots - 1, Math.floor(entry.pos * slots + 1e-6));
-    for (; slot > 0 && cells[slot];) {
+    for (; slot > 0 && cells[slot]; ) {
       slot--;
     }
     cells[slot] = entry.p;
@@ -47,7 +47,7 @@ export function beltCells(belt) {
               "unit:" + unit.id,
               "",
               "position " + (belt ? "btl" : "case"),
-              "Order " + unit.j.id + " · #" + formatNumber(unit.index + 1),
+              "Order " + unit.j.no + " · #" + formatNumber(unit.index + 1),
             )
           : "<i></i>",
       )
@@ -79,7 +79,13 @@ export const lineStatus = (line) => {
         : station.state === "Off shift"
           ? note("This line is closed. Work resumes on its next open shift.")
           : station.state === "Setup"
-            ? note("Preparing order " + station.job + ". Setup ends or pauses at " + clock(station.b) + ".")
+            ? note(
+                "Preparing order " +
+                  state.run.orderNo(station.job) +
+                  ". Setup ends or pauses at " +
+                  clock(station.b) +
+                  ".",
+              )
             : station.state === "Idle"
               ? note("No released operation is waiting on this line.")
               : station.state === "Indexing"
@@ -89,7 +95,7 @@ export const lineStatus = (line) => {
                       "Processing " +
                         quantity(unit.j.m, unit.q) +
                         " for order " +
-                        unit.j.id +
+                        unit.j.no +
                         ". " +
                         Math.floor(station.progress * 100) +
                         "% of this cycle is complete.",
@@ -102,7 +108,13 @@ export const lineStatus = (line) => {
     chip(station.state, stateTone(station.state)) +
     "</div>" +
     message +
-    (station.job ? button("order:" + station.job, "View order " + station.job, "link wide") : "") +
+    (station.job
+      ? button(
+          "order:" + state.run.orderNo(station.job),
+          "View order " + state.run.orderNo(station.job),
+          "link wide",
+        )
+      : "") +
     (store < 3
       ? '<div style="margin-top:12px">' +
         statRow(STORE_NAMES[store], formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store]) +
@@ -229,6 +241,22 @@ export function refreshLive(force = false) {
   lastRefresh = performance.now();
   if (byId("watchLine") && !(state.playing && byId("watchLine").matches(":active"))) {
     byId("watchLine").innerHTML = lineStatus(state.line);
+  }
+  byId("replan").innerHTML = ICONS.History + " Replan from " + timestamp(state.time).slice(0, -3);
+  byId("replan").title = "Keep everything before this moment and plan the rest again";
+  if (byId("proposals")) {
+    byId("releaseClock").textContent = timestamp(state.time);
+    // Redraw only when something changed, so that buttons stay put while playing.
+    const list = byId("proposals");
+    const html = proposalList();
+    if (html !== list.shown) {
+      const open = byId("autolist")?.open;
+      list.innerHTML = html;
+      list.shown = html;
+      if (byId("autolist")) {
+        byId("autolist").open = !!open;
+      }
+    }
   }
   const liveStock = byId("liveStock");
   if (liveStock) {

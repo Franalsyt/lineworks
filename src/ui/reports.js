@@ -9,6 +9,7 @@ import {
   CURRENT_COLOR,
   TARGET_COLOR,
   daySelect,
+  demandSummary,
   legend,
   lineChart,
   note,
@@ -150,7 +151,7 @@ export function scheduleView() {
           )
         : stats.cap
           ? stats.jobs.length
-            ? "Order " + stats.jobs.slice(0, 4).join(", ")
+            ? "Order " + stats.jobs.slice(0, 4).map(state.run.orderNo).join(", ")
             : "Idle"
           : "Closed",
     ]);
@@ -186,22 +187,24 @@ export function scheduleView() {
 
 export function receiptsTable(receipts, showMaterial) {
   return table(
-    ["Receipt", showMaterial ? "Material" : "Reason", "Qty", "Release", "Due", "Actual", "Status"],
+    ["Receipt", showMaterial ? "Material" : "Reason", "For", "Qty", "Release", "Due", "Actual", "Status"],
     [...receipts]
       .sort((a, b) => a.d - b.d || a.id - b.id)
       .map((receipt) => {
         const status = receipt.invalid
           ? chip("Invalid", "bad")
-          : receipt.finish == null
-            ? chip("Open", "warn")
-            : receipt.finish > receipt.d
-              ? chip("Late", "warn")
-              : chip("On time", "ok");
+          : receipt.placed == null
+            ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
+            : receipt.finish == null
+              ? chip("Open", "warn")
+              : receipt.finish > receipt.d
+                ? chip("Late", "warn")
+                : chip("On time", "ok");
         return tableRow(
           [
             button(
-              "order:" + receipt.id,
-              "#" + receipt.id + " " + receipt.kind + (receipt.fixed ? " · Fixed" : ""),
+              "order:" + receipt.no,
+              receipt.no + " · " + receipt.kind + (receipt.fixed ? " · Fixed" : ""),
               "link",
             ),
             showMaterial
@@ -209,13 +212,14 @@ export function receiptsTable(receipts, showMaterial) {
               : receipt.vendor != null
                 ? "Supplier " + (receipt.vendor ? "B" : "A")
                 : receipt.why || "Fixed",
+            demandSummary(receipt),
             formatNumber(receipt.q),
             receipt.release == null ? "—" : dayCode(receipt.release),
             dayCode(receipt.d),
             receipt.finish == null ? "—" : dayCode(receipt.finish),
             status,
           ],
-          "order:" + receipt.id,
+          "order:" + receipt.no,
         );
       }),
   );
@@ -327,6 +331,37 @@ export function ledgerView() {
   );
 }
 
+/** What replanning or other data changed, order by order. Stable numbers make this possible. */
+function orderChangesSheet() {
+  const lines = (run) => new Map(run.plan.map((order) => [order.no, order]));
+  const before = lines(state.baseRun);
+  const after = lines(state.run);
+  const show = (order) =>
+    order ? formatNumber(order.q) + " " + UNITS[order.m] + " · " + dayCode(order.d) : "—";
+  const rows = [...new Set([...before.keys(), ...after.keys()])]
+    .map((no) => [no, before.get(no), after.get(no)])
+    .filter(([, was, is]) => show(was) !== show(is))
+    .sort(([, a, b], [, c, d]) => (b ?? a).m - (d ?? c).m || (b ?? a).d - (d ?? c).d);
+  return sheet(
+    "Orders changed since the baseline · " + rows.length,
+    table(
+      ["Order", "Material", "Baseline", "Current", "Change"],
+      rows
+        .slice(0, 100)
+        .map(([no, was, is]) =>
+          tableRow([
+            is ? button("order:" + no, no, "link") : no,
+            MATERIAL_NAMES[(is ?? was).m],
+            show(was),
+            show(is),
+            chip(was ? (is ? "Changed" : "Removed") : "Added", was && is ? "warn" : was ? "bad" : "ok"),
+          ]),
+        ),
+      "Both runs have the same orders.",
+    ) + (rows.length > 100 ? '<div class="helper">Showing the first 100.</div>' : ""),
+  );
+}
+
 export function compareView() {
   const baseline = state.baseRun.kpi;
   const current = state.run.kpi;
@@ -355,7 +390,7 @@ export function compareView() {
       }),
     ),
   );
-  html += inventorySheet() + delaySheet();
+  html += orderChangesSheet() + inventorySheet() + delaySheet();
   html += sheet(
     "Daily backlog",
     lineChart([

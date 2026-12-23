@@ -5,10 +5,14 @@ import { onFloorPick } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
-import { loadSession, recompute, state } from "./ui/state.js";
+import { loadSession, recompute, startFresh, state } from "./ui/state.js";
 
 loadSession();
-recompute();
+try {
+  recompute();
+} catch {
+  startFresh(); // a session this version can no longer run
+}
 state.now = state.run.des.at(state.time);
 bindEvents();
 renderDesk();

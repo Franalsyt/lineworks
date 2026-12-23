@@ -1,0 +1,145 @@
+import { ELEMENT_NAMES, LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES } from "../engine/catalog.js";
+import { prepareConfig } from "../engine/prepare.js";
+import { DAY, DAY_LABELS } from "./format.js";
+
+const WORDS = ["PD", "VB", "EX", "FX", "F", "X", "E", "A", "B", "Split", "Basic", "Routing"];
+const CODE = /^[A-Z0-9-]{1,24}$/;
+
+const assertValid = (ok) => {
+  if (!ok) {
+    throw Error("Not a valid Lineworks file.");
+  }
+};
+
+/**
+ * What a save file and the browser session hold. A checkpoint repeats the opening data and the
+ * decisions before it, so each of those is stored once, in `pool`, and referred to by index.
+ */
+export function packGames({ game, base, checkpoints }) {
+  const pool = [];
+  const indexes = new Map();
+  const put = (value) => {
+    const key = JSON.stringify(value);
+    if (!indexes.has(key)) {
+      indexes.set(key, pool.push(value) - 1);
+    }
+    return indexes.get(key);
+  };
+  const pack = ({ opening, decisions, ...rest }) => ({
+    ...rest,
+    opening: put(opening),
+    decisions: decisions.map((decision) =>
+      put(decision.config ? { ...decision, config: put(decision.config) } : decision),
+    ),
+  });
+  return { v: 5, game: pack(game), base: pack(base), checkpoints: checkpoints.map(pack), pool };
+}
+
+/** Reads and checks version 5, or version 4 from before decisions existed. Throws if invalid. */
+export function unpackGames(saved) {
+  if (saved?.v === 4) {
+    const [game, base] = [saved.config, saved.base].map((config) => {
+      const opening = prepareConfig(config);
+      checkConfig(opening);
+      return { opening, decisions: [] };
+    });
+    return { game, base, checkpoints: [] };
+  }
+  assertValid(saved?.v === 5 && Array.isArray(saved.pool) && Array.isArray(saved.checkpoints));
+  const configs = new Map();
+  const entry = (index) => {
+    assertValid(Number.isInteger(index) && saved.pool[index] && typeof saved.pool[index] === "object");
+    return saved.pool[index];
+  };
+  const config = (index) => {
+    if (!configs.has(index)) {
+      checkConfig(entry(index));
+      configs.set(index, entry(index));
+    }
+    return configs.get(index);
+  };
+  const decisions = new Map();
+  const decision = (index) => {
+    if (!decisions.has(index)) {
+      const value = entry(index);
+      checkDecision(value);
+      decisions.set(index, value.type === "replan" ? { ...value, config: config(value.config) } : value);
+    }
+    return decisions.get(index);
+  };
+  const unpack = (packed) => {
+    assertValid(Array.isArray(packed?.decisions) && packed.decisions.length <= 2000);
+    const list = packed.decisions.map(decision);
+    assertValid(list.every((item, k) => !k || item.t >= list[k - 1].t));
+    return { opening: config(packed.opening), decisions: list };
+  };
+  assertValid(saved.checkpoints.length <= 500);
+  return {
+    game: unpack(saved.game),
+    base: unpack(saved.base),
+    checkpoints: saved.checkpoints.map((point) => {
+      assertValid(isTime(point?.t) && /^[a-z0-9]{1,20}$/.test(point.fingerprint));
+      return { t: point.t, fingerprint: point.fingerprint, ...unpack(point) };
+    }),
+  };
+}
+
+const isTime = (t) => Number.isFinite(t) && t >= 0 && t <= 28 * DAY;
+
+const FIELDS = {
+  place: ["orders"],
+  reject: ["orders"],
+  move: ["order", "d", "q"],
+  replan: ["config"],
+};
+
+/** The engine checks whether a decision fits the plan; this checks its form. */
+function checkDecision(decision) {
+  assertValid(isTime(decision.t) && Object.hasOwn(FIELDS, decision.type));
+  assertValid(Object.keys(decision).sort().join() === ["t", "type", ...FIELDS[decision.type]].sort().join());
+  const { orders = [], order = "NONE", d = 0, q = 1 } = decision;
+  assertValid(Array.isArray(orders) && [...orders, order].every((no) => typeof no === "string"));
+  assertValid([...orders, order].every((no) => CODE.test(no)));
+  assertValid(Number.isInteger(d) && Number.isFinite(q));
+}
+
+/** Only known words, codes and plain numbers may enter from a file: texts end up in the page. */
+function checkValues(value, key = "") {
+  if (typeof value === "string") {
+    assertValid(key === "id" ? CODE.test(value) : WORDS.includes(value));
+  } else if (typeof value === "number") {
+    assertValid(Number.isFinite(value) && value <= 999999 && value >= -1);
+  } else if (typeof value === "object") {
+    assertValid(value);
+    Object.entries(value).forEach(([name, entry]) => checkValues(entry, name));
+  }
+}
+
+/** Throws unless planning data has the structure the engine and the screens expect. */
+function checkConfig(config) {
+  checkValues(config);
+  assertValid(config.mats.length === 6 && config.shifts.length === 3 && !(config.orders.length > 300));
+  assertValid(Number.isInteger(config.scene) && SCENARIO_NAMES[config.scene]);
+  config.mats.forEach((mat, material) => {
+    assertValid(!(mat.size < 1 || mat.rop < 0 || mat.make < 0));
+    assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
+    mat.versions.forEach((version) => {
+      assertValid(version.ops.length && !(version.ops.length > 4));
+      assertValid(!version.ops.some((op) => op.rate < 1 || !LINE_NAMES[op.line]));
+      assertValid(!version.bom.some((item) => item.m <= material || !MATERIAL_NAMES[item.m] || item.q < 0));
+    });
+  });
+  assertValid(
+    !config.orders.some(
+      (order) =>
+        !ELEMENT_NAMES[order.type] || !MATERIAL_NAMES[order.m] || !DAY_LABELS[order.d] || order.q <= 0,
+    ),
+  );
+  assertValid(Array.isArray(config.limits) && config.limits.length === 3);
+  assertValid(!config.limits.some((limit) => !Number.isInteger(limit) || limit < 1 || limit > 99999));
+  assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
+  // Line ids are never reused, so the counter must be past all of them.
+  const ids = config.orders.map((line) => line.id);
+  assertValid(ids.every((id) => typeof id === "string") && new Set(ids).size === ids.length);
+  assertValid(ids.every((id) => !/^[A-Z]{2}-\d+$/.test(id) || Number(id.slice(3)) <= config.lastLine));
+}

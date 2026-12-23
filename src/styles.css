@@ -332,3 +332,14 @@ footer{position:sticky;bottom:0;padding:10px 16px;box-shadow:0 -4px 10px #213532
 .large .curve{height:168px}
 .scale{display:flex;justify-content:space-between;font-size:.73rem;color:#6b8079;margin-top:3px}
 .cue{width:2px;height:100%;position:absolute;background:#243f3d;top:0;pointer-events:none}
+
+/* Release tab */
+#tabs button{padding-left:2px;padding-right:2px}
+#replan{width:100%;margin-bottom:8px;font-variant-numeric:tabular-nums}
+.stacked{margin:12px 0 4px}
+.stacked button{padding:9px 4px;font-size:.82rem;white-space:nowrap}
+#autolist{margin-top:12px}
+#proposals .right,#fields .incident .right{white-space:nowrap;font-size:.84rem}
+#proposals .icon{color:var(--green);border:1px solid var(--b);margin-left:8px}
+.right small.bad{color:#b24c37}
+.parents{margin-top:9px}
