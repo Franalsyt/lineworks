@@ -122,6 +122,34 @@ test("jobs offered in the queue can be moved", async (t) => {
   }
 });
 
+test("every line can be chosen in Compare and on the floor", async (t) => {
+  const app = await open(t);
+  for (const [scene, lines] of [
+    [0, 3],
+    [5, 4],
+  ]) {
+    await app.scene(scene);
+    await app.press("view:3");
+    const count = () =>
+      app.page.evaluate(() => document.querySelectorAll('[data-action^="traceLine"]').length);
+    assert.equal(await count(), lines);
+    for (let line = 0; line < lines; line++) {
+      await app.press("traceLine:" + line);
+      await app.press("tab:2");
+      await app.healthy(`scenario ${scene}, line ${line} in Compare`);
+    }
+    await app.press("view:0");
+  }
+  await app.press("tab:0");
+  await app.page.waitForSelector(".tag strong", { state: "attached" });
+  await app.page.evaluate(() => document.querySelectorAll(".tag")[3].click());
+  const chosen = await app.page.evaluate(
+    () => document.querySelector('#fields [data-action="line:3"]')?.className,
+  );
+  assert.equal(chosen, "selected");
+  await app.healthy("the label of hand packing");
+});
+
 test("a sequence can be made and cleared, once", async (t) => {
   const app = await open(t);
   await app.scene(5);

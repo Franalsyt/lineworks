@@ -1,7 +1,7 @@
-import { LINE_NAMES, UNITS } from "../engine/catalog.js";
+import { UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { DAY, STORE_NAMES } from "./format.js";
-import { secondsIntoDay, state, storesOf } from "./state.js";
+import { lineNames, secondsIntoDay, state, storesOf } from "./state.js";
 import { daySelect, legend, segments, sheet } from "./parts.js";
 
 export function stockPlot(store, large = false) {
@@ -62,7 +62,7 @@ export function inventorySheet() {
   return sheet(
     "Inventory · " + stores.map((store) => STORE_NAMES[store]).join(" and "),
     '<div class="intraday">' +
-      segments("traceLine", LINE_NAMES, state.line) +
+      segments("traceLine", lineNames(), state.line) +
       stores
         .map(
           (store) =>

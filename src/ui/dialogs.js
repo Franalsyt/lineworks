@@ -610,10 +610,6 @@ export function storeDialog(store) {
 }
 
 export function onFloorPick(hit) {
-  if (state.playing) {
-    stopPlayback();
-    renderTimeline();
-  }
   if (hit.order) {
     return orderDialog(hit.order);
   }
@@ -621,13 +617,17 @@ export function onFloorPick(hit) {
     if (hit.board === 4) {
       return eventsDialog(2);
     }
+    if (state.playing) {
+      stopPlayback();
+      renderTimeline();
+    }
     state.tab = 3;
     return renderDesk();
   }
   if (typeof hit == "object") {
     return unitDialog(hit);
   }
-  if (hit >= 1 && hit <= 3) {
+  if (hit >= 1 && hit <= state.now.stations.length) {
     return selectLine(hit - 1);
   }
   const store = pickedStore(hit);
