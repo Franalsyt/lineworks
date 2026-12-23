@@ -64,7 +64,7 @@ import {
 } from "./run.js";
 import { packGames, unpackGames } from "./savefile.js";
 import { batchAction } from "./batches.js";
-import { boardAction, boardChange, listenToDrags } from "./board.js";
+import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
@@ -632,6 +632,7 @@ export function handleAction(command) {
 
 export function bindEvents() {
   listenToDrags(document);
+  dialogEl.addEventListener("close", dropPlans);
   document.addEventListener("change", async (event) => {
     const field = event.target;
     const path = field.dataset.key;

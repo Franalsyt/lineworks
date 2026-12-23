@@ -254,7 +254,8 @@ export function boardSheets() {
 }
 
 let plan = null; // the change being previewed
-let plans = [];
+let plans = []; // those being compared, "Now" first; dropped when the dialog closes
+let search = null; // { t, tried, done }: how far the comparison is
 
 function preview(decisions, title, done) {
   const t = state.time;
@@ -271,8 +272,8 @@ function preview(decisions, title, done) {
   showPreview(before, run, decisions, title, done);
 }
 
-/** `done` says what happened once the player applies it. */
-function showPreview(before, run, decisions, title, done) {
+/** `done` says what happened once the player applies it. A plan from the list leads back to the list. */
+function showPreview(before, run, decisions, title, done, listed = false) {
   plan = { decisions, done };
   const change = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
   const hours = (value) => formatNumber(Math.round(value * 10) / 10) + " h";
@@ -285,7 +286,11 @@ function showPreview(before, run, decisions, title, done) {
         (state.config.plant ? change("Cleaning", "clean", hours) : ""),
     ) +
       promiseList(movedPromises(before, run, state.time)) +
-      dialogActions(button("closeDialog", "Cancel", "link"), "applyPlan", "Apply"),
+      dialogActions(
+        listed ? button("backToPlans", "Back to plans", "link") : button("closeDialog", "Cancel", "link"),
+        "applyPlan",
+        "Apply",
+      ),
   );
 }
 
@@ -305,7 +310,54 @@ function shiftJob(line, no, place) {
   );
 }
 
-/** Plays every plan one by one; the page stays usable in between. */
+function openPlans() {
+  openDialog(
+    "Compare plans",
+    '<div id="planList"><p class="small" id="planNote"></p><div id="planTable"></div></div>',
+    "wide",
+  );
+  drawPlans();
+}
+
+/** Draws the list if it is on the screen. What did not change stays, so that a click is never lost. */
+function drawPlans() {
+  if (!byId("planList")) {
+    return;
+  }
+  const { plant } = state.config;
+  const fewest = Math.min(...plans.map(({ run }) => run.kpi.late));
+  const best = plans.findIndex(({ run }) => run.kpi.late === fewest);
+  const look = (k, className) =>
+    button("usePlan:" + k, "Look", (k === best ? "primary " : "link ") + className);
+  byId("planNote").textContent =
+    `Each plan is played by the simulator from ${timestamp(search.t).slice(0, -3)}. ` +
+    (search.done
+      ? "Finished. The search result is a good plan, not a proven best one."
+      : "Working · " + search.tried);
+  const html = table(
+    ["Plan", "On time", "Late", ...(plant ? ["Cleaning"] : []), ""],
+    plans.map(({ name, run, decisions }, k) =>
+      tableRow(
+        [
+          (name === "Search" ? "Search: best rule plus moved jobs" : name) +
+            (decisions ? look(k, "below") : ""),
+          percent(run.kpi.service),
+          formatNumber(run.kpi.late) + (run.kpi.late === fewest ? " " + chip("Fewest", "ok") : ""),
+          ...(plant ? [Math.round(run.kpi.clean) + " h"] : []),
+          decisions ? look(k, "beside") : "",
+        ],
+        decisions ? "usePlan:" + k : "",
+        k === best ? "active" : "",
+      ),
+    ),
+  );
+  if (byId("planTable").shown !== html) {
+    byId("planTable").innerHTML = html;
+    byId("planTable").shown = html;
+  }
+}
+
+/** Plays every plan one by one, also while one of them is looked at; the page stays usable in between. */
 function comparing() {
   const t = state.time;
   const { opening, decisions } = currentGame();
@@ -313,41 +365,34 @@ function comparing() {
   const before = runGame({ opening, decisions: kept });
   const steps = comparePlans({ opening, decisions: kept }, t);
   plans = [{ name: "Now", run: before, decisions: null }];
+  search = { t, tried: 0, done: false };
   const session = plans;
-  openDialog("Compare plans", '<div id="planList"></div>');
+  const progress = search;
+  openPlans();
   const started = Date.now();
-  let tried = 0;
   const next = () => {
-    if (!dialogEl.open || !byId("planList") || plans !== session) {
+    if (plans !== session) {
       return;
     }
     const { value, done } = Date.now() - started < 30000 ? steps.next() : { done: true };
-    tried++;
+    progress.tried++;
+    progress.done = done;
     if (value) {
       plans.push(value);
     }
-    const best = Math.min(...plans.map(({ run }) => run.kpi.late));
-    byId("planList").innerHTML =
-      note(
-        `Each plan is played by the simulator from ${timestamp(t)}. ${done ? "Finished. The search result is a good plan, not a proven best one." : "Working · " + tried}`,
-      ) +
-      table(
-        ["Plan", "On time", "Late", ...(opening.plant ? ["Cleaning"] : []), ""],
-        plans.map(({ name, run, decisions: extra }, k) =>
-          tableRow([
-            name === "Search" ? "Search: best rule plus moved jobs" : name,
-            percent(run.kpi.service),
-            formatNumber(run.kpi.late) + (run.kpi.late === best ? " " + chip("Fewest", "ok") : ""),
-            ...(opening.plant ? [Math.round(run.kpi.clean) + " h"] : []),
-            extra ? button("usePlan:" + k, "Look", "link") : "",
-          ]),
-        ),
-      );
+    drawPlans();
     if (!done) {
       setTimeout(next, 15);
     }
   };
   setTimeout(next, 15);
+}
+
+/** Once the dialog is closed the clock can move and the plant can change, so its plans are over. */
+export function dropPlans() {
+  if (!dialogEl.open) {
+    plans = [];
+  }
 }
 
 /** True if the action belonged to the board. */
@@ -373,7 +418,10 @@ export function boardAction(action, first, rest) {
       decisions.map(({ t, ...entry }) => entry),
       name,
       "Plan applied",
+      true,
     );
+  } else if (action === "backToPlans") {
+    openPlans();
   } else if (action === "applyPlan") {
     decide(clone(plan.decisions), plan.done);
   } else if (action === "closeDialog") {

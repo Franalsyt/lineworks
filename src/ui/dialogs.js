@@ -41,12 +41,13 @@ export function toast(message) {
   toastTimer = setTimeout(() => (byId("toast").className = "toast"), 3400);
 }
 
-export function openDialog(title, content) {
+export function openDialog(title, content, className = "") {
   if (state.playing) {
     stopPlayback();
     renderTimeline();
   }
   dialogEl.innerHTML = `<div class="heading"><h2>${title}</h2>${iconButton("close", "X", "Close")}</div>${content}`;
+  dialogEl.className = className;
   if (!dialogEl.open) {
     dialogEl.showModal();
   }
