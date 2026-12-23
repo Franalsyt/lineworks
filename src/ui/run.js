@@ -174,10 +174,10 @@ export function decide(decision, message, confirmed = false) {
     showChange(kpi);
     refreshAll();
     const later = lastMoved().list.filter((entry) => entry.later).length;
-    toast(
-      `${message}. ${resultText(kpi, state.run.kpi)}` +
-        (later ? ` ${later} ${later === 1 ? "promise" : "promises"} later, see Schedule.` : ""),
-    );
+    toast(message + ". " + resultText(kpi, state.run.kpi), {
+      undo: "Undo",
+      ...(later && { promises: `See ${later} later ${later === 1 ? "promise" : "promises"}` }),
+    });
     if (decision.type === "replan" && state.run.issues.length) {
       issuesDialog();
     }

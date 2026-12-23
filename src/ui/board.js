@@ -287,7 +287,9 @@ export function boardSheets() {
         button("comparePlans", "Compare plans", "secondary") +
         "</div>",
     ) +
-    (moved ? sheet("Promises moved by your decision of " + timestamp(moved.t), promiseList(moved.list)) : "")
+    (moved
+      ? `<div id="promises">${sheet("Promises moved by your decision of " + timestamp(moved.t), promiseList(moved.list))}</div>`
+      : "")
   );
 }
 

@@ -34,11 +34,23 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 
 let toastTimer;
 
-export function toast(message) {
+/** A short message. `actions` offers buttons in it: { action: label }. */
+export function toast(message, actions = {}) {
+  const box = byId("toast");
+  const hide = () => (box.className = "toast");
   clearTimeout(toastTimer);
-  byId("toast").textContent = message;
-  byId("toast").className = "toast show";
-  toastTimer = setTimeout(() => (byId("toast").className = "toast"), 3400);
+  const text = document.createElement("span");
+  text.textContent = message; // it can hold imported names
+  const buttons = Object.entries(actions).map(([action, label]) => {
+    const link = document.createElement("button");
+    link.dataset.action = action;
+    link.textContent = label;
+    link.onclick = hide;
+    return link;
+  });
+  box.replaceChildren(text, ...buttons);
+  box.className = "toast show";
+  toastTimer = setTimeout(hide, buttons.length ? 8000 : 5000);
 }
 
 export function openDialog(title, content, className = "") {

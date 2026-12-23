@@ -80,6 +80,8 @@ function isFull() {
 
 let scrubbing = false;
 
+let discarded = null; // { draft, config }: the edits thrown away last, and the data they belong to
+
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
     if (path === "edit.m") {
@@ -341,10 +343,10 @@ export function handleAction(command) {
     showView(3);
     return;
   }
-  if (action === "late") {
+  if (action === "late" || action === "promises") {
     dialogEl.close();
     showView(1);
-    byId("lateOrders").scrollIntoView({ block: "start" });
+    byId(action === "late" ? "lateOrders" : "promises")?.scrollIntoView({ block: "start" });
     return;
   }
   if (action === "line") {
@@ -550,8 +552,17 @@ export function handleAction(command) {
     return;
   }
   if (action === "discard") {
+    discarded = { draft: state.draft, config: state.config };
     state.draft = clone(state.config);
     renderDesk(true);
+    toast("Edits discarded", { bringBack: "Bring back" });
+    return;
+  }
+  if (action === "bringBack") {
+    if (discarded?.config === state.config) {
+      state.draft = discarded.draft;
+      renderDesk(true);
+    }
     return;
   }
   if (action === "scenarios") {
@@ -749,6 +760,14 @@ export function bindEvents() {
     }
   });
   document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z") {
+      const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName);
+      if (!dialogEl.open && !typing && state.decisions.length) {
+        event.preventDefault();
+        undoDecision();
+      }
+      return;
+    }
     if (
       dialogEl.open ||
       state.view > 1 ||

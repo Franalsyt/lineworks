@@ -707,7 +707,7 @@ export function renderDesk(keepPlace = false) {
 export function renderPending() {
   const edited = !sameData(state.config, state.draft);
   byId("pending").innerHTML = edited
-    ? ICONS.CircleAlert + " Edits pending" + button("discard", "Undo", "link")
+    ? ICONS.CircleAlert + " Edits pending" + button("discard", "Discard edits", "link")
     : "";
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";

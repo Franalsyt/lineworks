@@ -189,7 +189,10 @@ dialog .material.selected{border-color:var(--green);background:#f0fbf7}
 dialog .actions .link{margin-right:auto}
 dialog .heading{gap:10px;margin-bottom:16px}
 .toast{position:fixed;left:calc((100vw - var(--rail))/2);bottom:128px;border-radius:11px;padding:13px 18px;font-size:.9rem;background:#173d35;color:white;max-width:90vw;box-shadow:0 3px 16px #163b4122;z-index:9;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;opacity:0;pointer-events:none}
-.toast.show{opacity:1;transform:translate(-50%,0)}
+.toast.show{opacity:1;transform:translate(-50%,0);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+.toast button{background:none;color:#9fe8d2;font-weight:640;text-decoration:underline;text-underline-offset:3px;min-height:26px}
+.toast.show button{pointer-events:auto}
+.toast:not(.show) button{visibility:hidden}
 #report{padding:clamp(18px,2.25vw,40px);overflow:auto;background:#f4f8f6;scrollbar-width:thin}
 #report h1{font-size:1.65rem;font-weight:650}
 #report .heading{margin-bottom:18px}
