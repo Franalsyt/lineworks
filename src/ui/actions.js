@@ -1,5 +1,7 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
+import { prepareConfig } from "../engine/prepare.js";
+import { createScenario } from "../engine/scenarios.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -86,7 +88,14 @@ let scrub = null; // { x, y, active }: a pointer that went down on the day bars
 let discarded = null; // { draft, config }: the edits thrown away last, and the data they belong to
 
 /** True if another scenario would throw away something the player made. Checkpoints stay either way. */
-const hasChanges = () => !sameData(state.draft, state.config) || !sameData(state.base, currentGame());
+function hasChanges() {
+  const fresh = { opening: prepareConfig(createScenario(state.scene)), decisions: [] };
+  return (
+    !sameData(state.draft, state.config) ||
+    !sameData(state.base, currentGame()) ||
+    !sameData(fresh, currentGame()) // their own plan, also when it is the baseline
+  );
+}
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {

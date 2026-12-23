@@ -216,6 +216,42 @@ test("a table with HTML in it is shown as text, and a session that cannot be rea
   await app.healthy("after a damaged session");
 });
 
+test("a new player gets one card, and the keyboard keeps its place", async (t) => {
+  const app = await open(t);
+  const { keyboard } = app.page;
+  const focused = () => app.page.evaluate(() => document.activeElement.dataset.action);
+  assert.match(await app.dialog(), /Welcome to Lineworks/);
+  await app.page.reload();
+  await app.page.waitForSelector("#seek");
+  assert.equal(await app.dialog(), "");
+
+  await app.page.focus('[data-action="step:limits.1:60"]');
+  await keyboard.press("Enter");
+  await keyboard.press("Enter");
+  assert.equal(await app.page.inputValue('[data-key="limits.1"]'), "840");
+  assert.equal(await focused(), "step:limits.1:60");
+  await app.press("discard");
+  await app.press("bringBack");
+  assert.equal(await app.page.inputValue('[data-key="limits.1"]'), "840");
+
+  await app.press("scenarios");
+  await app.press("scene:4");
+  assert.match(await app.dialog(), /Leave Sandbox\?/);
+  await keyboard.press("Enter"); // Cancel has the focus
+  assert.equal(await app.page.inputValue('[data-key="limits.1"]'), "840");
+  await app.press("discard");
+
+  await app.press("view:1");
+  await app.page.focus('[data-action^="shift:"]');
+  await keyboard.press("Enter");
+  assert.equal(await focused(), "applyPlan");
+  await keyboard.press("Enter");
+  assert.equal(await app.decisions(), 1);
+  await keyboard.press("Control+z");
+  assert.equal(await app.decisions(), 0);
+  await app.healthy("after the keyboard");
+});
+
 /** Presses random buttons and changes random fields. Nothing may break, and a reload keeps the game. */
 test("random clicks never break the page", async (t) => {
   const seeds = (process.env.CLICKERS ?? "11,12,13").split(",").map(Number);
