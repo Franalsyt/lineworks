@@ -18,8 +18,10 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
  * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
  *
- * With `config.site` deliveries do not enter the stores by themselves: site.js keeps the trucks and
- * the forklifts that bring them in. Without it nothing of that exists.
+ * With `config.site` goods do not enter or leave the stores by themselves: site.js keeps the trucks,
+ * the dock and the forklifts. Of a customer order, `left` is then what is still to be picked from the
+ * rack, `arrived` what the customer has, `onTime` the part of it that came by the due day, and `late`
+ * the rest, set at the end of that day. Without a site nothing of that exists.
  *
  * There are two ways in:
  * - simulate(config): fully automatic, exactly the results of the original app.
@@ -107,6 +109,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
   const staging = [];
   const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
+  const rented = mats.map(() => 0); // places on top of the store's own
   const resting = []; // { unit, turn }: waiting after the last operation
   const rested = new Map(); // those whose wait is over, per way out
   let turns = 0;
@@ -118,10 +121,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   let packed = 0;
   let steps = 0;
   let lastUnit = 0;
+  const capOf = (material) => (limits[material] ?? Infinity) + rented[material];
   const freeSpace = (material) =>
     limits[material] == null
       ? Infinity
-      : Math.max(0, round6(limits[material] - stock[material] - quarantine[material] - incoming[material]));
+      : Math.max(0, round6(capOf(material) - stock[material] - quarantine[material] - incoming[material]));
   const addLot = (material, qty, lot, index = 0) => {
     if (qty > EPS) {
       lots[material].push({ lot, q: qty, index });
@@ -179,7 +183,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       addLot(material, qty, lot, index);
     }
     stock[material] = round6(stock[material] + qty);
-    if (stock[material] < -EPS || stock[material] > (limits[material] ?? Infinity) + EPS) {
+    if (stock[material] < -EPS || stock[material] > capOf(material) + EPS) {
       throw Error("Inventory outside limits for " + MATERIAL_NAMES[material]);
     }
     const movement = {
@@ -241,17 +245,34 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
     }
   }
+  const staff = []; // with a site, how many people and forklifts are paid from when on
+  function noteStaff() {
+    const { forklifts, repair } = planner.site();
+    const entry = { t: now, crew: plantNow().crew, forklifts, teams: repair.teams };
+    const last = staff.at(-1);
+    if (["crew", "forklifts", "teams"].some((key) => last?.[key] !== entry[key])) {
+      staff.push(entry);
+    }
+  }
+  if (config.site) {
+    noteStaff();
+  }
   const site =
     config.site &&
     createSite({
       settings: planner.site,
       now: () => now,
+      sales,
       trucks,
+      stock,
       limits,
       freeSpace,
+      rented,
       incoming,
       openDay: (day) => day % 7 < 5 || LINES.some((_, line) => openHours(line, day) > 0),
+      moveStock,
       postReceipt,
+      postReturn,
     });
   /** A pallet of a delivery is in its store: only now it is stock. */
   function postReceipt(entry, qty, done) {
@@ -262,6 +283,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     if (done) {
       receipt.finish = today;
       receipt.finishAt = now;
+    }
+    fillReservations();
+  }
+  /** A pallet that a customer sent back is in the rack again, with the lots it was made of. */
+  function postReturn({ m, src }, no) {
+    for (const { lot, index, q } of src) {
+      moveStock(m, q, "Returned", no, lot, index);
     }
     fillReservations();
   }
@@ -291,7 +319,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
     }
     if (site && items.length) {
-      site.receive(pallets, items);
+      site.arrive("Inbound", pallets, items);
     } else if (items.length) {
       const truck = trucks.at(-1);
       if (truck?.t === now && truck.kind === "Inbound") {
@@ -328,6 +356,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         stock[material] +
         quarantine[material] +
         openSupply +
+        (site ? site.returning(material) : 0) +
         planner.declinedQty(material) +
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
       if (
@@ -354,12 +383,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     receiveTrucks();
   }
-  /** Free stock now, including opening stock still staged at the dock. */
+  /** Free stock now, including opening stock still staged at the dock and packs that came back. */
   const onHand = () =>
     mats.map((_, material) =>
       round6(
         stock[material] +
           quarantine[material] +
+          (site ? site.returning(material) : 0) +
           sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
       ),
     );
@@ -392,6 +422,21 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     backlog = sum(sales, (sale) => (sale.d <= today ? sale.left : 0));
     unloadStaging();
+  }
+  /** With a site, what counts for a customer is what has arrived, not what has left. */
+  function closeDay() {
+    for (const sale of sales) {
+      const open = minus(sale.q, sale.arrived ?? 0);
+      if (sale.d === today) {
+        sale.late = open;
+        lateQty += open;
+      }
+      if (open <= EPS) {
+        sale.finished ??= today; // it all arrived, or the player cut the order to what had
+      }
+    }
+    ({ onTime: onTimeQty, delivered } = site.totals);
+    backlog = sum(sales, (sale) => (sale.d <= today ? minus(sale.q, sale.arrived ?? 0) : 0));
   }
   const shiftStart = (line, day) => day * DAY + Math.min(6, 24 - openHours(line, day)) * HOUR;
   const shiftEnd = (line, day) => shiftStart(line, day) + openHours(line, day) * HOUR;
@@ -1081,7 +1126,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       usage,
     });
     let history = "";
-    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits] : [])]) {
+    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits, site.doors] : [])]) {
       history = hashText(
         history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)),
       );
@@ -1118,7 +1163,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const morning = Math.min(dayStart + 6 * HOUR, ...opens);
     const shipping = Math.min(dayEnd - 0.01, Math.max(dayStart + 17 * HOUR, ...closes));
     let received = false;
-    let shipped = false;
+    let shipped = !!site; // with a site, trucks take the packs at their own hours
     lineStats = LINES.map((_, line) => ({
       jobs: [],
       wait: [],
@@ -1137,7 +1182,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
     const decide = ({ type, orders: numbers, order, d, q, config: next, line, rule: wanted, action }) => {
       planner.at(now, today, received);
-      const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });
+      const replan = (options) =>
+        planner.replan({ onHand: onHand(), shipped: site ? !site.pending() : shipped, ...options });
       if (type === "place") {
         numbers.forEach(planner.place);
       } else if (type === "move") {
@@ -1148,6 +1194,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         replan({ why: "Rejected " + numbers.join(", ") });
       } else if (type === "replan") {
         replan({ next, forgetRejected: true, why: "Replanned" });
+        if (site) {
+          noteStaff();
+        }
       } else if (type === "close") {
         closeJob(order);
         replan({ why: "Closed " + order });
@@ -1366,8 +1415,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       now = nextTime;
     }
+    if (site) {
+      closeDay();
+    }
     snapshots.push({
       stock: [...stock],
+      ...(site && { dock: mats.map((_, material) => site.onDock(material)) }),
       quality: [...inspection],
       ...(qualityNow() && { quarantine: [...quarantine] }),
       held: [...held],
@@ -1412,6 +1465,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     return series[material][k]?.inTest ?? 0;
   }
+  /** The truck to show at the door. With a site others can wait in the yard at the same time. */
+  function truckAt(time) {
+    const isHere = (visit) => time >= visit.in && time < visit.out;
+    if (!site) {
+      return trucks.find(isHere);
+    }
+    const atDoor = site.doors.find(({ a, b }) => a <= time && time < (b ?? Infinity));
+    const here = trucks.filter(isHere);
+    return here.find(({ no }) => no === atDoor?.no) ?? here.find(({ kind }) => kind === "Outbound");
+  }
+  const siteAt = (time) => site.at(time, staff.findLast(({ t }) => t <= time).forklifts);
   function stateAt(time) {
     time = Math.min(HORIZON - 1e-4, Math.max(0, time));
     const stations = periods.map((list, line) => {
@@ -1451,7 +1515,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     });
     const index = upper(movements, time, "t");
     const last = movements[index - 1];
-    const truck = trucks.find((visit) => time >= visit.in && time < visit.out);
+    const truck = truckAt(time);
     return {
       t: time,
       stations,
@@ -1477,7 +1541,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     iterations: steps,
     slots: belts.map((belt) => belt.slots),
     events: movements,
-    ...(site && { moves: site.moves, waits: site.waits }),
+    ...(site && {
+      moves: site.moves,
+      waits: site.waits,
+      doors: site.doors,
+      pickups: site.pickups(),
+      siteAt,
+    }),
   };
   const totalSales = sum(sales, (sale) => sale.q);
   const service = totalSales ? round6((100 * onTimeQty) / totalSales) : null;
@@ -1516,9 +1586,14 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   if (qualityNow()) {
     Object.assign(kpi, { rejected, scrapped: sum(batches, (batch) => batch.scrapped ?? 0) });
   }
+  if (site) {
+    const came = trucks.filter(({ kind }) => kind === "Outbound").length;
+    Object.assign(kpi, { returned: site.totals.returned, trucks: came });
+  }
   const result = {
     des,
     ...(qualityNow() && { batches }),
+    ...(site && { staff }),
     snap: snapshots,
     plan,
     req: requirements,

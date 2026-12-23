@@ -692,7 +692,8 @@ export function createPlanner(config, { numbered = false } = {}) {
         const entry = [...sales, ...reservations].find((candidate) => candidate.id === id);
         const used = entry ? minus(entry.q, entry.left) : 0;
         if (used > EPS && (!line || line.type !== was.type || line.m !== was.m || line.q < used - EPS)) {
-          refuse(name(was) + " has already used " + formatNumber(used) + " " + UNITS[was.m] + ".");
+          const what = site && was.type === 0 ? "been picked: " : "used ";
+          refuse(name(was) + " has already " + what + formatNumber(used) + " " + UNITS[was.m] + ".");
         }
       } else {
         const record = find(id);
