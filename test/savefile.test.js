@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { defaultMonths } from "../src/engine/months.js";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
@@ -334,4 +335,48 @@ test("a buffer is saved and comes back; one bad value in any field is refused", 
     damage(saved.pool[saved.game.opening]);
     assert.throws(() => unpackGames(saved), /Not a valid/, name);
   }
+});
+
+test("kept plans and the month plan are saved and come back; one bad value in any field is refused", () => {
+  const opening = worldOpening();
+  const game = { opening, decisions: [] };
+  const other = structuredClone(opening);
+  other.mats[4].ss = 1500;
+  const months = defaultMonths();
+  Object.assign(months[1], { make: 25000, hours: 10.5 });
+  const all = { game, base: game, checkpoints: [], imports: [], policies: [other, opening], months };
+  const packed = () => JSON.parse(JSON.stringify(packGames(all)));
+  assert.deepEqual(unpackGames(packed()), all);
+  assert.equal(packed().pool.length, 2, "a kept plan that is the opening is stored once");
+  const without = packGames({ ...all, policies: [], months: null });
+  assert.ok(!("policies" in without) && !("months" in without));
+  assert.deepEqual(Object.keys(unpackGames(without)).sort(), ["base", "checkpoints", "game", "imports"]);
+
+  const refused = (change, name) => {
+    const saved = packed();
+    change(saved);
+    assert.throws(() => unpackGames(saved), /Not a valid Lineworks file/, name);
+  };
+  const values = {
+    volume: [-1, 200001, 0.5, "21000", null],
+    make: [-1, 200001, 0.5, "21000"],
+    mix: [-1, 101, 84.5, "85", null],
+    hours: [0.5, 24.5, 10.25, "10", null],
+    crew: [0, 61, 1.5, "6", null],
+  };
+  assert.deepEqual(Object.keys(values), Object.keys(months[0]));
+  for (const [field, list] of Object.entries(values)) {
+    list.forEach((value) => refused(({ months }) => (months[4][field] = value), field + " " + value));
+    refused(({ months }) => delete months[4][field], field + " missing");
+  }
+  refused(({ months }) => (months[0].more = 1), "a field too many");
+  refused(({ months }) => months.pop(), "a month too few");
+  refused(({ months }) => months.push(months[0]), "a month too many");
+  for (const value of [null, {}, "months", [1, 2, 3, 4, 5]]) {
+    refused((saved) => (saved.months = value), "months " + JSON.stringify(value));
+  }
+  for (const value of [null, {}, 1, [0, 0, 0], [9], ["0"], [-1], [null], [0.5]]) {
+    refused((saved) => (saved.policies = value), "policies " + JSON.stringify(value));
+  }
+  refused(({ pool, policies }) => (pool[policies[0]].mats[4].ss = "1500"), "a kept plan with a text in it");
 });

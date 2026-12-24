@@ -34,8 +34,9 @@ const assertValid = (ok) => {
 /**
  * What a save file and the browser session hold. A checkpoint repeats the opening data and the
  * decisions before it, so each of those is stored once, in `pool`, and referred to by index.
+ * `policies` are kept plans, `months` the rows of the month plan. Both are left out when there are none.
  */
-export function packGames({ game, base, checkpoints, imports = [] }) {
+export function packGames({ game, base, checkpoints, imports = [], policies = [], months = null }) {
   const pool = [];
   const indexes = new Map();
   const put = (value) => {
@@ -53,7 +54,12 @@ export function packGames({ game, base, checkpoints, imports = [] }) {
     ),
   });
   const saved = { v: 5, game: pack(game), base: pack(base), checkpoints: checkpoints.map(pack), pool };
-  return imports.length ? { ...saved, imports } : saved;
+  return {
+    ...saved,
+    ...(imports.length && { imports }),
+    ...(policies.length && { policies: policies.map(put) }),
+    ...(months && { months }),
+  };
 }
 
 /** Reads and checks version 5, or version 4 from before decisions existed. Throws if invalid. */
@@ -98,8 +104,14 @@ export function unpackGames(saved) {
   const imports = saved.imports ?? [];
   assertValid(Array.isArray(imports) && imports.length <= 10);
   imports.forEach(checkImport);
+  const { policies, months } = saved;
+  assertValid(policies === undefined || (Array.isArray(policies) && policies.length <= 2));
+  assertValid(months === undefined || (Array.isArray(months) && months.length === 5));
+  months?.forEach(checkMonth);
   return {
     imports,
+    ...(policies && { policies: policies.map(config) }),
+    ...(months && { months }),
     game: unpack(saved.game),
     base: unpack(saved.base),
     checkpoints: saved.checkpoints.map((point) => {
@@ -361,6 +373,15 @@ function checkWorld({ world, site, orders }) {
     has(stop, "line t");
     assertValid(whole(stop.line, 1, 2) && whole(stop.t, k ? stops[k - 1].t : 0, 28 * DAY - 1));
   });
+}
+
+/** One row of the month plan; see months.js. */
+function checkMonth(row) {
+  has(row, "volume make mix hours crew");
+  const { volume, make, mix, hours, crew } = row;
+  assertValid(whole(volume, 0, 200000) && (make === null || whole(make, 0, 200000)));
+  assertValid(whole(mix, 0, 100) && between(hours, 1, 24) && Number.isInteger(2 * hours));
+  assertValid(whole(crew, 1, 60));
 }
 
 /** A plain number from 0. Missing values and texts are not. */
