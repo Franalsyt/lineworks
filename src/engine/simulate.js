@@ -1,5 +1,5 @@
 import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
-import { costs } from "./costs.js";
+import { costs, customerBill } from "./costs.js";
 import { createPlanner } from "./planning.js";
 import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
@@ -80,6 +80,10 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
       ...replans.map((replan) => ({ t: replan.t, config: replan.config })),
     ];
     factory.kpi.siteCost = costs(factory).total;
+    if (opening.customers) {
+      factory.kpi.revenue = sum(customerBill(factory), ({ revenue }) => revenue);
+      factory.kpi.margin = round6(factory.kpi.revenue - factory.kpi.siteCost);
+    }
   }
   return factory;
 }
@@ -1622,6 +1626,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       late: lateQty,
       delivered,
       backlog,
+      ...(config.customers && {
+        owed: config.customers.map((_, c) =>
+          sum(sales, (sale) =>
+            (sale.c ?? 0) === c && sale.d <= today ? minus(sale.q, sale.arrived ?? 0) : 0,
+          ),
+        ),
+      }),
       wip: belts.map((belt) => belt.queue.length),
       staged: staging.map((entry) => ({ m: entry.m, q: entry.q })),
     });

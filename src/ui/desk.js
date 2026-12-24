@@ -1,4 +1,5 @@
 import {
+  CUSTOMER_NAMES,
   DISPATCH_RULES,
   FLAVOURS,
   ELEMENT_NAMES,
@@ -14,6 +15,7 @@ import { byLevel, dayCode, formatNumber, salesAt } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
+import { customerName } from "./customers.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, pad2, timestamp } from "./format.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
@@ -417,6 +419,7 @@ export function materialTab() {
 
 /** In a world: the customer orders that have come in by now, the newest first. Redrawn with the clock. */
 export function customerOrders() {
+  const { customers } = state.config;
   const orders = salesAt(state.run, state.time).filter(
     ({ m, known }) => known !== undefined && (state.orderFilter < 0 || m === state.orderFilter),
   );
@@ -424,9 +427,9 @@ export function customerOrders() {
     ["Order", "Came in", "Due", "Packs"],
     orders
       .sort((a, b) => b.known - a.known || a.d - b.d)
-      .map(({ id, known, m, d, q }) =>
+      .map(({ id, known, m, d, q, c }) =>
         tableRow([
-          `<b>${id}</b><br><small>${MATERIALS[m].flavour}</small>`,
+          `<b>${id}</b><br><small>${customers ? customerName({ c }) + ", " + MATERIALS[m].flavour.toLowerCase() : MATERIALS[m].flavour}</small>`,
           timestamp(known).slice(0, -3),
           dayCode(d),
           formatNumber(q),
@@ -437,6 +440,7 @@ export function customerOrders() {
 }
 
 export function ordersTab() {
+  const { customers } = state.draft;
   const rows = state.draft.orders
     .map((order, index) => ({ ...order, i: index }))
     .filter(
@@ -462,7 +466,7 @@ export function ordersTab() {
       .map((order) =>
         button(
           "edit:" + order.i,
-          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}${order.id ? " · " + order.id : ""}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
+          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}${customers && order.type === 0 ? " · " + customerName(order) : ""}${order.id ? " · " + order.id : ""}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
           "listitem",
         ),
       )
@@ -569,16 +573,67 @@ function missedField() {
   );
 }
 
+/** With customers: who gets packs first, and what each one pays and asks. */
+function customerFields() {
+  const { customers, orders } = state.draft;
+  if (!customers) {
+    return "";
+  }
+  const number = (name, path, unit, step, min, max, jump) =>
+    numberField(name, path, unit, step, min, max, "", jump);
+  const mine = (c) => orders.filter((line) => line.type === 0 && (line.c ?? 0) === c).length;
+  return section(
+    "customerFields",
+    "Customers",
+    "Tags",
+    "<h3>Who gets packs first?</h3>" +
+      customers
+        .map((_, c) =>
+          selectField(CUSTOMER_NAMES[c], "site.rank." + c, ["First", "Second", "Third"], "", ["1", "2", "3"]),
+        )
+        .join("") +
+      note("Customers with the same turn are served by due day. The turn can change with Replan.") +
+      DIVIDER +
+      customers
+        .map(
+          ({ price }, c) =>
+            `<h3>${CUSTOMER_NAMES[c]}</h3>` +
+            Object.keys(price)
+              .map((m) =>
+                number(
+                  "Price, " + MATERIALS[m].flavour.toLowerCase(),
+                  `customers.${c}.price.${m}`,
+                  "€ / pack",
+                  0.01,
+                  0,
+                  9999,
+                  1,
+                ),
+              )
+              .join("") +
+            pair(
+              number("Late pack", `customers.${c}.late`, "€ / day", 0.01, 0, 9999, 0.5),
+              number("Missing pack", `customers.${c}.missing`, "€ each", 0.01, 0, 9999, 1),
+            ) +
+            (mine(c) ? note(`${mine(c)} orders entered by hand.`) : ""),
+        )
+        .join(DIVIDER) +
+      note("Prices and fees need Run MRP from day 1. Missing pack: not delivered by the end of D28."),
+  );
+}
+
 /** With a dock: what the player can change about it, the technicians, the power and the prices. */
 function siteFields() {
   const { line } = state;
   const at = (path) => "site." + path;
   const number = (name, path, unit, step, min, max, jump) =>
     numberField(name, at(path), unit, step, min, max, "", jump);
-  const rates = RATES.map(([key, name, unit, jump]) =>
-    number(name, "rates." + key, unit, 0.01, 0, 9999, jump),
+  const { customers } = state.draft;
+  const rates = RATES.filter(([key]) => !customers || !["late", "missing"].includes(key)).map(
+    ([key, name, unit, jump]) => number(name, "rates." + key, unit, 0.01, 0, 9999, jump),
   );
   return (
+    customerFields() +
     section(
       "siteFields",
       "Dock, repair, power",
@@ -635,7 +690,9 @@ function siteFields() {
       "Wallet",
       rates.map((_, k) => (k % 2 ? "" : pair(rates[k], rates[k + 1]))).join("") +
         note(
-          "Connection: for each kW of the power limit. Missing pack: not delivered by the end of D28. Prices change the bill, not what the plant does. They need Run MRP from day 1.",
+          "Connection: for each kW of the power limit. " +
+            (customers ? "" : "Missing pack: not delivered by the end of D28. ") +
+            "Prices change the bill, not what the plant does. They need Run MRP from day 1.",
         ),
     )
   );

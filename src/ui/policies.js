@@ -1,4 +1,5 @@
 // "Which plan is better?": plays the plans over many futures, beside the page, and shows what that says.
+import { CUSTOMER_NAMES } from "../engine/catalog.js";
 import { configAt } from "../engine/prepare.js";
 import { CAUSES } from "../engine/review.js";
 import {
@@ -12,6 +13,7 @@ import {
   describePlan,
   futures,
   inFuture,
+  measuresOf,
   refusePlans,
   sameStart,
 } from "../engine/study.js";
@@ -20,7 +22,7 @@ import { withWorld } from "../engine/world.js";
 import { button, byId, chip, dialogEl } from "./dom.js";
 import { confirmDialog, dialogActions, openDialog, toast } from "./dialogs.js";
 import { downloadTable } from "./exports.js";
-import { money, oneDecimal, percent } from "./format.js";
+import { money, oneDecimal, percent, signedMoney } from "./format.js";
 import { note, section, segments, sheet, table, tableRow } from "./parts.js";
 import { playAll } from "./player.js";
 import { renderReport, showView } from "./reports.js";
@@ -130,14 +132,15 @@ function showProgress() {
 
 // ---- The sheet ----
 
-/** Never "-€0". */
-const signedMoney = (value) => (Math.round(value) < 0 ? "-" : "") + money(Math.abs(value));
 const MEASURES = [
   ["service", "On time", percent, (value) => oneDecimal(value) + " points"],
   ["value", "Average stock value", money, signedMoney],
   ["cost", "Total cost", money, signedMoney],
+  ["margin", "Margin", signedMoney, signedMoney],
 ];
 const plus = (value, write) => (/[1-9]/.test(write(value)) && value > 0 ? "+" : "") + write(value);
+/** The rows that these cards hold. */
+const rowsOf = (cards) => MEASURES.filter(([key]) => measuresOf(cards).includes(key));
 const TONES = { [VERDICTS.better]: "ok", [VERDICTS.worse]: "bad" };
 
 /** The range as a line, with a mark at no difference. */
@@ -153,7 +156,7 @@ function rangeLine({ mean, low, high }, reach) {
 
 function verdictTable(base, others) {
   const rows = others.flatMap(({ name, mean, against }) =>
-    MEASURES.map(([key, label, format, change], k) => {
+    rowsOf(base.cards).map(([key, label, format, change], k) => {
       const pair = against[key];
       const reach = Math.max(
         ...others.flatMap((plan) => [plan.against[key].low, plan.against[key].high].map(Math.abs)),
@@ -220,6 +223,16 @@ function details({ plans }) {
       "Late packs",
       rows([...CAUSES.entries()], ({ causes }) => causes),
     ) +
+      (plans[0].mean.customers
+        ? block(
+            "Late packs per customer",
+            rows([...CUSTOMER_NAMES.entries()], ({ customers }) => customers.map(({ late }) => late)),
+          ) +
+          block(
+            "Late fees per customer",
+            rows([...CUSTOMER_NAMES.entries()], ({ customers }) => customers.map(({ fees }) => fees), money),
+          )
+        : "") +
       block(
         "Cost",
         rows(
@@ -265,7 +278,7 @@ function resultPart() {
   const told = others
     .map((plan, k) => {
       const { differs, sentences } = plan;
-      const texts = [sentences.service, sentences.why, sentences.value, sentences.cost];
+      const texts = [sentences.service, sentences.why, sentences.value, sentences.cost, sentences.margin];
       return (
         `<div class="told"><h3>${plan.name}</h3>` +
         (differs.length
@@ -356,7 +369,7 @@ function futureDialog(k, n) {
     table(
       ["", ...pair.map(({ name }) => name)],
       [
-        ...MEASURES.map(([key, label, format]) => row(label, (card) => format(card[key]))),
+        ...rowsOf(cards).map(([key, label, format]) => row(label, (card) => format(card[key]))),
         row("Late packs", ({ late }) => formatNumber(late)),
         ...CAUSES.map((cause, c) => row(cause, ({ causes }) => formatNumber(causes[c]))),
       ],
@@ -403,6 +416,7 @@ function exportCards() {
       ...card.causes,
       card.value,
       card.cost,
+      ...(card.margin === undefined ? [] : [card.revenue, card.margin]),
       ...Object.keys(COSTS).map((key) => card.lines[key]),
       ...Object.values(card.hours),
     ]),
@@ -417,6 +431,7 @@ function exportCards() {
       ...CAUSES,
       "Average stock value",
       "Total cost",
+      ...(plans[0].cards[0].margin === undefined ? [] : ["Sales", "Margin"]),
       ...Object.values(COSTS).map((label) => "Cost: " + label),
       ...Object.keys(asked.study.result().plans[0].cards[0].hours).map((key) => "Hours: " + key),
     ],

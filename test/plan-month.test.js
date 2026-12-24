@@ -48,10 +48,10 @@ test("the plan has a forecast and no customer order, and the world is future 1",
   );
 });
 
-test("the names, goals and scenarios go together, and only the last one has a world", () => {
+test("the names, goals and scenarios go together, and only the last two have a world", () => {
   assert.equal(SCENARIO_NAMES.length, SERVICE_GOALS.length);
   const withWorld = SCENARIO_NAMES.filter((_, scene) => "world" in createScenario(scene));
-  assert.deepEqual(withWorld, ["Plan the month"]);
+  assert.deepEqual(withWorld, ["Plan the month", "Who comes first"]);
 });
 
 test("in future 1 doing nothing misses the goal; a buffer or a second supplier reaches it", () => {

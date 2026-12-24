@@ -42,7 +42,7 @@ const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
  *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
  */
 export function costs(run) {
-  const { site } = run.config; // its prices are fixed for the whole run
+  const { site, customers } = run.config; // its prices are fixed for the whole run
   const { rates, power } = site;
   const amounts = Object.fromEntries(Object.keys(NAMES).map((key) => [key, times(28)]));
   const add = (key, day, amount) => (amounts[key][day] += amount);
@@ -109,7 +109,7 @@ export function costs(run) {
       }
     }
   });
-  run.snap.forEach(({ stock, dock, backlog }, day) => {
+  run.snap.forEach(({ stock, dock, backlog, owed }, day) => {
     const hours = openHours(day);
     add("people", day, hours * mostOf("crew", day) * rates.wage); // paid, worked or not
     if (day % 7 < 5 || hours > 0) {
@@ -123,7 +123,7 @@ export function costs(run) {
         add("stock", day, (stock[m] + dock[m]) * rates.hold);
       }
     });
-    add("late", day, backlog * rates.late);
+    add("late", day, customers ? sum(owed, (q, c) => q * customers[c].late) : backlog * rates.late);
   });
   for (const { kind, start } of run.repairs) {
     if (start != null) {
@@ -135,7 +135,13 @@ export function costs(run) {
       add("trucks", d, extra ? rates.extra : rates.truck);
     }
   }
-  add("missing", 27, run.kpi.backlog * rates.missing);
+  add(
+    "missing",
+    27,
+    customers
+      ? sum(run.snap.at(-1).owed, (q, c) => q * customers[c].missing)
+      : run.kpi.backlog * rates.missing,
+  );
 
   const orders = [...perOrder].map(([id, own]) => {
     const { no, m, q, posted, bom, ops, startAt } = run.orders[id - 1];
@@ -162,4 +168,28 @@ export function costs(run) {
     total,
     purchases: run.kpi.cost,
   };
+}
+
+/**
+ * What each customer brought in a finished run with customers, null without: [{ c, packs, late, arrived,
+ * open, revenue, fees }]. revenue: what has arrived by D28 at the price of this customer. fees: for late packs
+ * per evening and for packs still open at the end; they are part of costs(), not on top of it.
+ */
+export function customerBill(run) {
+  const { customers } = run.config;
+  return (
+    customers?.map(({ price, late, missing }, c) => {
+      const mine = run.sales.filter((sale) => (sale.c ?? 0) === c);
+      const open = run.snap.at(-1).owed[c];
+      return {
+        c,
+        packs: sum(mine, ({ q }) => q),
+        late: round6(sum(mine, (sale) => sale.late ?? 0)),
+        arrived: round6(sum(mine, (sale) => sale.arrived ?? 0)),
+        open,
+        revenue: round6(sum(mine, ({ m, arrived = 0 }) => arrived * price[m])),
+        fees: round6(sum(run.snap, ({ owed }) => owed[c]) * late + open * missing),
+      };
+    }) ?? null
+  );
 }

@@ -9,7 +9,7 @@ import { nextActivity, quietUntil, skipRate, walkingHome } from "../src/ui/night
 const DAY = 86400;
 
 test("every night of every scenario is skipped, and nothing on a belt moves meanwhile", () => {
-  for (let scene = 0; scene < 9; scene++) {
+  for (let scene = 0; scene < 10; scene++) {
     const run = runFactory(prepareConfig(createScenario(scene)));
     const { des } = run;
     for (let night = 1; night < 28; night++) {

@@ -1,6 +1,14 @@
-import { DISPATCH_RULES, ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import {
+  CUSTOMER_NAMES,
+  DISPATCH_RULES,
+  ELEMENT_NAMES,
+  LINE_NAMES,
+  MATERIALS,
+  SCENARIO_NAMES,
+} from "../engine/catalog.js";
 import { IMPORT_KINDS } from "../engine/imports.js";
 import { prepareConfig } from "../engine/prepare.js";
+import { sum } from "../engine/util.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
 const WORDS = [
@@ -227,14 +235,18 @@ const isRange = (pair, least, most) =>
 const RATES = "wage kwh kw forklift team repair service truck extra room hold late missing returned";
 
 /** The dock, trucks, technicians and power. See addSite() in scenarios.js for what each value means. */
-function checkSite(site, { plant, mats, shifts, limits }) {
+function checkSite(site, { plant, mats, shifts, limits, customers }) {
   if (site === undefined) {
     return;
   }
   const all = (list, length, test) => Array.isArray(list) && list.length === length && list.every(test);
   const hours = (pair) => all(pair, 2, (hour) => whole(hour, 0, 24)) && pair[0] < pair[1];
   assertValid(plant && mats.length === 11 && shifts.length === 4);
-  has(site, "lanes pallet forklifts minutes hours pickup delivery returns repair power rates");
+  has(
+    site,
+    "lanes pallet forklifts minutes hours pickup delivery returns repair power rates" +
+      (customers ? " rank" : ""),
+  );
   const { pickup, delivery, returns, repair, power, rates } = site;
   has(pickup, "come stay extra room missed");
   has(delivery, "drive window early");
@@ -242,6 +254,7 @@ function checkSite(site, { plant, mats, shifts, limits }) {
   has(repair, "teams after hours service");
   has(power, "limit needs");
   has(rates, RATES);
+  assertValid(!customers || all(site.rank, CUSTOMER_NAMES.length, (turn) => whole(turn, 1, 3)));
   assertValid(whole(site.lanes, 1, 24) && whole(site.forklifts, 1, 4) && hours(site.hours));
   assertValid(between(site.minutes, 1, 60) && 2 * site.minutes <= 60 * pickup.stay);
   const onPallets = (m) => MATERIALS[m].finished || MATERIALS[m].level === 3;
@@ -321,14 +334,18 @@ function checkBuffer({ mrp, source, buffer }, material) {
  * What happens outside the plant; see world.js. The lists are checked by themselves, not drawn again:
  * a file from before a change of the draw keeps its world.
  */
-function checkWorld({ world, site, orders }) {
+function checkWorld({ world, site, orders, customers }) {
   if (world === undefined) {
     return;
   }
   assertValid(site);
   has(world, "seed dial sales gaps stops");
   const { seed, dial, sales, gaps, stops } = world;
-  has(dial, "demand swing level notice gapOf gapChance gapDays gapFrom stops missed");
+  has(
+    dial,
+    "demand swing level notice gapOf gapChance gapDays gapFrom stops missed" +
+      (customers ? " customers" : ""),
+  );
   const list = (value, most) => assertValid(Array.isArray(value) && value.length <= most);
   const isProduct = (m) => whole(m, 0, MATERIALS.length - 1) && !!MATERIALS[m].finished;
   const isBought = (m) => whole(m, 0, MATERIALS.length - 1) && MATERIALS[m].level === 3;
@@ -353,10 +370,19 @@ function checkWorld({ world, site, orders }) {
   assertValid(isRange(dial.gapDays, 1, 14) && whole(dial.gapFrom, 0, 3));
   assertValid(whole(dial.stops, 0, 5) && whole(dial.missed, 0, 5));
 
+  if (customers) {
+    list(dial.customers, CUSTOMER_NAMES.length);
+    assertValid(dial.customers.length === CUSTOMER_NAMES.length);
+    assertValid(
+      dial.customers.every((share) => whole(share, 0, 100)) && sum(dial.customers, (n) => n) === 100,
+    );
+  }
+
   list(sales, 100);
   const taken = new Set(orders.map(({ id }) => id));
   sales.forEach((sale, k) => {
-    has(sale, "id t m d q");
+    has(sale, "id t m d q" + (customers ? " c" : ""));
+    assertValid(!customers || isCustomer(sale.c));
     const { id, t, m, d, q } = sale;
     assertValid(typeof id === "string" && /^SO-W\d{1,3}$/.test(id) && !taken.has(id));
     taken.add(id);
@@ -373,6 +399,24 @@ function checkWorld({ world, site, orders }) {
     has(stop, "line t");
     assertValid(whole(stop.line, 1, 2) && whole(stop.t, k ? stops[k - 1].t : 0, 28 * DAY - 1));
   });
+}
+
+const isCustomer = (c) => whole(c, 0, CUSTOMER_NAMES.length - 1);
+
+/** Who buys, at what price and with what fees. Only together with a site. */
+function checkCustomers({ customers, site, orders }) {
+  if (customers === undefined) {
+    assertValid(orders.every(({ c }) => c === undefined));
+    return;
+  }
+  assertValid(site && Array.isArray(customers) && customers.length === CUSTOMER_NAMES.length);
+  const isRate = (rate) => between(rate, 0, 9999);
+  for (const customer of customers) {
+    has(customer, "price late missing");
+    has(customer.price, "0 6"); // the two products
+    assertValid([...Object.values(customer.price), customer.late, customer.missing].every(isRate));
+  }
+  assertValid(orders.every(({ c, type }) => c === undefined || (type === 0 && isCustomer(c))));
 }
 
 /** One row of the month plan; see months.js. */
@@ -449,6 +493,7 @@ export function checkConfig(config) {
   checkPlant(config.plant, config.shifts.length);
   checkQuality(config.quality);
   checkSite(config.site, config);
+  checkCustomers(config);
   checkWorld(config);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.

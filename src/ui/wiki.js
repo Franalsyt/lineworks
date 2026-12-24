@@ -43,6 +43,7 @@ const NEEDS = {
   quality: [6, ({ quality }) => quality],
   site: [7, ({ site }) => site],
   world: [8, ({ world }) => world],
+  customers: [9, ({ customers }) => customers],
 };
 
 /**
@@ -102,6 +103,28 @@ export const AREAS = [
         course: "planning",
         go: ["tab:1", "otype:0"],
         at: ['[data-action="new"]'],
+      },
+      {
+        id: "turn",
+        name: "Prices, late fees and who goes first",
+        sap: "Condition records and delivery priority",
+        code: "VK11, VD02, VL10",
+        text: "Each customer has its own price and fees. When packs are short, the first in turn gets them.",
+        play: "Put the supermarket first, press Replan, and see who pays for it under Who gets the packs.",
+        needs: "customers",
+        go: ["tab:2"],
+        at: ["#customerFields"],
+      },
+      {
+        id: "margin",
+        name: "Margin per plan, sales per customer",
+        sap: "Profitability analysis",
+        code: "KE30",
+        text: "What each customer paid and what late packs cost, and the margin after all costs.",
+        play: "Raise the late fee of the cafés and run MRP: does the best turn change?",
+        needs: "customers",
+        go: ["view:1"],
+        at: ["#customers"],
       },
       {
         id: "consumption",
@@ -568,6 +591,7 @@ function openOne({ click, until }) {
 /** Goes to the place of a function and lights it up for a moment. */
 function show(entry, act) {
   last = entry.id;
+  const isListed = dialogEl.open; // else a button of a sheet led here
   const from = state.view;
   dialogEl.close();
   for (const step of entry.go) {
@@ -590,7 +614,9 @@ function show(entry, act) {
     place.classList.add("spot");
     setTimeout(() => place.classList.remove("spot"), 4000);
   }
-  toast(entry.name, from === 4 ? { "view:4": "Back to the data flow" } : { wiki: "Back to the functions" });
+  if (isListed || from === 4) {
+    toast(entry.name, from === 4 ? { "view:4": "Back to the data flow" } : { wiki: "Back to the functions" });
+  }
 }
 
 /** True if the action belonged to the list of functions. act() presses a button by its action. */

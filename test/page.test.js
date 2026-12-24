@@ -84,7 +84,7 @@ async function open(t, width = 1440, opening = null) {
 for (const width of [1440, 390]) {
   test(`every scenario, view and tab works at ${width} pixels wide`, async (t) => {
     const app = await open(t, width);
-    for (let scene = 0; scene < 9; scene++) {
+    for (let scene = 0; scene < 10; scene++) {
       await app.scene(scene);
       await app.clock(2, 36000);
       for (let view = 0; view < 5; view++) {
@@ -1325,4 +1325,31 @@ test("the data flow follows the clock and one customer order, and leads to each 
     await app.press("view:4");
     await app.healthy("data flow at " + width);
   }
+});
+
+test("in Who comes first a new turn changes who is late, and an order has a customer", async (t) => {
+  const app = await open(t);
+  await app.scene(9);
+  await app.press("view:1");
+  const sheet = () => app.page.evaluate(() => document.querySelector("#customers").innerText);
+  assert.match(await sheet(), /All customers have the same turn/);
+  await app.press("wikiShow:turn");
+  await app.page.selectOption('[data-key="site.rank.1"]', "3");
+  await app.page.selectOption('[data-key="site.rank.2"]', "2");
+  await app.press("run");
+  await app.close();
+  assert.match(await sheet(), /Packs go to Supermarket, then Wholesaler, then Cafés/);
+  assert.match(await sheet(), /against the baseline/);
+  await app.press("view:3");
+  assert.match(await studyText(app), /Cafés: turn 3 instead of 1/);
+  await app.press("tab:1");
+  await app.press("new");
+  await app.page.selectOption('[data-key="edit.c"]', "1");
+  await app.press("applyOrder");
+  assert.ok(
+    await app.page.evaluate(() =>
+      /Citrus six-pack · Cafés/.test(document.querySelector("#desk, aside")?.innerText ?? ""),
+    ),
+  );
+  await app.healthy("with an order of the cafés");
 });

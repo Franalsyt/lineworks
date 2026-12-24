@@ -74,6 +74,8 @@ export const COMPARE_MEASURES = [
   ["Returned packs", "returned", formatNumber],
   ["Customer trucks", "trucks", formatNumber],
   ["Total cost", "siteCost", money],
+  ["Sales", "revenue", money],
+  ["Margin", "margin", money],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90, 90];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90, 90, 90];

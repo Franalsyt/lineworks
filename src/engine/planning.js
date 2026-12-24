@@ -699,11 +699,11 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
 
   // ---- Replanning from the actual state ----
-  const lineKey = ({ type, m, d, q, locked, price, vendor }) =>
-    JSON.stringify([type, m, d, q, type < 3 || !!locked, price, vendor]);
-  /** What a replan may not change about the site: everything but the forklifts and technicians. */
+  const lineKey = ({ type, m, d, q, locked, price, vendor, c }) =>
+    JSON.stringify([type, m, d, q, type < 3 || !!locked, price, vendor, c]);
+  /** What a replan may not change about the site: everything but forklifts, technicians and who goes first. */
   const fixedSite = (site) =>
-    site && JSON.stringify({ ...site, forklifts: 0, repair: { ...site.repair, teams: 0 } });
+    site && JSON.stringify({ ...site, forklifts: 0, rank: 0, repair: { ...site.repair, teams: 0 } });
   /** Takes over new planning data. Refuses to rewrite what has already happened. */
   function adopt(next, firstDay) {
     const refuse = (what) => {
@@ -732,6 +732,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     if (fixedSite(next.site) !== fixedSite(site)) {
       refuse("Trucks, dock, power and prices are fixed once the plant runs.");
+    }
+    if (JSON.stringify(next.customers) !== JSON.stringify(config.customers)) {
+      refuse("Prices and fees of customers are fixed once the plant runs.");
     }
     if (next.shifts.length !== shifts.length) {
       refuse("The number of lines is fixed once the plant runs.");

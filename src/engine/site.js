@@ -6,6 +6,10 @@ const DAY = 24 * HOUR;
 const dayOf = (t) => Math.floor(t / DAY);
 const isWeekday = (day) => day % 7 < 5;
 
+/** Customer orders, sorted by due day, in the order in which they get packs. Without ranks it is that one. */
+const byTurn = (due, rank) =>
+  rank ? due.toSorted((a, b) => rank[a.c ?? 0] - rank[b.c ?? 0] || a.d - b.d) : due;
+
 /**
  * The last due day a truck of day `d` takes: up to the day before the next truck, plus the days
  * by which customers accept goods early.
@@ -190,12 +194,21 @@ export function createSite(env) {
   // ---- Packs for the customers ----
   /** From here on a truck also takes pallets that are not full: five moves before it leaves. */
   const lastCall = ({ leave }) => leave - 5 * settings().minutes * 60;
-  /** Up to `most` packs for the customer orders due first. */
+  /**
+   * The customer orders in the order in which they get packs: due first. With customers their rank goes
+   * before the day; equal ranks leave it as it is.
+   */
+  const inTurn = (last) =>
+    byTurn(
+      sales.filter(({ d }) => d <= last),
+      settings().rank,
+    );
+  /** Up to `most` packs for the customer orders whose turn it is. */
   function collect(m, last, most) {
     const parts = [];
     let left = most;
-    for (const sale of sales) {
-      if (left <= EPS || sale.d > last) {
+    for (const sale of inTurn(last)) {
+      if (left <= EPS) {
         break;
       }
       const q = sale.m === m ? Math.min(sale.left, left) : 0;
@@ -214,10 +227,7 @@ export function createSite(env) {
     }
     const last = lastDue(truck.d, settings().delivery.early);
     const tried = [];
-    for (const { m, d, left } of sales) {
-      if (d > last) {
-        break;
-      }
+    for (const { m, left } of inTurn(last)) {
       if (left <= EPS || tried.includes(m)) {
         continue;
       }
@@ -250,7 +260,7 @@ export function createSite(env) {
     return true;
   }
   const ordersOn = ({ parts }) => [...new Set(parts.map(({ sale }) => sale.id))];
-  /** Dock to truck: the pallet with the oldest due day. */
+  /** Dock to truck: the pallet with the oldest due day, or the best rank and then that day. */
   function loadTruck() {
     if (!door?.load || !dock.length || now() + settings().minutes * 60 > door.leave + EPS) {
       return false;
@@ -259,7 +269,9 @@ export function createSite(env) {
     if (door.load.length + coming >= settings().pickup.room) {
       return false;
     }
-    const due = ({ parts }) => Math.min(...parts.map(({ sale }) => sale.d));
+    const { rank } = settings();
+    const turn = ({ d, c = 0 }) => (rank ? 100 * rank[c] : 0) + d;
+    const due = ({ parts }) => Math.min(...parts.map(({ sale }) => turn(sale)));
     const pallet = dock.reduce((first, other) => (due(other) < due(first) ? other : first));
     dock.splice(dock.indexOf(pallet), 1);
     const { no: pno, m, q } = pallet;

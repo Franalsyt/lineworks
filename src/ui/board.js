@@ -6,7 +6,7 @@ import { movedPromises } from "../engine/promises.js";
 import { clone, dayCode, formatNumber, salesAt } from "../engine/util.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
-import { DAY, HORIZON, money, percent, shortTime, stateWords, timestamp } from "./format.js";
+import { DAY, HORIZON, money, percent, shortTime, signedMoney, stateWords, timestamp } from "./format.js";
 import { forecast, isStop } from "./dock.js";
 import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
@@ -397,7 +397,8 @@ function showPreview(before, run, decisions, title, done, { listed, change } = {
           row("Packs late at due date", "late", formatNumber) +
           row("Backlog on day 28", "backlog", formatNumber) +
           (state.config.plant ? row("Cleaning", "clean", hours) : "") +
-          (state.config.site ? row("Blocked", "blocked", hours) + row("Total cost", "siteCost", money) : ""),
+          (state.config.site ? row("Blocked", "blocked", hours) + row("Total cost", "siteCost", money) : "") +
+          (state.config.customers ? row("Margin", "margin", signedMoney) : ""),
       ) +
       promiseList(movedPromises(before, run, state.time)) +
       dialogActions(
