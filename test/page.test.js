@@ -263,6 +263,24 @@ test("a new player gets one card, and the keyboard keeps its place", async (t) =
   await app.healthy("after the keyboard");
 });
 
+test("the reason of a late order can be read without scrolling sideways", async (t) => {
+  const app = await open(t);
+  for (const scene of [1, 5, 6]) {
+    await app.scene(scene);
+    await app.press("view:1");
+    for (const width of [1440, 1280, 1024, 801, 390, 360]) {
+      await app.page.setViewportSize({ width, height: 900 });
+      const cut = await app.page.evaluate(() => {
+        const sheet = document.querySelector("#lateOrders .scroll");
+        const cells = [...sheet.querySelectorAll("td, th")];
+        return [sheet, ...cells].filter((box) => box.scrollWidth > box.clientWidth + 1).length;
+      });
+      assert.equal(cut, 0, `scenario ${scene}, ${width} pixels`);
+    }
+    await app.page.setViewportSize({ width: 1440, height: 900 });
+  }
+});
+
 /** Presses random buttons and changes random fields. Nothing may break, and a reload keeps the game. */
 test("random clicks never break the page", async (t) => {
   const seeds = (process.env.CLICKERS ?? "11,12,13").split(",").map(Number);

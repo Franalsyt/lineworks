@@ -146,6 +146,7 @@ function goalReachedDialog() {
             "Next scenario",
           )
         : dialogActions("", "close", "Keep improving")),
+    "goal",
   );
   countUp(byId("goalCount"), before.service, now.service);
 }

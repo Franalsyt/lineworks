@@ -31,7 +31,7 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
   const mixed = state.config.mats.length > 6;
-  return `<div id="lateOrders">${sheet(
+  return `<div id="lateOrders"${mixed ? ' class="mixed"' : ""}>${sheet(
     "Late customer orders",
     table(
       [
