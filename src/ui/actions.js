@@ -829,6 +829,11 @@ export function bindEvents() {
     }
     importChange(field);
     boardChange(field);
+    if (field.hasAttribute("data-flow")) {
+      state.flowSale = field.value;
+      renderReport();
+      return;
+    }
     if (path) {
       const value =
         field.type === "checkbox"

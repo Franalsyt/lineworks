@@ -1,0 +1,236 @@
+// The way of the data at the clock position: from what is entered to what comes out, and one order followed.
+import { chainOf } from "../engine/chain.js";
+import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { orderStatus } from "../engine/prepare.js";
+import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
+import { button, iconButton } from "./dom.js";
+import { DAY, money, percent, timestamp } from "./format.js";
+import { daySelect, note, pageHeading, sheet, table, tableRow } from "./parts.js";
+import { state } from "./state.js";
+
+const count = (n, one, many = one + "s") => `${formatNumber(n)} ${n === 1 ? one : many}`;
+const MADE = ["Planned order", "Production order", "Process order"];
+
+/** What the plant has booked up to the clock. The movements stand in the order of time. */
+function bookings() {
+  const total = { received: 0, taken: 0, made: 0, shipped: 0, all: 0 };
+  const { events } = state.run;
+  for (const { t, m, q, why } of events) {
+    if (t > state.time) {
+      break;
+    }
+    total.all++;
+    if (why === "Component issue") {
+      total.taken++;
+    } else if (MADE.includes(why)) {
+      total.made += MATERIALS[m].finished ? q : 0;
+    } else if (why === "Shipped" || why === "To the dock") {
+      total.shipped += Math.abs(q);
+    } else if (ELEMENT_NAMES.includes(why)) {
+      total.received++;
+    }
+  }
+  return total;
+}
+
+/** The orders known at the clock with their status, bought or made. */
+function ordersNow() {
+  const list = state.run.orders
+    .filter(({ kind }) => kind !== "Quality release")
+    .map((order) => ({ order, status: orderStatus(order, state.time) }))
+    .filter(({ status }) => status && status !== "Invalid");
+  const of = (made, ...states) =>
+    list.filter(({ order, status }) => !!order.ops === made && states.includes(status)).length;
+  return {
+    wantBuy: of(false, "Proposal", "Fixed proposal"),
+    wantMake: of(true, "Proposal", "Fixed proposal"),
+    placed: of(false, "Placed", "Unloading"),
+    arrived: of(false, "Received"),
+    released: of(true, "Released", "Running", "Put aside"),
+    finished: of(true, "Received"),
+  };
+}
+
+const card = (action, name, value, detail = "") =>
+  button(action, `<span>${name}</span><b>${value}</b>${detail ? `<small>${detail}</small>` : ""}`, "node");
+
+function pathSheet() {
+  const { mats, orders, shifts } = state.config;
+  const { run, time } = state;
+  const books = bookings();
+  const now = ordersNow();
+  const made = mats.filter(({ versions, source }) => source !== "F" && versions.length);
+  const lines = (type) => orders.filter((line) => line.type === type).length;
+  const stages = [
+    [
+      "1 · Entered",
+      "What you know",
+      [
+        card("wikiShow:demand", "Customer orders", salesAt(run, time).length, "known now"),
+        card("wikiShow:demand", "Forecast", lines(1), count(lines(2), "reservation")),
+        card(
+          "materials",
+          "Materials",
+          mats.length,
+          `${made.length} made, ${mats.length - made.length} bought`,
+        ),
+        card(
+          "wikiShow:bom",
+          "Recipes",
+          sum(made, ({ versions }) => versions.length),
+          "two versions each",
+        ),
+        card("wikiShow:workcenter", "Lines", shifts.length, "with hours and rates"),
+        card("wikiShow:source", "Suppliers", 2, "per bought material"),
+      ],
+    ],
+    [
+      "2 · Planned",
+      "MRP nets demand against stock",
+      [
+        card("wikiShow:release", "To buy", now.wantBuy, "open proposals"),
+        card("wikiShow:release", "To make", now.wantMake, "open proposals"),
+      ],
+    ],
+    [
+      "3 · Ordered",
+      "Placed or released",
+      [
+        card("ledger:4", "Purchases", now.placed, now.arrived + " arrived"),
+        card("wikiShow:board", "Production", now.released, now.finished + " finished"),
+      ],
+    ],
+    [
+      "4 · Booked",
+      count(books.all, "movement") + " so far",
+      [
+        card("flow", "Receipts", formatNumber(books.received), "from suppliers"),
+        card("flow", "Issues", formatNumber(books.taken), "parts taken by the lines"),
+        card("flow", "Packs made", formatNumber(books.made), "into the rack"),
+        card(
+          "flow",
+          "Packs shipped",
+          formatNumber(books.shipped),
+          state.config.site ? "taken to the dock" : "left the plant",
+        ),
+      ],
+    ],
+    [
+      "5 · Result",
+      "At the end of day 28",
+      [
+        card("view:3", "On time", percent(run.kpi.service), count(run.kpi.late, "late pack")),
+        run.kpi.siteCost == null
+          ? card("view:3", "Purchase spend", money(run.kpi.cost))
+          : card("wikiShow:costing", "Total cost", money(run.kpi.siteCost)),
+      ],
+    ],
+  ];
+  return sheet(
+    "From input to result · " + timestamp(time),
+    `<div class="path">${stages
+      .map(
+        ([title, text, cards]) =>
+          `<section><h4>${title}</h4><p class="small">${text}</p><div>${cards.join("")}</div></section>`,
+      )
+      .join("")}</div>` +
+      note(
+        "Select a box to open its place. Move the clock and the numbers follow; steps 1 to 4 count up to it.",
+      ),
+    '<div class="row days">' +
+      iconButton("prev", "ChevronLeft", "Day before") +
+      daySelect() +
+      iconButton("next", "ChevronRight", "Day after") +
+      "</div>",
+  );
+}
+
+/** Which sale is followed: the chosen one, or the next one due that has orders. */
+function chosenSale(sales) {
+  const { run, time, flowSale } = state;
+  const hasOrders = (sale) => chainOf(sale, run, time)[0].list.length > 0;
+  return (
+    sales.find(({ id }) => id === flowSale) ??
+    sales.find((sale) => sale.d * DAY >= time && hasOrders(sale)) ??
+    sales.find(hasOrders) ??
+    sales[0]
+  );
+}
+
+function chainSheet() {
+  const sales = salesAt(state.run, state.time).toSorted((a, b) => a.d - b.d);
+  const sale = chosenSale(sales);
+  if (!sale) {
+    return sheet("Follow one customer order", note("No customer order is known at this moment."));
+  }
+  const steps = chainOf(sale, state.run, state.time);
+  // An order has the links of the last plan that touched it. After a replan two can name the same demand.
+  const linked = sum(steps[0].list, ({ q }) => q);
+  const planned = Math.min(sale.q, linked);
+  const rest = Math.max(0, sale.q - planned);
+  const unit = UNITS[sale.m];
+  const item = ({ order, status, q }) =>
+    button(
+      "order:" + order.no,
+      `<span>${order.no}</span><b>${formatNumber(Math.round(q * 10) / 10)} ${UNITS[order.m]}</b><small>${MATERIAL_NAMES[order.m]}</small><small>${status} · due ${dayCode(order.d)}</small>`,
+      "node",
+    );
+  return sheet(
+    "Follow one customer order",
+    `<div class="field"><select data-flow aria-label="Customer order">${sales
+      .map(
+        ({ id, m, q, d }) =>
+          `<option value="${id}"${id === sale.id ? " selected" : ""}>${id} · ${formatNumber(q)} ${UNITS[m]} · ${dayCode(d)}</option>`,
+      )
+      .join("")}</select></div>` +
+      `<div class="path chain"><section><h4>Customer</h4><div><div class="node"><span>${sale.id}</span><b>${formatNumber(sale.q)} ${unit}</b><small>${MATERIAL_NAMES[sale.m]}</small><small>due ${dayCode(sale.d)}</small></div></div></section>` +
+      steps
+        .map(
+          ({ name, list }) =>
+            `<section><h4>${name}</h4><div>${list.map(item).join("") || '<p class="small">No linked order: from stock, used up earlier, or not planned yet</p>'}</div></section>`,
+        )
+        .join("") +
+      "</div>" +
+      note(
+        (planned
+          ? `The plan makes ${formatNumber(planned)} of ${formatNumber(sale.q)} ${unit} for this order` +
+            (rest ? `; ${formatNumber(rest)} come from stock or are not covered yet.` : ".")
+          : "No order is made for it now: it is served from stock, or the plan does not cover it yet.") +
+          " Follow the arrows: each step needs the next. The quantity is the part for this customer order, not the whole order." +
+          (linked > sale.q + 1e-6
+            ? " Two plans overlap here, so the pack orders add up to more than the customer wants."
+            : ""),
+      ),
+  );
+}
+
+/** What stands in the game and what a real SAP system also holds. */
+const DATA = [
+  ["Material", "Planning rules, stock, lot size, store size", "Weights, shelf life, sales price"],
+  ["Recipe and work steps", "Quantities, line, rate, setup, two versions", "Tools, texts, change history"],
+  ["Lines", "Hours, weekends, days out", "Holidays, single machines, shift teams"],
+  ["Suppliers", "Two per bought material: price, lead time, dates, share", "Names, contracts, addresses"],
+  ["Customers", "Orders with quantity and due date", "Names, addresses, priorities, invoices"],
+  ["Orders", "Number, dates, status, the demand it is for", "Papers, confirmations by hand"],
+  ["Stock movements", "Every one, with time and order", "Storage bins, booking documents"],
+  ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
+  ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers, margins"],
+  ["People", "How many are there", "Names, skills, holidays"],
+];
+
+export function flowView() {
+  return (
+    pageHeading("Data flow", "Where the data comes from, what it turns into, and what is not there.") +
+    pathSheet() +
+    chainSheet() +
+    '<div id="dataList">' +
+    sheet(
+      "Which data is there",
+      table(
+        ["Data", "In the game", "Not in the game, but in a real SAP system"],
+        DATA.map((row) => tableRow([`<b>${row[0]}</b>`, row[1], row[2]])),
+      ) + note("All data is made up. Nothing comes from a real plant or a real SAP system."),
+    ) +
+    "</div>"
+  );
+}

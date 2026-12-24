@@ -451,6 +451,14 @@ export const AREAS = [
     "Only in the game",
     [
       {
+        id: "dataflow",
+        name: "Data flow",
+        text: "Follows the data from input to result, and one customer order through all its orders. It also lists which data a real SAP system holds and the game does not.",
+        play: "Choose a customer order and move the clock day by day.",
+        go: ["view:4"],
+        at: ["=Follow one customer order"],
+      },
+      {
         id: "futures",
         name: "Which plan is better?",
         text: "Plays your plans in the same 10, 20 or 30 futures and says if the difference is clear.",
@@ -560,6 +568,7 @@ function openOne({ click, until }) {
 /** Goes to the place of a function and lights it up for a moment. */
 function show(entry, act) {
   last = entry.id;
+  const from = state.view;
   dialogEl.close();
   for (const step of entry.go) {
     if (step.click) {
@@ -581,7 +590,7 @@ function show(entry, act) {
     place.classList.add("spot");
     setTimeout(() => place.classList.remove("spot"), 4000);
   }
-  toast(entry.name, { wiki: "Back to the functions" });
+  toast(entry.name, from === 4 ? { "view:4": "Back to the data flow" } : { wiki: "Back to the functions" });
 }
 
 /** True if the action belonged to the list of functions. act() presses a button by its action. */

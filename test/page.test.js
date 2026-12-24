@@ -87,7 +87,7 @@ for (const width of [1440, 390]) {
     for (let scene = 0; scene < 9; scene++) {
       await app.scene(scene);
       await app.clock(2, 36000);
-      for (let view = 0; view < 4; view++) {
+      for (let view = 0; view < 5; view++) {
         await app.press("view:" + view);
         await app.healthy(`scenario ${scene}, view ${view}`);
         const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
@@ -864,7 +864,7 @@ test("a customer order is on no screen before it comes in", async (t) => {
     assert.equal(seen, wanted, where);
     await app.healthy(where);
   };
-  for (const view of [0, 1, 2]) {
+  for (const view of [0, 1, 2, 4]) {
     for (const tab of [0, 1, 2, 3]) {
       await app.press("view:" + view);
       await app.press("tab:" + tab);
@@ -1036,7 +1036,7 @@ for (const width of [1440, 390]) {
       [27, 80000],
     ]) {
       await app.clock(...time);
-      for (let view = 0; view < 4; view++) {
+      for (let view = 0; view < 5; view++) {
         await app.press("view:" + view);
         await app.healthy(`D${time[0] + 1}, view ${view}`);
         const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
@@ -1291,4 +1291,38 @@ test("the list of functions can be searched, and asks before a changed game is l
   await app.press("wikiShow:firm"); // also where the plan drops the order on a later day
   assert.equal(await app.page.locator('dialog [data-action^="firm:"].spot').count(), 1);
   await app.healthy("a function in another scenario");
+});
+
+test("the data flow follows the clock and one customer order, and leads to each place", async (t) => {
+  for (const [width, scene] of [
+    [1440, 0],
+    [390, 8],
+  ]) {
+    const app = await open(t, width);
+    await app.close();
+    if (scene) {
+      await app.scene(scene);
+    }
+    await app.press("view:4");
+    const text = () => app.page.evaluate(() => document.querySelector("#report").innerText);
+    const before = await text();
+    assert.match(before, /5 · Result[^]*Follow one customer order[^]*Which data is there/);
+    for (let k = 0; k < 9; k++) {
+      await app.press("next");
+    }
+    assert.notEqual(await text(), before);
+    const ids = await app.page
+      .locator("select[data-flow] option")
+      .evaluateAll((all) => all.map((o) => o.value));
+    assert.ok(ids.length > 2);
+    await app.page.selectOption("select[data-flow]", ids.at(-1));
+    assert.ok((await app.page.locator(".chain section").first().innerText()).includes(ids.at(-1)));
+    await app.press("next");
+    assert.equal(await app.page.inputValue("select[data-flow]"), ids.at(-1), "it stays chosen");
+    const wide = await app.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(wide <= 0, "nothing sticks out at " + width);
+    await app.press("wikiShow:board");
+    await app.press("view:4");
+    await app.healthy("data flow at " + width);
+  }
 });
