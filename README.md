@@ -55,6 +55,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/ui/dock.js` | What a run says about the dock at a moment: packs and trucks, places, moves, waits, stops. Only reads |
 | `src/ui/bill.js`, `src/ui/tables.js` | The costs in words, and the tables for the CSV files. Only read |
 | `src/ui/site.js`, `src/ui/costs.js`, `src/ui/sale.js` | The screens for them: "Dock and trucks", "What the 28 days cost", and a customer order |
+| `src/ui/wiki.js` | "SAP functions": what each function does, its SAP name, and a button that goes to its place in the game |
 | `src/ui/policies.js`, `src/ui/review.js`, `src/ui/months.js` | "Which plan is better?", "Plan against result" with "Why were packs late?", and "Month plan" |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files. `test/reference/` holds results of the built-in scenarios that must not change |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |

@@ -33,6 +33,7 @@ export function renderHeader() {
     )
     .join("");
   keepFocus(byId("views"), () => (byId("views").innerHTML = views));
+  byId("wiki").innerHTML = ICONS.BookOpen;
   byId("help").innerHTML = ICONS.CircleHelp;
   byId("scene").innerHTML =
     ICONS[state.scene ? "Flag" : "Box"] + SCENARIO_NAMES[state.scene] + ICONS.ChevronDown;

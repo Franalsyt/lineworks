@@ -292,6 +292,7 @@ export function helpDialog() {
   openDialog(
     "Playing Lineworks",
     `<p>You run a citrus bottling plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
+ <h3>Find an SAP function</h3><p>The list shows what each function does and takes you to its place on the screen.</p>${button("wiki", ICONS.BookOpen + " SAP functions", "secondary")}
  <h3>Try a first experiment</h3><p>${state.scene ? "In the Sandbox, on Filled bottle, select Try a 1,440-bottle lot." : "Fill bottles in lots of 1,440."} Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>${state.scene ? "" : button("demo", ICONS.CirclePlay + " Try a first experiment", "secondary")}
  <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing, and hand packing where there is one. Green means running, red blocked, gold waiting for stock, grey blue setup, blue cleaning, and purple no crew or no cleaning unit. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
  <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is in progress, and red ones arrive late. Click a card to open its order.</p>
@@ -577,7 +578,11 @@ export function orderDialog(no) {
       (mine
         ? dialogActions(button("close", "Close", "link"), "place:" + no, verb + " now")
         : dialogActions(
-            !order.fixed && !order.invalid && order.dropped == null && !(order.arrival >= 28)
+            // An order that the plan drops after the clock can still be fixed now, and says nothing about later.
+            !order.fixed &&
+              !order.invalid &&
+              (order.dropped ?? Infinity) > state.time &&
+              !(order.arrival >= 28)
               ? button("firm:" + no, ICONS.LockKeyhole + " Fix receipt", "secondary")
               : "",
           )),
