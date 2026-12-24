@@ -12,7 +12,7 @@ import {
 import { dayCode, formatNumber } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
-import { button, byId, fieldsEl, options } from "./dom.js";
+import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
 import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
@@ -32,6 +32,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { stockPlot } from "./plots.js";
+import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
 
 const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
@@ -690,24 +691,36 @@ export function releaseTab() {
 export function renderDesk(keepPlace = false) {
   const scroll = fieldsEl.scrollTop;
   const open = keepPlace ? [...fieldsEl.querySelectorAll("details[open]")].map((details) => details.id) : [];
-  byId("tabs").innerHTML = ["Material", "Orders", "Lines", "Release"]
+  const tabs = ["Material", "Orders", "Lines", "Release"]
     .map((name, tab) => button("tab:" + tab, name, tab === state.tab ? "selected" : ""))
     .join("");
-  fieldsEl.innerHTML = [materialTab, ordersTab, linesTab, releaseTab][state.tab]();
-  open.forEach((id) => {
-    if (byId(id)) {
-      byId(id).open = true;
-    }
+  keepFocus(byId("tabs"), () => (byId("tabs").innerHTML = tabs));
+  keepFocus(fieldsEl, () => {
+    fieldsEl.innerHTML = [materialTab, ordersTab, linesTab, releaseTab][state.tab]();
+    open.forEach((id) => {
+      if (byId(id)) {
+        byId(id).open = true;
+      }
+    });
   });
   fieldsEl.scrollTop = keepPlace ? scroll : 0;
   renderPending();
   refreshLive(true);
+  showLine();
+}
+
+/** Outlines the line of the open Lines tab on the floor, and none under another tab. */
+export function showLine() {
+  state.floorView?.select?.(state.tab === 2 ? state.line : null);
 }
 
 export function renderPending() {
   const edited = !sameData(state.config, state.draft);
+  if (edited) {
+    hideToast("bringBack"); // the discarded edits would replace these
+  }
   byId("pending").innerHTML = edited
-    ? ICONS.CircleAlert + " Edits pending" + button("discard", "Undo", "link")
+    ? ICONS.CircleAlert + " Edits pending" + button("discard", "Discard edits", "link")
     : "";
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";

@@ -21,3 +21,7 @@ export const RED = 0xf36f52;
 export const PI = Math.PI;
 export const LEMON = 0xf7de1e;
 export const LEMON_LIGHT = 0xfbec7a;
+export const BLEND = 0xffac41;
+export const BLEND_WAITS = 0xffdba6; // not free yet
+export const LEMON_WAITS = 0xfaf0b4;
+export const WASH_BLUE = 0x4f9fd8; // cleaning

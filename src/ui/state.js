@@ -19,6 +19,7 @@ export const state = {
   draft: null,
   pending: null, // a change waiting for the player's confirmation
   run: null,
+  change: null, // { from }: the results before the last run, for as long as the difference is shown
   baseRun: null,
   floorView: null,
   view: 0, // 0 factory floor, 1 schedule, 2 stock ledger, 3 compare
@@ -63,6 +64,7 @@ export function adoptGame(game, run, keepDraft = false) {
   state.opening = game.opening;
   state.decisions = game.decisions;
   state.run = run;
+  state.change = null;
   state.config = clone(configAt(game.opening, game.decisions, Infinity));
   for (const mat of state.config.mats) {
     mat.back ??= 0; // games saved before consumption windows existed

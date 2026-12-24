@@ -1,5 +1,7 @@
 import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
+import { prepareConfig } from "../engine/prepare.js";
+import { createScenario } from "../engine/scenarios.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -11,6 +13,7 @@ import {
   openProposals,
   recompute,
   runGame,
+  sameData,
   isChallengeSale,
   materialNames,
   startFresh,
@@ -27,12 +30,13 @@ import {
   refreshLive,
   renderTimeline,
   replayBlock,
+  showPlant,
   stepMovement,
   stopPlayback,
   togglePlayback,
   watchNextBlock,
 } from "./playback.js";
-import { renderReport, showView } from "./reports.js";
+import { forgetPlaces, renderReport, showView } from "./reports.js";
 import {
   confirmDialog,
   dialogActions,
@@ -49,6 +53,7 @@ import {
   storeDialog,
   toast,
   unitDialog,
+  welcomeDialog,
 } from "./dialogs.js";
 import {
   decide,
@@ -64,7 +69,7 @@ import {
 } from "./run.js";
 import { packGames, unpackGames } from "./savefile.js";
 import { batchAction } from "./batches.js";
-import { boardAction, boardChange, listenToDrags } from "./board.js";
+import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
@@ -78,7 +83,19 @@ function isFull() {
   return full;
 }
 
-let scrubbing = false;
+let scrub = null; // { x, y, active }: a pointer that went down on the day bars
+
+let discarded = null; // { draft, config }: the edits thrown away last, and the data they belong to
+
+/** True if another scenario would throw away something the player made. Checkpoints stay either way. */
+function hasChanges() {
+  const fresh = { opening: prepareConfig(createScenario(state.scene)), decisions: [] };
+  return (
+    !sameData(state.draft, state.config) ||
+    !sameData(state.base, currentGame()) ||
+    !sameData(fresh, currentGame()) // their own plan, also when it is the baseline
+  );
+}
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
@@ -162,6 +179,7 @@ export function handleAction(command) {
   }
   if (action === "focus") {
     state.floorView?.focus(index);
+    showPlant();
     return;
   }
   if (action === "store") {
@@ -305,6 +323,13 @@ export function handleAction(command) {
     togglePlayback();
     return;
   }
+  if (action === "watchPlant") {
+    dialogEl.close();
+    if (!state.playing) {
+      togglePlayback();
+    }
+    return;
+  }
   if (action === "help") {
     helpDialog();
     return;
@@ -328,7 +353,10 @@ export function handleAction(command) {
         "</p>" +
         dialogActions(
           (index === 2 ? button("flow", ICONS.History + " Events", "link") : "") +
-            button("compare", "Compare runs", "secondary"),
+            (state.run === state.baseRun ? "" : button("compare", "Compare runs", "secondary")),
+          ...(index === 0 && kpi.late
+            ? ["late", "Show " + formatNumber(kpi.late) + " late " + (kpi.late === 1 ? "pack" : "packs")]
+            : []),
         ),
     );
     return;
@@ -336,6 +364,12 @@ export function handleAction(command) {
   if (action === "compare") {
     dialogEl.close();
     showView(3);
+    return;
+  }
+  if (action === "late" || action === "promises") {
+    dialogEl.close();
+    showView(1);
+    byId(action === "late" ? "lateOrders" : "promises")?.scrollIntoView({ block: "start" });
     return;
   }
   if (action === "line") {
@@ -541,8 +575,17 @@ export function handleAction(command) {
     return;
   }
   if (action === "discard") {
+    discarded = { draft: state.draft, config: state.config };
     state.draft = clone(state.config);
     renderDesk(true);
+    toast("Edits discarded", { bringBack: "Bring back" });
+    return;
+  }
+  if (action === "bringBack") {
+    if (discarded?.config === state.config && sameData(state.draft, state.config)) {
+      state.draft = discarded.draft;
+      renderDesk(true);
+    }
     return;
   }
   if (action === "scenarios") {
@@ -557,12 +600,30 @@ export function handleAction(command) {
     confirmDialog(
       "Reset " + SCENARIO_NAMES[state.scene] + "?",
       "This restores the starting data and comparison baseline for this scenario.",
-      "scene:" + state.scene,
+      "sceneNow:" + state.scene,
       "Reset",
     );
     return;
   }
   if (action === "scene") {
+    if (index === state.scene) {
+      dialogEl.close();
+      keepSession();
+    } else if (hasChanges()) {
+      confirmDialog(
+        "Leave " + SCENARIO_NAMES[state.scene] + "?",
+        "Your changes will be lost." +
+          (sameData(state.draft, state.config) ? "" : " A saved file does not hold edits you have not run."),
+        "sceneNow:" + index,
+        "Leave",
+        button("backup", "Save first", "link"),
+      );
+    } else {
+      handleAction("sceneNow:" + index);
+    }
+    return;
+  }
+  if (action === "sceneNow") {
     dialogEl.close();
     startFresh(index);
     state.day = 0;
@@ -571,7 +632,10 @@ export function handleAction(command) {
     state.tab = 0;
     state.line = 1;
     state.orderFilter = -1;
+    state.floorView?.control("home");
+    forgetPlaces();
     showView(0);
+    forgetPlaces(); // and that of the view just left
     refreshAll(false);
     if (index) {
       goalDialog();
@@ -621,8 +685,40 @@ export function handleAction(command) {
   }
 }
 
+/** True in a browser that has never kept a game. */
+function isNewPlayer() {
+  try {
+    return ["lineworks.5", "lineworks.4"].every((key) => localStorage.getItem(key) == null);
+  } catch {
+    return false;
+  }
+}
+
+/** Enter in a number field applies the dialog. A key held down does nothing more. */
+function enterInDialog(event) {
+  const { tagName, type, dataset } = event.target;
+  if (event.repeat && tagName !== "TEXTAREA" && !dataset.action?.startsWith("step:")) {
+    event.preventDefault();
+  } else if (tagName === "INPUT" && type !== "checkbox" && dataset.key) {
+    event.preventDefault();
+    event.target.blur(); // takes the value over
+    (query('dialog [data-action="moveOrder"]') ?? query("dialog .actions .primary"))?.click();
+  }
+}
+
+/** What a key does on the time slider, in seconds. */
+const SEEK_KEYS = {
+  ArrowLeft: -300,
+  ArrowRight: 300,
+  ArrowDown: -300,
+  ArrowUp: 300,
+  PageDown: -3600,
+  PageUp: 3600,
+};
+
 export function bindEvents() {
   listenToDrags(document);
+  dialogEl.addEventListener("close", dropPlans);
   document.addEventListener("change", async (event) => {
     const field = event.target;
     const path = field.dataset.key;
@@ -683,6 +779,7 @@ export function bindEvents() {
         adoptGame(game, run);
         Object.assign(state, { base, baseRun, checkpoints, imports });
         dialogEl.close();
+        forgetPlaces();
         state.day = 0;
         state.time = 7.5 * 3600;
         refreshAll(false);
@@ -739,14 +836,31 @@ export function bindEvents() {
     }
   });
   document.addEventListener("keydown", (event) => {
-    if (
-      dialogEl.open ||
-      state.view ||
-      ["BUTTON", "INPUT", "SELECT", "SUMMARY"].includes(event.target.tagName)
-    ) {
+    if ((event.ctrlKey || event.metaKey) && !event.shiftKey && event.key.toLowerCase() === "z") {
+      const typing = ["INPUT", "SELECT", "TEXTAREA"].includes(event.target.tagName);
+      if (!dialogEl.open && !typing && state.decisions.length) {
+        event.preventDefault();
+        undoDecision();
+      }
       return;
     }
-    if (event.code === "Space") {
+    if (dialogEl.open) {
+      if (event.key === "Enter") {
+        enterInDialog(event);
+      }
+      return;
+    }
+    if (event.target.id === "seek" && SEEK_KEYS[event.key]) {
+      event.preventDefault();
+      const seek = event.target;
+      seek.value = Math.max(0, Math.min(DAY - 1, Number(seek.value) + SEEK_KEYS[event.key]));
+      seek.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (state.view > 1 || ["INPUT", "SELECT", "SUMMARY", "TEXTAREA"].includes(event.target.tagName)) {
+      return;
+    }
+    if (event.code === "Space" && !state.view && event.target.tagName !== "BUTTON") {
       event.preventDefault();
       togglePlayback();
     }
@@ -757,12 +871,20 @@ export function bindEvents() {
       goToDay(state.day - 1);
     }
   });
-  document.addEventListener("pointerdown", (event) => {
-    scrubbing = !!event.target.closest(".scrub");
+  document.addEventListener("pointerdown", ({ target, clientX: x, clientY: y, pointerType }) => {
+    scrub = target.closest(".scrub") && { x, y, active: pointerType !== "touch" };
   });
   document.addEventListener("pointermove", (event) => {
-    if (!scrubbing) {
+    if (!scrub) {
       return;
+    }
+    if (!scrub.active) {
+      // A finger that goes up or down scrolls the page.
+      const sideways = Math.abs(event.clientX - scrub.x);
+      if (sideways < 8 || sideways <= Math.abs(event.clientY - scrub.y)) {
+        return;
+      }
+      scrub.active = true;
     }
     const box = query(".scrub").getBoundingClientRect();
     const day = Math.max(0, Math.min(27, Math.floor((28 * (event.clientX - box.left)) / box.width)));
@@ -771,6 +893,10 @@ export function bindEvents() {
     }
   });
   for (const type of ["pointerup", "pointercancel"]) {
-    document.addEventListener(type, () => (scrubbing = false));
+    document.addEventListener(type, () => (scrub = null));
+  }
+  if (isNewPlayer()) {
+    welcomeDialog();
+    keepSession(); // so that the card comes once
   }
 }

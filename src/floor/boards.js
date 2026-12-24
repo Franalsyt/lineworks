@@ -48,7 +48,8 @@ function customerCards(run, time) {
     .map(([d, qty]) => ({ key: "due" + d, d, qty, tone: d <= lastDue ? "late" : "planned" }));
 }
 
-function summary(cards, board) {
+/** One line per board. It counts orders; what the machine itself does stands on the machine's label. */
+function summary(cards, board, today) {
   const number = (tone) => cards.filter((card) => card.tone === tone).length;
   if (board === 4) {
     const late = cards.filter((card) => card.tone === "late");
@@ -63,10 +64,12 @@ function summary(cards, board) {
     return ["yours", number("yours") + (board ? " to release" : " to place")];
   }
   if (number("late")) {
-    return ["late", number("late") + " late"];
+    // Not past its day yet: it is only known that it will come after it.
+    const allToCome = cards.every((card) => card.tone !== "late" || today <= card.due);
+    return ["late", number("late") + (allToCome ? " will be late" : " late")];
   }
   if (number("busy")) {
-    return ["busy", board ? "Running" : "Unloading"];
+    return ["busy", board ? number("busy") + " in progress" : "Unloading"];
   }
   if (number("set")) {
     return ["set", number("set") + (board ? " released" : " on the way")];
@@ -85,6 +88,7 @@ export function boardsAt(run, manual, time) {
         key: order.no,
         no: order.no,
         d: order.release ?? order.d,
+        due: order.d,
         tone,
       });
     }
@@ -94,7 +98,7 @@ export function boardsAt(run, manual, time) {
   boards.forEach((cards) => cards.sort((a, b) => first(a) - first(b) || a.d - b.d));
   boards[4] = customerCards(run, time);
   return boards.map((cards, board) => {
-    const [tone, text] = summary(cards, board);
+    const [tone, text] = summary(cards, board, Math.floor(time / DAY));
     return { cards: cards.slice(0, CARDS), tone, text };
   });
 }

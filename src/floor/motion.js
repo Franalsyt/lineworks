@@ -4,6 +4,7 @@ import { MATERIALS } from "../engine/catalog.js";
 
 export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
 export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
+export const BELT_START = 4.38;
 export const BENCH = { x: 5.75, y: 0.86, z: 2.6 }; // hand packing
 export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
 const HAND = 1.04; // from the bottom of a held pack up to the wrist
@@ -169,10 +170,10 @@ function putAway(start, packs, place) {
     HOME,
   ]);
 }
-function loadTruck(start, place, m) {
+function loadTruck(start, place, m, q) {
   return drive(start, [
     ...atRack(place),
-    { load: { kind: "pack", q: BATCH, packs: Array(BATCH).fill(m) } },
+    { load: { kind: "pack", q, packs: Array(q).fill(m), sold: true } },
     { h: place.h + 0.15 },
     ...fromRack,
     { x: TRUCK_X },
@@ -200,8 +201,14 @@ function unloadBottles(start, level) {
   ]);
 }
 
+const STACK = 800; // empty bottles in one load
+const STACKS = 4;
+const LOADING = 240; // seconds: what no forklift fetches is on the truck by then
+
 function planLift(des, picks) {
   const trips = [];
+  const shipments = []; // { t, goods: Map of material to { q, fetched: [times] } }
+  const deliveries = []; // { t, room, landed: [times] }: loads of bottles set down before t
   let free = -Infinity;
   const add = (keys) => {
     trips.push({ from: keys[0].t, to: keys.at(-1).t, keys });
@@ -218,21 +225,39 @@ function planLift(des, picks) {
     }
     const material = [...sizes].sort(([, a], [, b]) => b - a)[0]?.[0] ?? 0;
     const qty = sizes.get(material) ?? 0;
-    const pallets = Math.min(3, Math.ceil(qty / (inbound ? 800 : (BATCH * des.limit[material]) / 48)));
+    let pallets = Math.min(3, Math.ceil(qty / (inbound ? STACK : (BATCH * des.limit[material]) / 48)));
+    const stacked = Math.ceil(des.stockAt(4, truck.t - 1) / STACK);
+    const room = Math.min(STACKS, Math.ceil(des.stockAt(4, truck.t) / STACK)) - stacked;
+    if (inbound) {
+      pallets = Math.min(pallets, Math.max(1, room));
+    }
+    const moments = []; // when the forklift takes packs from the rack, or sets bottles down
     const until = inbound ? truck.t : truck.t + 300;
     let start = Math.max(free, inbound ? truck.t - 600 : truck.t);
     for (let k = 0; k < pallets; k++) {
-      const level = Math.min(3, Math.ceil(des.stockAt(4, truck.t - 1) / 800) + k);
+      const level = Math.max(0, Math.min(STACKS - 1, stacked + Math.min(k, room - 1)));
       const left = des.stockAt(material, truck.t);
       const keys = inbound
         ? unloadBottles(start, level)
-        : loadTruck(start, rackPlace(des, material, left), material);
+        : loadTruck(
+            start,
+            rackPlace(des, material, left),
+            material,
+            Math.min(BATCH, Math.ceil(qty / pallets)),
+          );
       const emptied = keys.findLast((key, at) => at && !key.load && keys[at - 1].load);
       if (emptied.t > until) {
         break;
       }
       add(keys);
+      moments.push(inbound ? emptied.t : keys.find((key) => key.load).t);
       start = free;
+    }
+    if (inbound) {
+      deliveries.push({ t: truck.t, room, landed: moments });
+    } else {
+      const goods = new Map([...sizes].map(([m, q]) => [m, { q, fetched: m === material ? moments : [] }]));
+      shipments.push({ t: truck.t, goods });
     }
   }
   // Between trucks, full pallets go from the robot to the rack.
@@ -258,7 +283,27 @@ function planLift(des, picks) {
     taken.push({ t: grab, total });
   }
   trips.sort((a, b) => a.from - b.from);
-  return { trips, taken };
+  return { trips, taken, shipments, deliveries };
+}
+
+/** Packs that are booked out with the last truck but still stand in the plant. */
+function waitingToGo({ shipments }, m, time) {
+  const truck = shipments[count(shipments, time, "t") - 1];
+  const sold = truck?.goods.get(m);
+  if (!sold) {
+    return 0;
+  }
+  const { q, fetched } = sold;
+  const gone = fetched.length
+    ? fetched.filter((t) => t <= time).length / fetched.length
+    : clamp((time - truck.t) / LOADING);
+  return Math.round(q * (1 - gone));
+}
+
+/** Loads of empty bottles that stand on the floor although their truck is not booked yet. */
+function landedAt({ deliveries }, time) {
+  const next = deliveries[count(deliveries, time, "t")];
+  return next ? Math.max(0, Math.min(next.room, next.landed.filter((t) => t <= time).length)) : 0;
 }
 
 function liftAt({ trips }, time) {
@@ -281,14 +326,27 @@ export const loadSpot = ({ x, z, turn, h }) => ({
   z: z - Math.sin(turn) * FORKS,
 });
 
+/** A pack made at the bench: it is lifted over to its place on the belt, `pos` of the way along. */
+const HANDOVER = 24;
+export function benchPack(unit, pos, time) {
+  const share = ease(clamp((time - unit.enter) / HANDOVER));
+  return {
+    x: mix(BENCH.x + 0.05, BELT_START + (BELT_END.x - BELT_START) * pos, share),
+    y: mix(BENCH.y, BELT_END.y, share) + 0.5 * Math.sin(Math.PI * share),
+    z: mix(BENCH.z, BELT_END.z, share),
+  };
+}
+
 // ---- Workers: one on each line, where the state of the line needs them ----
 const WALK = 0.045;
 const CORRIDOR = 2.75;
 const BACKWARDS = Math.PI; // facing the machines
-const SPOTS = [
+/** Per line; the cleaning cart stands at `cart`, next to who cleans. */
+export const SPOTS = [
   {
     panel: { x: -5.02, z: 2.35, turn: BACKWARDS },
     setup: { x: -3.7, z: 2.5, turn: BACKWARDS },
+    cart: { x: -4.4, z: 2.55 },
     blocked: { x: -2.75, z: 2.6, turn: 0.4 },
     starved: { x: -6.1, z: 2.6, turn: -Math.PI / 2 },
     gone: { x: -5.1, z: 4.6, turn: 0 },
@@ -296,6 +354,7 @@ const SPOTS = [
   {
     panel: { x: 0.64, z: 2.5, turn: BACKWARDS },
     setup: { x: -0.5, z: 2.5, turn: BACKWARDS },
+    cart: { x: -1.2, z: 2.5 },
     blocked: { x: 2.2, z: 2.5, turn: 0.4 },
     starved: { x: -1.8, z: 2.5, turn: BACKWARDS },
     gone: { x: -5.1, z: 4.6, turn: 0 },
@@ -303,6 +362,7 @@ const SPOTS = [
   {
     panel: { x: 3.76, z: 2.5, turn: BACKWARDS },
     setup: { x: 4.4, z: 2.5, turn: BACKWARDS },
+    cart: { x: 3.7, z: 2.55 },
     blocked: { x: 4.95, z: 2.75, turn: 0.4 },
     starved: { x: 3.05, z: 2.5, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
@@ -311,6 +371,7 @@ const SPOTS = [
     // hand packing, at its own bench
     panel: { x: BENCH.x, z: BENCH.z + 0.62, turn: BACKWARDS },
     setup: { x: BENCH.x + 0.5, z: BENCH.z + 0.62, turn: BACKWARDS },
+    cart: { x: BENCH.x - 0.03, z: BENCH.z + 0.82 },
     blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.4, turn: 0.4 },
     starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.1, turn: -Math.PI / 2 },
     gone: { x: 5.8, z: 4.6, turn: 0 },
@@ -413,14 +474,15 @@ export function motionAt(des, time) {
   const lift = liftAt(plan, time);
   const taken = plan.taken[count(plan.taken, time, "t") - 1]?.total ?? 0;
   // Packs in the robot's hand, on its pallet and on the forklift are in stock, but not in the rack.
-  // A shipment can book them out first, so never show more than there are.
+  // Those on their way to a truck are booked out already.
   const placed = plan.picks.slice(taken, count(plan.picks, time, "placed"));
-  const carried = lift.load?.packs ?? [];
+  const carried = lift.load?.sold ? [] : (lift.load?.packs ?? []);
   const outfeed = [];
   const rack = {};
   for (const m of productsOf(des)) {
     const mine = placed.filter((pick) => pick.m === m).length;
-    const stock = des.stockAt(m, time);
+    const booked = des.stockAt(m, time);
+    const stock = Math.max(booked, Math.min(des.limit[m], booked + waitingToGo(plan, m, time)));
     const out = Math.min(stock, mine);
     const away = out + (robot.holding?.m === m ? 1 : 0) + carried.filter((other) => other === m).length;
     rack[m] = Math.max(0, stock - away);
@@ -436,6 +498,7 @@ export function motionAt(des, time) {
     lift,
     outfeed, // the packs on the robot's pallet: { m, slot }
     rack, // packs in the rack, per product
+    landed: landedAt(plan, time), // loads of empty bottles set down before their truck is booked
     workers: plan.workers.map((moves, line) => workerAt(moves, line, time)),
   };
 }
