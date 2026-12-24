@@ -48,6 +48,9 @@ test("only orders that made all they should are held against their standard", ()
   const half = orderBill(run, order("FG100-D19-1"));
   assert.ok(!isWhole(half) && !list.includes(half));
   assert.equal(orderBill(run, 1e6), undefined);
+  const dear = billOf(withTruck).orders.find(({ no }) => no === "FG110-D19-1"); // 97 of 110 packs by D28
+  assert.ok(!isWhole(dear) && gap(dear) > 1, "above its standard already");
+  assert.ok(!furthestAbove(withTruck).includes(dear));
 });
 const gap = ({ total: sum, standard }) => sum - standard;
 
