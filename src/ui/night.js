@@ -1,4 +1,5 @@
 // When the plant sleeps: the hours that Play may skip, because nothing on the floor changes.
+import { nextAtDock } from "../floor/motion.js";
 import { HORIZON } from "./format.js";
 
 const isClosed = (period) => period.state === "Off shift";
@@ -25,7 +26,7 @@ export function nextActivity(run, now) {
     ...opens,
     run.events[now.index]?.t ?? HORIZON,
     ...run.des.trucks.map((truck) => truck.in).filter((time) => time > now.t), // not in this order with a dock
-    run.des.moves?.find(({ a }) => a > now.t)?.a ?? HORIZON,
+    nextAtDock(run, now.t),
   );
 }
 
@@ -40,14 +41,10 @@ export function closedFor(run, now) {
   return now.t - Math.max(...last);
 }
 
-/** True while a truck is at the door. With a dock, one that waits there for the morning does not count. */
-function isTruckBusy({ des }, { t, truck }) {
-  return des.siteAt ? truck?.kind === "Outbound" || des.siteAt(t).lifts.some(Boolean) : !!truck;
-}
-
 /** The end of the quiet hours the plant is in at `now`, or null if there is something to see. */
 export function quietUntil(run, now) {
-  if (!closedFor(run, now) || isTruckBusy(run, now) || !beltsRest(run.des, now)) {
+  const isTruckHere = now.truck && !run.config.site; // with a dock one can stand there for days
+  if (!closedFor(run, now) || isTruckHere || !beltsRest(run.des, now)) {
     return null;
   }
   const end = nextActivity(run, now);

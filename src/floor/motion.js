@@ -1,52 +1,32 @@
 // Where the robot, the forklift and the workers are at a moment. Everything follows from what the
 // engine reports: the same run and time always give the same picture, forwards or backwards.
 import { MATERIALS } from "../engine/catalog.js";
+import { dockAt, notPicked, planDock } from "./dock.js";
+import {
+  AISLE,
+  BATCH,
+  BAYS,
+  HOME,
+  OUTFEED,
+  atRack,
+  drive,
+  fromRack,
+  liftAt,
+  loadSpot,
+  productsOf,
+  putAway,
+  rackPlace,
+  slot,
+} from "./lift.js";
+import { NORTH, WEST, clamp, count, ease, mix } from "./ways.js";
 
+export { BAYS, OUTFEED, loadSpot, slot };
 export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
 export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
 export const BELT_START = 4.38;
 export const BENCH = { x: 5.75, y: 0.86, z: 2.6 }; // hand packing
-export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
 const HAND = 1.04; // from the bottom of a held pack up to the wrist
 const TRAVEL = 1.75; // height of a pack while the robot swings
-const BATCH = 8; // packs on a full pallet
-const FORKS = 1.42; // from the middle of the forklift to the middle of its load
-const AISLE = -1.8;
-const HOME = { x: 4.4, z: AISLE, turn: 0, h: 0 };
-export const BAYS = [1.8, 0.06, -1.68]; // the rack fills from the dock side
-
-/** The finished products of a run: [0], or [0, 6] with two flavours. */
-const productsOf = (des) =>
-  MATERIALS.flatMap((material, m) => (material.finished && m < des.units.length ? [m] : []));
-
-const mix = (a, b, share) => a + (b - a) * share;
-const clamp = (value) => Math.max(0, Math.min(1, value));
-const ease = (share) => share * share * (3 - 2 * share);
-
-/** How many entries of a list sorted by time have happened. */
-function count(list, time, key) {
-  let low = 0;
-  let high = list.length;
-  while (low < high) {
-    const mid = (low + high) >> 1;
-    if (list[mid][key] <= time) {
-      low = mid + 1;
-    } else {
-      high = mid;
-    }
-  }
-  return low;
-}
-
-export function slot(index) {
-  const place = Math.min(index, 2 * BATCH - 1);
-  return {
-    x: place % 2 ? 0.35 : -0.35,
-    y: Math.floor(place / 4) * 0.54,
-    z: place % 4 > 1 ? 0.33 : -0.33,
-  };
-}
-
 // ---- Robot: it takes every pack the moment the engine says it leaves the belt ----
 const LIFTED = 6;
 const SWUNG = 30;
@@ -125,51 +105,7 @@ function robotAt({ picks }, time) {
 }
 
 // ---- Forklift: full pallets to the rack, deliveries onto and off the trucks ----
-const PACE = 0.11; // metres a second; like the belts, it is made to be watched at 60×
-/** Runs a list of steps from a start time and returns the keyframes. */
-function drive(start, steps) {
-  const keys = [{ t: start, ...HOME, load: null }];
-  for (const step of steps) {
-    const last = keys.at(-1);
-    const next = { ...last, ...step };
-    const seconds =
-      Math.hypot(next.x - last.x, next.z - last.z) / PACE +
-      (Math.abs(next.turn - last.turn) / (Math.PI / 2)) * 8 +
-      Math.abs(next.h - last.h) * 9;
-    next.t = last.t + Math.max(0.01, seconds);
-    keys.push(next);
-  }
-  return keys;
-}
-const NORTH = Math.PI / 2;
-const WEST = Math.PI;
-/**
- * The free place in the rack for a given number of packs. One product has the whole rack; with
- * two, orange has the lower level and lemon the upper one.
- */
-function rackPlace(des, m, packs) {
-  const products = productsOf(des);
-  const room = 48 / products.length;
-  const share = Math.ceil((room * packs) / des.limit[m] - 1e-8);
-  const box = products.indexOf(m) * room + Math.min(room - 1, Math.max(0, share));
-  return { x: Math.max(BAYS[1], BAYS[Math.floor((box % 24) / 8)]), h: box < 24 ? 0.06 : 1.28 };
-}
-const atRack = ({ x, h }) => [{ x }, { turn: NORTH, h: h + 0.12 }, { z: -2.09 }];
-const fromRack = [{ z: AISLE }, { turn: 0, h: 0.12 }];
 const TRUCK_X = 5.42;
-
-function putAway(start, packs, place) {
-  return drive(start, [
-    { x: OUTFEED.x - FORKS },
-    { load: { kind: "pack", q: packs.length, packs } },
-    { h: 0.12 },
-    ...atRack(place),
-    { h: place.h },
-    { load: null },
-    ...fromRack,
-    HOME,
-  ]);
-}
 function loadTruck(start, place, m, q) {
   return drive(start, [
     ...atRack(place),
@@ -306,26 +242,6 @@ function landedAt({ deliveries }, time) {
   return next ? Math.max(0, Math.min(next.room, next.landed.filter((t) => t <= time).length)) : 0;
 }
 
-function liftAt({ trips }, time) {
-  const trip = trips[count(trips, time, "from") - 1];
-  if (!trip || time >= trip.to) {
-    return { ...HOME, load: null };
-  }
-  const at = count(trip.keys, time, "t");
-  const from = trip.keys[at - 1];
-  const to = trip.keys[at];
-  const share = ease(clamp((time - from.t) / (to.t - from.t)));
-  const [x, z, turn, h] = ["x", "z", "turn", "h"].map((key) => mix(from[key], to[key], share));
-  return { x, z, turn, h, load: from.load };
-}
-
-/** Where the forklift's load is. */
-export const loadSpot = ({ x, z, turn, h }) => ({
-  x: x + Math.cos(turn) * FORKS,
-  y: h + 0.21,
-  z: z - Math.sin(turn) * FORKS,
-});
-
 /** A pack made at the bench: it is lifted over to its place on the belt, `pos` of the way along. */
 const HANDOVER = 24;
 export function benchPack(unit, pos, time) {
@@ -385,6 +301,11 @@ const SPOT_OF = {
   Blocked: "blocked",
   Starved: "starved",
   "Off shift": "gone",
+  // Only with a dock. A line that is down or has no power gets no people.
+  "No power": "gone",
+  "No technician": "gone",
+  Repair: "gone",
+  Service: "gone",
 };
 const SHORTEST = 240; // nobody walks for a state that is over sooner
 const MOMENT = 60;
@@ -410,11 +331,15 @@ function planWorker(periods, line) {
       calm.push({ ...stay });
     }
   });
+  return walksOf(calm.map((stay) => ({ ...stay, to: SPOTS[line][stay.spot] })));
+}
+/** The walks between stays: { spot, to, t, b }, `to` is the place. */
+function walksOf(stays) {
   const moves = [];
-  for (const stay of calm) {
+  for (const stay of stays) {
     if (stay.spot !== moves.at(-1)?.spot && (!moves.length || stay.b - stay.t >= SHORTEST)) {
-      const to = SPOTS[line][stay.spot];
-      const from = moves.length ? SPOTS[line][moves.at(-1).spot] : to;
+      const { to } = stay;
+      const from = moves.at(-1)?.to ?? to;
       const path = moves.length ? [from, { x: from.x, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to] : [to]; // already there when the 28 days begin
       const lengths = path.slice(1).map((point, k) => Math.hypot(point.x - path[k].x, point.z - path[k].z));
       moves.push({ ...stay, path, lengths, length: lengths.reduce((a, b) => a + b, 0) });
@@ -427,9 +352,9 @@ function planWorker(periods, line) {
   return moves;
 }
 
-function workerAt(moves, line, time) {
+function workerAt(moves, time) {
   const move = moves[Math.max(0, count(moves, time, "t") - 1)];
-  const { x, z, turn } = SPOTS[line][move.spot];
+  const { x, z, turn } = move.to;
   let left = Math.max(0, time - move.t) * move.speed;
   if (left >= move.length - 1e-9) {
     return { x, z, turn, step: 0, spot: move.spot, here: move.spot !== "gone" };
@@ -451,27 +376,61 @@ function workerAt(moves, line, time) {
   };
 }
 
+/** Technicians walk to a line when its repair or service begins, and leave when it is done. */
+function planTechnicians({ periods }) {
+  const works = [];
+  periods.forEach((list, line) => {
+    for (const { state, a, b } of list) {
+      if (state === "Repair" || state === "Service") {
+        const last = works.at(-1);
+        if (last?.line === line && a - last.b < 1) {
+          last.b = b;
+        } else {
+          works.push({ line, a, b });
+        }
+      }
+    }
+  });
+  const teams = [];
+  for (const { line, a, b } of works.sort((x, y) => x.a - y.a)) {
+    const { setup, gone } = SPOTS[line];
+    let stays = teams.find((other) => other.at(-1).t <= a);
+    if (!stays) {
+      stays = [{ spot: "gone", to: gone, t: 0 }];
+      teams.push(stays);
+    }
+    stays.at(-1).b = a;
+    stays.push(
+      { spot: "line" + line, line, to: setup, t: a, b },
+      { spot: "gone", to: gone, t: b, b: Infinity },
+    );
+  }
+  return teams.map(walksOf);
+}
+
 // ---- Everything together ----
 const plans = new WeakMap();
-function planOf(des) {
+function planOf(des, config) {
   if (!plans.has(des)) {
     const picks = planRobot(des);
-    const lift = planLift(des, picks);
+    const dock = des.moves && planDock(des, picks, config);
+    const lift = dock ? { taken: dock.taken } : planLift(des, picks);
     picks.forEach((pick, k) => {
       const gone = lift.taken[count(lift.taken, pick.placed, "t") - 1]?.total ?? 0;
       pick.slot = k - gone;
     });
     const workers = des.periods.map(planWorker);
-    plans.set(des, { picks, ...lift, workers });
+    plans.set(des, { picks, ...lift, workers, ...(dock && { dock, teams: planTechnicians(des) }) });
   }
   return plans.get(des);
 }
 
-/** The moving things of the plant at a moment of a run. */
-export function motionAt(des, time) {
-  const plan = planOf(des);
+/** The moving things of the plant at a moment of a run. A run with a dock needs its `config`. */
+export function motionAt(des, time, config) {
+  const plan = planOf(des, config);
   const robot = robotAt(plan, time);
-  const lift = liftAt(plan, time);
+  const dock = plan.dock && dockAt(plan.dock, time, des.siteAt(time).lifts.length);
+  const lift = dock ? dock.lifts[0] : liftAt(plan.trips, time);
   const taken = plan.taken[count(plan.taken, time, "t") - 1]?.total ?? 0;
   // Packs in the robot's hand, on its pallet and on the forklift are in stock, but not in the rack.
   // Those on their way to a truck are booked out already.
@@ -482,8 +441,11 @@ export function motionAt(des, time) {
   for (const m of productsOf(des)) {
     const mine = placed.filter((pick) => pick.m === m).length;
     const booked = des.stockAt(m, time);
-    const stock = Math.max(booked, Math.min(des.limit[m], booked + waitingToGo(plan, m, time)));
-    const out = Math.min(stock, mine);
+    const stock = dock
+      ? booked + notPicked(plan.dock, m, time)
+      : Math.max(booked, Math.min(des.limit[m], booked + waitingToGo(plan, m, time)));
+    // A dock may have sold what still stands on the robot's pallet. It stays there until it is fetched.
+    const out = dock ? mine : Math.min(stock, mine);
     const away = out + (robot.holding?.m === m ? 1 : 0) + carried.filter((other) => other === m).length;
     rack[m] = Math.max(0, stock - away);
     let left = out;
@@ -498,7 +460,23 @@ export function motionAt(des, time) {
     lift,
     outfeed, // the packs on the robot's pallet: { m, slot }
     rack, // packs in the rack, per product
-    landed: landedAt(plan, time), // loads of empty bottles set down before their truck is booked
-    workers: plan.workers.map((moves, line) => workerAt(moves, line, time)),
+    landed: dock ? 0 : landedAt(plan, time), // loads of empty bottles set down before their truck is booked
+    workers: plan.workers.map((moves) => workerAt(moves, time)),
+    ...(dock && { dock, technicians: plan.teams.map((moves) => workerAt(moves, time)) }),
   };
+}
+
+/**
+ * When the next forklift or truck of a dock starts to move: `time` itself if one is under way, and
+ * Infinity without a dock. Play skips the quiet hours of a night up to there.
+ */
+export function nextAtDock({ des, config }, time) {
+  const { dock } = planOf(des, config);
+  const drives = dock
+    ? [
+        ...dock.lifts.flatMap(({ trips }) => trips.map(({ from, to }) => [from, to])),
+        ...dock.yard.visits.flatMap(({ legs }) => legs.map(({ a, b }) => [a, b])),
+      ]
+    : [];
+  return drives.reduce((next, [a, b]) => (b > time ? Math.min(next, Math.max(a, time)) : next), Infinity);
 }
