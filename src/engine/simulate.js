@@ -1,4 +1,5 @@
 import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
+import { costs } from "./costs.js";
 import { createPlanner } from "./planning.js";
 import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
@@ -52,7 +53,8 @@ export const simulate = (config) => run(config).result;
  * capture: times at which to record the whole factory state and its fingerprint.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
- * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`.
+ * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`. With a site
+ * also `rules` (the planning data, from when on) and the total of costs.js as `kpi.siteCost`.
  */
 export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   decisions.forEach((decision, k) => {
@@ -64,7 +66,16 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   const orders = planner.book.map(({ order, value, ...life }) => Object.assign(order, life));
   const config = decisions.findLast((decision) => decision.config)?.config ?? opening; // now in force
   const orderNo = (id) => orders[id - 1].no;
-  return { ...result, config, orders, orderNo, versions: planner.versions, captured };
+  const factory = { ...result, config, orders, orderNo, versions: planner.versions, captured };
+  if (opening.site) {
+    const replans = decisions.filter((decision) => decision.config);
+    factory.rules = [
+      { t: 0, config: opening },
+      ...replans.map((replan) => ({ t: replan.t, config: replan.config })),
+    ];
+    factory.kpi.siteCost = costs(factory).total;
+  }
+  return factory;
 }
 
 function run(config, { decisions = [], capture = [], numbered = false } = {}) {

@@ -41,12 +41,15 @@ test("the missed trucks stop every line, and nothing differs before the first of
 });
 
 test("a second truck and more storage each help, both together help most", () => {
-  const [second, more, both] = [[truck], storage, [truck, ...storage]].map((list) => play(list).kpi.service);
+  const runs = [[truck], storage, [truck, ...storage]].map((list) => play(list));
+  const [second, more, both] = runs.map(({ kpi }) => kpi.service);
   const goal = SERVICE_GOALS[asItIs.config.scene];
   const { service } = asItIs.kpi;
   assert.ok(service < goal - 5, `the goal of ${goal}% is reached by doing nothing: ${service}%`);
   assert.ok(second > service + 5 && more > service + 5, `${second}% and ${more}% instead of ${service}%`);
   assert.ok(both >= Math.max(second, more) && both >= goal, `${both}% with both`);
+  const cost = runs.map(({ kpi }) => kpi.siteCost);
+  assert.ok(Math.max(...cost) < asItIs.kpi.siteCost && Math.min(...cost) === cost[2], "total cost " + cost);
 });
 
 test("a run stays far from the limit of 285,000 events", () => {

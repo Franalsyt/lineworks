@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { MATERIALS } from "../src/engine/catalog.js";
+import { costs } from "../src/engine/costs.js";
 
 export const HOUR = 3600;
 export const DAY = 24 * HOUR;
@@ -523,6 +524,30 @@ function checkDeliveries(run, moves, visits) {
   }
 }
 
+/** Lines, days, and orders with the rest are three ways to add up the same costs. */
+function checkCosts(run) {
+  const { lines, days, orders, rest, total: all } = costs(run);
+  const add = (list) => list.reduce((sum, n) => sum + n, 0);
+  const line = Object.fromEntries(lines.map(({ key, amount }) => [key, amount]));
+  assert.ok([...lines.map(({ amount }) => amount), ...days, all].every(Number.isFinite), "a cost is missing");
+  near(add(Object.values(line)), all, "lines and total");
+  near(add(days), all, "days and total");
+  near(run.kpi.siteCost, all, "the key figure and the bill");
+  const own = (key) => add(orders.map((order) => order[key]));
+  near(own("total") + rest, all, "orders, rest and total");
+  near(own("energy"), line.energy, "energy of the orders");
+  // Packs bought ready to sell belong to no order.
+  const sold = run.des.events.filter(({ why }) => why === "To the dock").flatMap(({ inputs }) => inputs);
+  const isMade = ({ lot }) => !lot || run.orders[lot - 1].ops;
+  if (sold.every(isMade)) {
+    near(own("materials"), line.materials, "materials of the orders");
+  }
+  assert.ok(
+    orders.every((order) => order.no && order.standard > 0),
+    "an order without a standard",
+  );
+}
+
 /** automatic: nothing waits for the player. */
 export function checkRun(run, configAt, automatic = false) {
   checkBatches(run, configAt, automatic);
@@ -531,6 +556,7 @@ export function checkRun(run, configAt, automatic = false) {
   checkLines(run, configAt);
   if (configAt(0).site) {
     checkSite(run, configAt);
+    checkCosts(run);
   }
   for (const sale of run.sales) {
     assert.ok(sale.left > -1e-6 && sale.left <= sale.q + 1e-6, sale.id + " shipped more than ordered");

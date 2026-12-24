@@ -39,6 +39,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/imports.js` | Reads and checks imported tables |
 | `src/engine/optimize.js` | Compares dispatching rules and searches for a better job sequence |
 | `src/engine/promises.js` | Finds the customer orders a decision moved, and why |
+| `src/engine/costs.js` | What a run with a dock costs, per kind, day and production order. Counted afterwards |
 | `src/engine/trace.js` | Follows a batch of blend to bottles, packs and customer orders |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for orange alone, eleven with lemon |

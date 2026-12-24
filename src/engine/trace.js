@@ -24,6 +24,16 @@ function pieceSet() {
   };
 }
 
+/** The customer order that packs came back from. The same packs can have been sold twice. */
+function lastBuyer(trucks, { m, lot, index, t }) {
+  const holds = (item) =>
+    item.m === m && item.src.some((piece) => piece.lot === lot && Math.abs(piece.index - index) < EPS);
+  const truck = trucks.findLast(
+    (other) => other.kind === "Outbound" && other.t < t && other.items.some(holds),
+  );
+  return truck.items.find(holds).sale;
+}
+
 /**
  * Where a batch of blend went, up to `time`: the bottles filled from it, the packs that hold one
  * of those bottles, and the customer orders those packs were shipped for.
@@ -33,6 +43,8 @@ function pieceSet() {
  *   bottles, packs: [{ no, q }], per order, how many units hold something of the batch
  *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment
  *   inStock: packs with this blend that have not left yet
+ *   returned: with a site, packs that customers sent back and that are in the rack again. They count
+ *     as stock, not as sold, until they leave once more.
  */
 export function traceBatch(run, id, time = Infinity) {
   const { units, trucks } = run.des;
@@ -74,13 +86,25 @@ export function traceBatch(run, id, time = Infinity) {
       }
     }
   }
+  let returned = 0;
+  for (const back of run.des.events) {
+    if (back.why === "Returned" && back.m === pack && back.t <= time) {
+      const qty = packs.found.share(back);
+      if (qty > EPS) {
+        const sale = sales.get(lastBuyer(trucks, back));
+        sale.q = round6(sale.q - qty);
+        returned = round6(returned + qty);
+      }
+    }
+  }
   const total = (list) => round6(list.reduce((sum, { q }) => sum + q, 0));
   return {
     filled: total(bottles.list),
     rejected: bottles.rejected,
     bottles: bottles.list,
     packs: packs.list,
-    sales: [...sales.values()],
+    sales: [...sales.values()].filter(({ q }) => q > EPS),
     inStock: round6(total(packs.list) - total([...sales.values()])),
+    ...(run.des.moves && { returned }),
   };
 }
