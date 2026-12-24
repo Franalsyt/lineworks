@@ -178,6 +178,7 @@ footer .primary{width:100%;min-height:46px}
 .listitem .chip{font-size:.71rem}
 .meter{height:6px;margin:10px 0;background:#dfe9e6;border-radius:40px;overflow:hidden}
 .meter i{height:100%;background:#21a98c;display:block;border-radius:40px}
+.zones{position:relative;display:flex;height:14px;margin:12px 0 10px;border-radius:4px}.zones i{display:block;height:100%}.zones .red{background:#f4a48c;border-radius:4px 0 0 4px}.zones .yellow{background:#f8d77e}.zones .green{background:#84d2bd;border-radius:0 4px 4px 0}.zones u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#17342d;border-radius:2px}
 dialog{border:none;padding:24px;box-shadow:0 20px 70px #16282629;border-radius:19px;width:min(470px,94vw);max-height:88dvh;color:var(--ink);scrollbar-width:thin}
 dialog.wide{width:min(680px,94vw)}
 dialog.welcome{width:min(540px,94vw)}
@@ -451,3 +452,12 @@ td .bad{color:#b24c37}
 .move .right{white-space:nowrap}
 dialog .segments:has(button:nth-child(5)) button{font-size:.8rem}
 @media(max-width:480px){.compared :is(td,th){padding-left:5px;padding-right:5px;font-size:.8rem}.compared :is(td,th):first-child{white-space:normal;padding-left:12px}.compared :is(td,th):last-child{padding-right:12px}dialog .segments:has(button:nth-child(5)) button{font-size:.74rem}}
+.playing{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:14px 20px 18px}.playing progress{flex:1;min-width:120px;accent-color:var(--green)}#report .playing .segments{min-width:150px}
+.range{display:block;width:120px;height:18px}#study td small{color:var(--faint);white-space:nowrap}#study tr.first td{border-top-width:2px}
+.told{padding:4px 20px 12px}.told h3{margin:10px 0 4px}.told p{color:#536768;margin:0 0 6px}.told ul{margin:0 0 12px;padding-left:18px;line-height:1.5}
+.futures{display:grid;grid-template-columns:repeat(auto-fill,minmax(46px,1fr));gap:5px}.futures button{display:flex;flex-direction:column;align-items:center;min-height:44px;padding:4px 2px;border-radius:7px;background:#eef3f1;font-weight:600;font-size:.86rem}.futures button small{font-weight:400;color:var(--faint);font-size:.72rem}.futures .ok{background:#dff3ea;color:#0f6b56}.futures .bad{background:#fbe5de;color:#9c3a22}
+.below{padding:0 20px 14px}.why{padding:4px 20px 18px;max-width:520px}.why h3{margin:12px 0 6px}
+dialog.wide.months{width:min(980px,96vw)}.months td,.months th{padding:7px 6px;text-align:right;font-size:.86rem}.months td:first-child{text-align:left;position:sticky;left:0;background:#fff;min-width:120px;z-index:1}.months td small{display:block;color:var(--faint);white-space:normal}.months input{width:88px;text-align:right}
+#study .plans :is(th,td):nth-child(2){white-space:normal;text-align:left}.playing .secondary,.playing .primary{white-space:nowrap}
+dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-space:normal}
+@media(max-width:480px){dialog.future :is(td,th){font-size:.84rem;padding:8px 5px}.months td:first-child{min-width:96px;white-space:normal}}

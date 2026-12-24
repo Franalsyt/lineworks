@@ -2,7 +2,7 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { decisionsUntil } from "../engine/prepare.js";
 import { missEffect, whyStopped, withoutMiss } from "../engine/queue.js";
-import { dayCode, formatNumber, sum } from "../engine/util.js";
+import { dayCode, formatNumber, pickupsAt, sum } from "../engine/util.js";
 import { preview } from "./board.js";
 import { button, byId } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
@@ -50,7 +50,7 @@ function headline() {
     here
       ? `Truck ${here.no} has ${here.loaded} of ${here.room} pallets and leaves at ${unbroken(shortTime(here.leave))}.`
       : next
-        ? `The next truck comes at ${unbroken(shortTime(next.come))}.`
+        ? `The next truck ${run.config.world ? "is due" : "comes"} at ${unbroken(shortTime(next.come))}.`
         : "No more truck comes before the end of D28.",
   ].join(" ");
 }
@@ -64,7 +64,7 @@ function placesStrip() {
     place(customerTruckAt(state.run, state.time) ? "on the dock or its truck" : "on the dock", dock) +
     place("on the road", road) +
     place("arrived", arrived) +
-    `</div><div class="helper">Of ${formatNumber(ordered)} packs that customers ordered for the 28 days.</div>`
+    `</div><div class="helper">Of ${formatNumber(ordered)} packs that customers ${state.config.world ? "have ordered so far" : "ordered for the 28 days"}.</div>`
   );
 }
 
@@ -76,6 +76,16 @@ function visit(truck, room) {
   const { no, state: how, come, leave, load, extra } = truck;
   const isDue = leave > state.time;
   const missed = how === "Missed";
+  if (state.config.world && isDue && !missed) {
+    // How much it will take depends on what is not known yet.
+    const here = come <= state.time;
+    const { loaded } = here ? customerTruckAt(state.run, state.time) : {};
+    const words = here ? `has ${loaded} of ${room} pallets` : `has room for ${room} pallets`;
+    return (
+      `<span class="visit due${extra ? " extra" : ""}" role="img" title="${no} · ${shortTime(come)} · ${words}" ` +
+      `aria-label="${no}, ${words}">${here ? loaded + "/" + room : room}</span>`
+    );
+  }
   const text = missed ? "did not come" : `${isDue ? "will take" : "took"} ${load.length} of ${room} pallets`;
   const tone = missed ? "missed" : isDue ? "due" : "";
   return (
@@ -86,7 +96,7 @@ function visit(truck, room) {
 
 function calendar() {
   const { pickup } = state.config.site;
-  const { pickups } = state.run.des;
+  const pickups = pickupsAt(state.run, state.time);
   const free = daysToBook(state.run, state.time);
   const find = (d, second) => pickups.find((truck) => truck.d === d && truck.extra === second);
   const days = Array.from({ length: 28 }, (_, d) => {
@@ -105,7 +115,7 @@ function calendar() {
     `<div class="pickbox"><div class="pickups"><div class="pickday names"><b>Day</b><b>Truck ${hour(pickup.come)}</b><b>Second ${hour(pickup.extra)}</b></div>${days.join("")}</div>` +
     '<div class="helper pickkey">' +
     `<span class="only">Under each day: the truck of ${hour(pickup.come)}, then the second one of ${hour(pickup.extra)}.</span>` +
-    `<span><i class="visit">6/${pickup.room}</i>Pallets taken</span><span><i class="visit due">6/${pickup.room}</i>Still to come</span>` +
+    `<span><i class="visit">6/${pickup.room}</i>Pallets taken</span><span><i class="visit due">${state.config.world ? "" : "6/"}${pickup.room}</i>Still to come</span>` +
     '<span><i class="visit missed">×</i>Did not come</span>' +
     (free.length ? '<span><i class="visit book">+</i>Book a second truck</span>' : "") +
     "</div></div>"
@@ -212,7 +222,7 @@ function wearTable() {
       list.map(({ line, hours: worn, after, now, next, planned }) =>
         tableRow([
           LINE_NAMES[line],
-          `${oneDecimal(worn)} of ${after}`,
+          after ? `${oneDecimal(worn)} of ${after}` : "—",
           now
             ? now.start != null && now.start <= state.time
               ? `${now.kind} until ${now.b == null ? "after D28" : unbroken(shortTime(now.b))}`
@@ -221,15 +231,23 @@ function wearTable() {
               ? "Service planned"
               : next
                 ? `${next.kind} ${unbroken(shortTime(next.a))}`
-                : "None by D28",
-          now || planned || !teams ? "" : button("service:" + line, "Service now", "link"),
+                : state.config.world
+                  ? `Repair after ${oneDecimal(Math.max(0, after - worn))} more hours`
+                  : "None by D28",
+          now || planned || !teams || !after ? "" : button("service:" + line, "Service now", "link"),
         ]),
       ),
-      "No line needs repairs.",
+      state.config.world ? "No line is under repair now." : "No line needs repairs.",
     ).replace("<table>", '<table class="wear">') +
     note(
-      `At its limit of running hours a line stops for a repair of ${formatNumber(repair.hours)} h. A service takes ${formatNumber(repair.service)} h and starts the count again. Work is done from ${hour(hours[0])} to ${hour(hours[1])}.` +
-        (never.length ? ` ${never.join(" and ")} never need${never.length > 1 ? "" : "s"} one.` : ""),
+      (state.config.world ? "A line can break down at any time. " : "") +
+        (!repair.after.some(Boolean)
+          ? `A repair takes ${formatNumber(repair.hours)} h.`
+          : `At its limit of running hours a line stops for a repair of ${formatNumber(repair.hours)} h. A service takes ${formatNumber(repair.service)} h and starts the count again.`) +
+        ` Work is done from ${hour(hours[0])} to ${hour(hours[1])}.` +
+        (never.length && !state.config.world
+          ? ` ${never.join(" and ")} never need${never.length > 1 ? "" : "s"} one.`
+          : ""),
     )
   );
 }
@@ -320,11 +338,11 @@ function fillBoxes(run, days) {
 
 /** From the late orders: what all the trucks that did not come changed. */
 export const missButton = () =>
-  state.config.site && missedTrucks(state.run).length
+  state.config.site && missedTrucks(state.run, state.time).length
     ? button("misses", "What did the missed trucks change?", "secondary")
     : "";
 function missesDialog() {
-  const days = missedTrucks(state.run)
+  const days = missedTrucks(state.run, state.time)
     .slice(-MOST_MISSES)
     .map(({ d }) => d);
   openDialog(
@@ -402,7 +420,7 @@ function traceQueue() {
     whyDialog(lines.findLast((line) => stations[line].state === "Blocked") ?? lines[0], time);
     return;
   }
-  const next = nextStop(run, time);
+  const next = run.config.world ? null : nextStop(run, time);
   openDialog(
     "Why did it stop?",
     `<p>No line stands still at ${shortTime(time)}.</p>` +
@@ -410,7 +428,11 @@ function traceQueue() {
         ? note(
             `Next stop of 10 minutes or more: ${LINE_NAMES[next.line].toLowerCase()}, ${shortTime(next.t)}.`,
           )
-        : note("No line stops for 10 minutes or more after this.")) +
+        : note(
+            run.config.world
+              ? "Stops show here once they happen."
+              : "No line stops for 10 minutes or more after this.",
+          )) +
       dialogActions(
         next ? button(`why:${next.line}:${Math.ceil(next.t) + 60}`, "Show the next stop", "secondary") : "",
       ),
@@ -460,7 +482,7 @@ function choices(kept) {
 
 /** Five minutes after the first truck that does not come: the moment to decide. Null if they all come. */
 export const firstMiss = () => {
-  const [first] = missedTrucks(state.run);
+  const [first] = missedTrucks(state.run, state.time);
   return first ? first.come + 300 : null;
 };
 /** The same choices are worth more or less at another moment. This leads to the one after the first missed truck. */

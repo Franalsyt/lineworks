@@ -1,5 +1,6 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
 import { dayCode, formatNumber, sum } from "../engine/util.js";
+import { gapNote } from "../engine/queue.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton, keepFocus } from "./dom.js";
 import {
@@ -18,7 +19,7 @@ import { currentStore, lineNames, manualNow, secondsIntoDay, state } from "./sta
 import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
 import { customerTruckAt, isStop, missedTruckAt, repairAt, stopNote, storeLabel } from "./dock.js";
-import { proposalList, renderDesk } from "./desk.js";
+import { bufferBar, customerOrders, proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
 import { endDialog, goalStatus, toast } from "./dialogs.js";
 
@@ -97,7 +98,8 @@ export const lineStatus = (line) => {
               " for the next cycle." +
               (state.now.quarantine?.[station.m]
                 ? ` ${quantity(station.m, state.now.quarantine[station.m])} are filling, in test or on hold.`
-                : ""),
+                : "") +
+              gapNote(state.run, station.m, state.time),
           )
         : station.state === "Off shift"
           ? note("This line is closed. Work resumes on its next open shift.")
@@ -222,9 +224,12 @@ export function renderTimeline() {
 export function drawRail() {
   const rail = byId("rail");
   const context = rail.getContext("2d");
+  const { world } = state.config;
+  const until = world ? state.time : HORIZON; // in a world the rest of the day is not known yet
+  context.clearRect(0, 0, rail.width, rail.height);
   for (let line = 0; line < state.run.des.periods.length; line++) {
     for (const period of state.run.des.periods[line]) {
-      if (period.d === state.day) {
+      if (period.d === state.day && period.a < until) {
         context.fillStyle =
           {
             Blocked: "#e46750",
@@ -244,7 +249,7 @@ export function drawRail() {
         context.fillRect(
           ((period.a - state.day * DAY) / DAY) * rail.width,
           10 * line,
-          Math.max(0.5, ((period.b - period.a) / DAY) * rail.width),
+          Math.max(0.5, ((Math.min(period.b, until) - period.a) / DAY) * rail.width),
           8,
         );
       }
@@ -278,6 +283,20 @@ export function refreshLive(force = false) {
     return;
   }
   lastRefresh = performance.now();
+  if (state.config.world && byId("rail")) {
+    drawRail();
+  }
+  for (const [id, draw] of [
+    ["customerOrders", customerOrders],
+    ["bufferBar", bufferBar],
+  ]) {
+    const box = byId(id);
+    const html = box && draw();
+    if (box && box.shown !== html) {
+      box.innerHTML = html;
+      box.shown = html;
+    }
+  }
   if (byId("watchLine") && !(state.playing && byId("watchLine").matches(":active"))) {
     byId("watchLine").innerHTML = lineStatus(state.line);
   }

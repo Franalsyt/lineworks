@@ -3,6 +3,7 @@ import { clone } from "../engine/util.js";
 import { configAt, orderStatus, prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
 import { runFactory } from "../engine/simulate.js";
+import { withWorld } from "../engine/world.js";
 import { DAY } from "./format.js";
 import { packGames, unpackGames } from "./savefile.js";
 
@@ -39,6 +40,8 @@ export const state = {
   ledgerTab: 0,
   editing: null,
   scene: 0,
+  policies: [], // plans kept for "Which plan is better?": planning data only, two at most
+  months: null, // months 2 to 6 of the month plan, null as long as they are untouched
   imports: [], // tables the player loaded: source text, column choice, steps, resulting lines
 };
 state.base = currentGame();
@@ -108,11 +111,16 @@ export function currentStore(line) {
   return stores.includes(made) ? made : stores[0];
 }
 
+/** Everything that a saved file holds. */
+export function packState() {
+  const { base, checkpoints, imports, policies, months } = state;
+  return packGames({ game: currentGame(), base, checkpoints, imports, policies, months });
+}
+
 /** Says whether the game was kept: "" if so, "storage" if the browser refuses, else "invalid". */
 export function saveSession() {
   try {
-    const { base, checkpoints, imports } = state;
-    const saved = JSON.stringify(packGames({ game: currentGame(), base, checkpoints, imports }));
+    const saved = JSON.stringify(packState());
     try {
       unpackGames(JSON.parse(saved)); // never keep something that cannot be read back
     } catch {
@@ -125,11 +133,25 @@ export function saveSession() {
   }
 }
 
-/** Two plants with different products cannot be compared: then this one's opening plan is the baseline. */
+/**
+ * The baseline has to fit the game. In another future it keeps its plan, but decisions belong to the future
+ * they were made in. Two plants with different products cannot be compared: then this one's opening plan is
+ * the baseline.
+ */
 export function matchBaseline() {
   const [old, now] = [state.base.opening, state.opening];
-  if (old.mats.length !== now.mats.length || old.shifts.length !== now.shifts.length) {
-    state.base = { opening: clone(state.opening), decisions: [] };
+  if (
+    old.mats.length !== now.mats.length ||
+    old.shifts.length !== now.shifts.length ||
+    !old.world !== !now.world
+  ) {
+    state.base = { opening: clone(now), decisions: [] };
+    state.baseRun = null;
+  } else if (now.world && !sameData(old.world, now.world)) {
+    const plan = configAt(old, state.base.decisions, Infinity);
+    const opening = withWorld(plan, { world: now.world, missed: now.site.pickup.missed });
+    opening.manual = { buy: false, make: false };
+    state.base = { opening: prepareConfig(opening), decisions: [] };
     state.baseRun = null;
   }
   state.baseRun ??= runGame(state.base);
@@ -145,6 +167,8 @@ export function startFresh(scene = 0) {
   state.opening = prepareConfig(createScenario(scene));
   state.decisions = [];
   state.base = currentGame();
+  state.policies = [];
+  state.months = null;
   recompute();
 }
 
@@ -170,8 +194,8 @@ export function loadSession() {
     const saved =
       JSON.parse(localStorage.getItem("lineworks.5")) ?? JSON.parse(localStorage.getItem("lineworks.4"));
     if (saved) {
-      const { game, base, checkpoints, imports } = unpackGames(saved);
-      Object.assign(state, { ...game, base, checkpoints, imports });
+      const { game, ...rest } = unpackGames(saved);
+      Object.assign(state, { ...game, ...rest });
     }
     return true;
   } catch {

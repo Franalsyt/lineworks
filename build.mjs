@@ -15,18 +15,22 @@ const oneThree = {
   },
 };
 
-const bundle = await build({
-  absWorkingDir: new URL(".", root).pathname,
-  entryPoints: ["src/main.js"],
-  bundle: true,
-  minify: true,
-  format: "iife",
-  target: "es2022",
-  charset: "utf8",
-  plugins: [oneThree],
-  legalComments: "none", // licences are appended from THIRD_PARTY_NOTICES
-  write: false,
-});
+/** One script from a source file and everything it imports. */
+async function bundle(entry) {
+  const { outputFiles } = await build({
+    absWorkingDir: new URL(".", root).pathname,
+    entryPoints: [entry],
+    bundle: true,
+    minify: true,
+    format: "iife",
+    target: "es2022",
+    charset: "utf8",
+    plugins: [oneThree],
+    legalComments: "none", // licences are appended from THIRD_PARTY_NOTICES
+    write: false,
+  });
+  return outputFiles[0].text;
+}
 
 const font = await read("src/assets/inter.woff2", "base64");
 const parts = {
@@ -34,7 +38,9 @@ const parts = {
     "./assets/inter.woff2",
     `data:font/woff2;base64,${font}`,
   ),
-  "/* build:script */": bundle.outputFiles[0].text,
+  // The engine once more, as text: the page starts a worker from it. A closing tag would end it early.
+  "/* build:engine */": (await bundle("src/engine/worker.js")).replaceAll("</script", "<\\/script"),
+  "/* build:script */": await bundle("src/main.js"),
   "<!-- build:notices -->": `<!--\n${await read("THIRD_PARTY_NOTICES")}-->`,
 };
 

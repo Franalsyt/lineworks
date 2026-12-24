@@ -2,7 +2,9 @@ import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/
 import { followDemand, levelWeeks } from "../engine/master.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
+import { averageUse } from "../engine/planning.js";
 import { clone, formatNumber } from "../engine/util.js";
+import { drawWorld, withWorld } from "../engine/world.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, DAY_LABELS, money } from "./format.js";
@@ -15,7 +17,9 @@ import {
   runGame,
   sameData,
   isChallengeSale,
+  matchBaseline,
   materialNames,
+  packState,
   startFresh,
   state,
   writePath,
@@ -23,7 +27,7 @@ import {
 import { HINTS, note, pane, statRow } from "./parts.js";
 import { METRICS } from "./metrics.js";
 import { renderCamera } from "./header.js";
-import { materialCard, renderDesk, renderPending, weekCheck } from "./desk.js";
+import { bufferBar, materialCard, renderDesk, renderPending, weekCheck } from "./desk.js";
 import {
   goToDay,
   goToTime,
@@ -67,7 +71,9 @@ import {
   startLotExperiment,
   undoDecision,
 } from "./run.js";
-import { packGames, unpackGames } from "./savefile.js";
+import { unpackGames } from "./savefile.js";
+import { endStudy, policyAction } from "./policies.js";
+import { monthAction, monthChange } from "./months.js";
 import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { firstMiss, siteAction } from "./site.js";
@@ -99,6 +105,30 @@ function hasChanges() {
   );
 }
 
+/** Changes the draft. A change of what the future is drawn from draws all of it again. */
+function writeDraft(path, value) {
+  writePath(state.draft, path, value);
+  if (!path.startsWith("world.")) {
+    return;
+  }
+  const { dial, seed } = state.draft.world;
+  const [, , name, end] = path.split(".");
+  if (Array.isArray(dial[name]) && ["notice", "gapDays"].includes(name) && dial[name][0] > dial[name][1]) {
+    dial[name][1 - end] = value; // from and to: the other end gives way
+  }
+  state.draft = withWorld(state.draft, drawWorld(dial, seed));
+}
+
+/** Buying by a buffer needs its four figures. */
+function startBuffer(mat) {
+  mat.buffer ??= {
+    use: averageUse(state.draft, state.material),
+    factor: 0.5,
+    spread: 0.5,
+    cycle: 2,
+  };
+}
+
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
     if (path === "edit.m") {
@@ -115,8 +145,14 @@ export function applyField(path, value) {
     if (path.endsWith(".out")) {
       value = Number(value);
     }
-    writePath(state.draft, path, value);
+    writeDraft(path, value);
     const mat = state.draft.mats[state.material];
+    if (path.endsWith(".mrp") && value === "DD") {
+      startBuffer(mat);
+    }
+    if (path.endsWith(".source") && value !== "F" && mat.mrp === "DD") {
+      mat.mrp = "PD"; // a buffer is for bought materials only
+    }
     if (path.endsWith(".mrp") && value === "M0") {
       mat.weeks ??= followDemand(state.draft, state.material);
     }
@@ -271,6 +307,23 @@ export function handleAction(command) {
       ? pickup.missed.filter((d) => d !== index)
       : [...pickup.missed, index].sort((a, b) => a - b);
     renderDesk(true);
+    return;
+  }
+  if (action === "suggestUse") {
+    applyField(`mats.${state.material}.buffer.use`, averageUse(state.draft, state.material));
+    return;
+  }
+  if (action === "nextFuture") {
+    applyField("world.seed", (state.draft.world.seed % 9999) + 1);
+    return;
+  }
+  if (action === "gapOf") {
+    const { gapOf } = state.draft.world.dial;
+    const next = gapOf.includes(index) ? gapOf.filter((m) => m !== index) : [...gapOf, index];
+    applyField(
+      "world.dial.gapOf",
+      next.sort((a, b) => a - b),
+    );
     return;
   }
   if (action === "hint") {
@@ -665,6 +718,7 @@ export function handleAction(command) {
   }
   if (action === "sceneNow") {
     dialogEl.close();
+    endStudy();
     startFresh(index);
     state.day = 0;
     state.time = 7.5 * 3600;
@@ -695,24 +749,19 @@ export function handleAction(command) {
     return;
   }
   if (action === "backup") {
-    download(
-      "Lineworks.json",
-      JSON.stringify(
-        packGames({
-          game: currentGame(),
-          base: state.base,
-          checkpoints: state.checkpoints,
-          imports: state.imports,
-        }),
-      ),
-      "application/json",
-    );
+    download("Lineworks.json", JSON.stringify(packState()), "application/json");
     return;
   }
   if (batchAction(action, first, command.split(":").slice(2))) {
     return;
   }
   if (boardAction(action, first, command.split(":").slice(2))) {
+    return;
+  }
+  if (
+    state.config.world &&
+    (policyAction(action, first, command.split(":").slice(2)) || monthAction(action))
+  ) {
     return;
   }
   if (state.config.site && siteAction(action, first, command.split(":").slice(2))) {
@@ -771,6 +820,9 @@ export function bindEvents() {
       renderTimeline();
       return;
     }
+    if (monthChange(field)) {
+      return;
+    }
     importChange(field);
     boardChange(field);
     if (path) {
@@ -787,8 +839,14 @@ export function bindEvents() {
         if (path.startsWith("edit.")) {
           writePath({ edit: state.editing }, path, value);
         } else {
-          writePath(state.draft, path, value);
+          writeDraft(path, value);
+          if (path.startsWith("world.")) {
+            renderDesk(true);
+          }
           renderPending();
+          if (byId("bufferBar")) {
+            byId("bufferBar").innerHTML = bufferBar();
+          }
           if (byId("weekCheck")) {
             byId("weekCheck").innerHTML = weekCheck();
           }
@@ -816,11 +874,13 @@ export function bindEvents() {
           throw Error();
         }
         const saved = JSON.parse(await field.files[0].text());
-        const { game, base, checkpoints, imports } = unpackGames(saved);
+        const { game, base, checkpoints, imports, policies = [], months = null } = unpackGames(saved);
         const run = runGame(game);
         const baseRun = runGame(base);
         adoptGame(game, run);
-        Object.assign(state, { base, baseRun, checkpoints, imports });
+        endStudy();
+        Object.assign(state, { base, baseRun, checkpoints, imports, policies, months });
+        matchBaseline();
         dialogEl.close();
         forgetPlaces();
         state.day = 0;

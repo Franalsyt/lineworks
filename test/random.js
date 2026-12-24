@@ -1,6 +1,7 @@
 // Plays random games: random planning data, then random decisions at random moments. Each game has
 // a number; the same number always gives the same game. To repeat one: GAME=17 npm test
-// Games from SITE_GAMES on have the dock, trucks, forklifts, repairs and power of Stage 5.
+// Games from SITE_GAMES on have the dock, trucks, forklifts, repairs and power of Stage 5, those from
+// WORLD_GAMES on also the late orders, gaps and breakdowns of Stage 6, and buffers.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MATERIALS } from "../src/engine/catalog.js";
@@ -8,6 +9,7 @@ import { configAt, prepareConfig } from "../src/engine/prepare.js";
 import { movedPromises } from "../src/engine/promises.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
+import { drawWorld, withWorld } from "../src/engine/world.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
 import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
 
@@ -15,6 +17,8 @@ import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
 const REFUSALS =
   /^(Over 2,500|This run exceeds|Order |Batch |A batch of|Choose a day|The quantity|The production version|The supplier)|cannot|Run MRP from day 1|^(No second truck|Extra storage|Rent between|There is no technician)|packs are stored|already being repaired|never needs/;
 export const SITE_GAMES = 5000;
+export const WORLD_GAMES = 7000;
+const BOUGHT = [3, 4, 5, 9, 10];
 
 function changeRules(config, { whole, chance, pick }) {
   const { plant, quality } = config;
@@ -92,9 +96,57 @@ function changeSite({ site, mats, limits, shifts }, { whole, chance, pick }) {
   });
 }
 
-function randomOpening(random, hasSite) {
+/** A buffer on some bought materials, and now and then an end to one. */
+function changeBuffers({ mats }, { whole, chance, pick }) {
+  mats.forEach((mat, m) => {
+    if (MATERIALS[m].level < 3 || mat.source !== "F") {
+      return;
+    }
+    if (mat.mrp === "DD" && chance(0.15)) {
+      mat.mrp = pick("PD", "VB");
+    } else if (chance(0.35)) {
+      mat.mrp = "DD";
+      mat.buffer = {
+        use: pick(0.01, whole(1, 60), whole(20, 200), whole(100, 1200), 45.5),
+        factor: pick(0.1, 0.5, 0.5, 1, 2),
+        spread: pick(0, 0.5, 0.5, 1, 2),
+        cycle: pick(1, 2, 2, 5, 14),
+      };
+      mat.usePIR = chance(0.3);
+      mat.allocation = pick("A", "A", "B", "Split");
+      mat.lot = pick("EX", "FX");
+    }
+  });
+}
+
+/** Any world a save file may hold. Half of the dials are as calm as the scenario, half are wild. */
+function addWorld(config, { whole, chance, pick }) {
+  const range = (...ends) => ends.sort((a, b) => a - b);
+  const demand = config.orders.filter(({ type }) => type === 1).map(({ m, d, q }) => [m, d, q]);
+  const calm = chance(0.5);
+  const dial = {
+    demand: chance(0.6)
+      ? demand
+      : Array.from({ length: whole(1, 40) }, () => [pick(0, 0, 6), whole(0, 27), whole(1, 300)]),
+    swing: calm ? 35 : whole(0, 90),
+    level: calm ? 10 : whole(0, 50),
+    notice: calm ? [2, 7] : range(whole(0, 27), whole(0, 5)),
+    gapOf: calm ? [4] : BOUGHT.filter(() => chance(0.6)),
+    gapChance: calm ? [60, 20] : [whole(0, 100), whole(0, 100)],
+    gapDays: calm ? [3, 5] : range(whole(1, 7), whole(1, 14)),
+    gapFrom: calm ? 1 : whole(0, 3),
+    stops: calm ? 1 : whole(0, 5),
+    missed: calm ? 1 : whole(0, 5),
+  };
+  return withWorld(config, drawWorld(dial, whole(1, 9999)));
+}
+
+function randomOpening(random, number) {
   const { whole, chance, pick, share } = random;
-  const config = createScenario(hasSite ? 7 : pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6));
+  const hasSite = number >= SITE_GAMES;
+  const { world, ...config } = createScenario(
+    number >= WORLD_GAMES ? pick(7, 8) : hasSite ? 7 : pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6),
+  ); // a world is drawn later, from any dial
   changeRules(config, random);
   for (const shift of config.shifts.filter(() => chance(0.15))) {
     Object.assign(shift, { out: whole(0, 25), span: whole(1, 4) });
@@ -195,6 +247,12 @@ function randomDecision(run, config, t, random) {
       );
     }
   }
+  if (config.world) {
+    changeBuffers(next, random);
+    if (chance(0.03)) {
+      next.world.seed++; // always refused
+    }
+  }
   if (today < 26) {
     const m = next.mats.length > 6 ? pick(0, 6) : 0;
     next.orders.push({ type: pick(0, 0, 1), m, d: whole(today + 1, 27), q: whole(10, 300), locked: true });
@@ -202,10 +260,52 @@ function randomDecision(run, config, t, random) {
   return { type: "replan", config: prepareConfig(next) };
 }
 
+/** The same game in a world that differs from some moment on: nothing before it may be different. */
+function checkTwin(opening, decisions, run, { whole, pick }) {
+  const t = whole(1, 26) * DAY + whole(0, 23) * HOUR + whole(0, 3599);
+  const day = Math.floor(t / DAY);
+  const world = structuredClone(opening.world);
+  let from = t;
+  const kind = pick("order", "gap", "stop");
+  if (kind === "order") {
+    const d = whole(Math.min(27, day + 1), 27);
+    from = Math.min(t, d * DAY + 8 * HOUR);
+    world.sales.push({ id: "SO-W999", t: from, m: pick(0, 6), d, q: whole(1, 300) });
+    world.sales.sort((a, b) => a.t - b.t);
+  } else if (kind === "gap") {
+    from = day * DAY;
+    world.gaps.push({ m: pick(...BOUGHT), v: whole(0, 1), d: day, days: whole(1, 6) });
+  } else {
+    world.stops.push({ line: whole(1, 2), t });
+    world.stops.sort((a, b) => a.t - b.t);
+  }
+  const inTwin = (config) => ({ ...config, world });
+  const list = decisions.map((decision) =>
+    decision.config ? { ...decision, config: inTwin(decision.config) } : decision,
+  );
+  // A later decision may name an order that does not exist there.
+  const until = list.filter((decision) => decision.t < from);
+  let twin;
+  try {
+    twin = runFactory(inTwin(opening), { decisions: until });
+  } catch (error) {
+    assert.match(error.message, REFUSALS, error.stack); // too much for one run, for example
+    return;
+  }
+  const same =
+    until.length === list.length ? run : runFactory(opening, { decisions: decisions.slice(0, until.length) });
+  assert.equal(past(twin, from), past(same, from), "one more " + kind + " was known before " + from);
+  checkRun(twin, (time) => configAt(inTwin(opening), until, time));
+}
+
 /** Plays one game and checks the factory after every decision. Returns what happened, for the count. */
 function play(number) {
   const random = dice(number);
-  const opening = randomOpening(random, number >= SITE_GAMES);
+  const plan = randomOpening(random, number);
+  if (number >= WORLD_GAMES) {
+    changeBuffers(plan, random);
+  }
+  const opening = number >= WORLD_GAMES ? addWorld(plan, random) : plan;
   const decisions = [];
   const count = { made: 0, refused: 0 };
   const attempt = (list, capture) => {
@@ -252,6 +352,9 @@ function play(number) {
     decisions.push(decision);
     run = next;
     check();
+  }
+  if (opening.world) {
+    checkTwin(opening, decisions, run, random);
   }
   // Saved, read back and run again, it is the same factory.
   const game = { opening, decisions };

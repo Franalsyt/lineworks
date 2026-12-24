@@ -17,8 +17,20 @@ const endDay = (order) => order.finish ?? (order.ops ? null : order.arrival);
 
 export const daysText = (days) => days + (days === 1 ? " day" : " days");
 
-/** "Arrives 2 days late: due D03, expected D05." or "" for an order that is not late. */
-export function lateText(order, time) {
+/**
+ * "Arrives 2 days late: due D03, expected D05." or "" for an order that is not late. With `hidden` nothing
+ * is told that nobody can know at `time`: only the day the supplier promised, and what is late by now.
+ */
+export function lateText(order, time, hidden = false) {
+  if (hidden && !(order.finishAt <= time) && order.dropped == null && !order.invalid) {
+    const today = Math.floor(time / DAY);
+    if (today > order.d) {
+      return `${daysText(today - order.d)} late: due ${dayCode(order.d)}, not ${order.ops ? "finished" : "arrived"} yet.`;
+    }
+    return !order.ops && order.arrival > order.d
+      ? `Arrives ${daysText(order.arrival - order.d)} late: due ${dayCode(order.d)}, expected ${dayCode(order.arrival)}.`
+      : "";
+  }
   const end = endDay(order);
   if (order.dropped != null || order.invalid || (end != null && end <= order.d)) {
     return "";

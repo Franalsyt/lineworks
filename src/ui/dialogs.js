@@ -10,7 +10,7 @@ import {
   SCENARIO_NAMES,
   UNITS,
 } from "../engine/catalog.js";
-import { dayCode, formatNumber, sum } from "../engine/util.js";
+import { dayCode, formatNumber, gapSince, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import {
@@ -44,6 +44,7 @@ import {
   DIVIDER,
   HINTS,
   checkboxField,
+  coversAt,
   note,
   numberField,
   orderLink,
@@ -177,6 +178,9 @@ function goalReachedDialog() {
   openDialog(
     "Goal reached",
     `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
+      (state.config.world
+        ? note("That is one future. Is the plan better, or was it lucky? Compare plays it in 20.")
+        : "") +
       table(["", "Before", "Now"], rows) +
       (next
         ? dialogActions(
@@ -184,7 +188,7 @@ function goalReachedDialog() {
             "scene:" + (state.scene + 1), // asks before the winning plan is lost
             "Next scenario",
           )
-        : dialogActions("", "close", "Keep improving")),
+        : dialogActions(button("close", "Keep improving", "secondary"), "compare", "Play more futures")),
     "goal",
   );
   countUp(byId("goalCount"), before.service, now.service);
@@ -205,6 +209,7 @@ export function goalDialog(reached = false) {
     "Five people cannot run every line at once, and each change of flavour needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
     "Every batch of blend waits for a test in its tank, and one in five fails. One bottle in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
     "On D10 and D11 the customer truck does not come. Find out what stops next, and what helps more: a second truck or more storage?",
+    "Customers order a few days ahead, and the supplier of empty bottles stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -217,9 +222,13 @@ export function goalDialog(reached = false) {
           statRow("Current service", percent(state.run.kpi.service)) +
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
-      note("Keep all original sales orders. You can edit other settings freely.") +
+      note(
+        state.config.world
+          ? "The goal counts in the future this scenario starts with. You can edit other settings freely."
+          : "Keep all original sales orders. You can edit other settings freely.",
+      ) +
       dialogActions(
-        state.config.site?.pickup.missed.length
+        !state.config.world && state.config.site?.pickup.missed.length
           ? button("watchMiss", "Watch the missed trucks", "secondary") +
               button("waysMiss", "Compare the choices", "secondary")
           : state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
@@ -248,7 +257,7 @@ export function scenarioDialog() {
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the bottle supplier misses whole weeks"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +
@@ -273,6 +282,9 @@ export function welcomeDialog() {
 const SITE_HELP = `
  <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Second truck or more storage plays the choices side by side from the clock position; decide soon after the first truck is missing. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
 
+const WORLD_HELP = `
+ <h3>Compare plans over many futures</h3><p>In Plan the month, customers order late, suppliers stop, a line breaks down and a truck stays away. All of it is drawn from the number of the future: the same number gives the same future to every plan. One future can be luck, so Compare plays your plans in 10, 20 or 30 of them and says whether the difference is clear. Answers belong to this world: with shorter or rarer stops the buffer on bottles is often no longer clearly better. The month plan on the Orders tab checks six months against lines, people and power without a run. In the figures of the 28 days you look back from the end; the plant and the lists only show what is known at the clock.</p>`;
+
 const SITE_RULES =
   "Forklifts move one pallet at a time, and only while the dock is open. Trucks come and leave at fixed hours and take the orders due first. A delivery stays on its truck in the yard until its store has room. Some lines stop for repair after a number of running hours; a planned service starts the count again. A line without enough power waits. Trucks, dock, power and prices are set on the Lines tab.";
 
@@ -287,7 +299,7 @@ export function helpDialog() {
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Schedule the lines</h3><p>The board in Schedule shows what each line does. Move a job or change the rule: you see which customer orders get better or worse, and why, before you apply it. Compare plans plays several rules and a short search.</p>
- <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}
+ <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}${state.config.world ? WORLD_HELP : ""}
  <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
       section(
         "rules",
@@ -377,7 +389,8 @@ export function findOrder(no) {
 }
 
 function demandPane(order) {
-  const rows = (order.covers || []).map((piece) =>
+  const { run, time } = state;
+  const rows = coversAt(order, run, time).map((piece) =>
     statRow(
       piece.kind +
         (piece.id ? " " + saleLink(piece.id) : "") +
@@ -385,7 +398,9 @@ function demandPane(order) {
       formatNumber(piece.q) + " " + UNITS[order.m],
     ),
   );
+  const isThere = ({ id }) => run.orders.some((job) => job.no === id && orderStatus(job, time));
   const parents = (order.feeds || [])
+    .filter((piece) => !run.config.world || isThere(piece))
     .slice(0, 8)
     .map((piece) => button("order:" + piece.id, piece.id, "link"))
     .join(" ");
@@ -431,10 +446,16 @@ export function orderDialog(no) {
   const unit = " " + UNITS[order.m];
   const { time } = state;
   const minute = shortTime;
-  const late = lateText(order, time);
+  const { world } = state.config; // then nothing that happens after the clock is told
+  const late = lateText(order, time, !!state.config.world);
+  const done = order.finishAt != null && order.finishAt <= time;
   const placed = order.placed != null && order.placed <= time;
   let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
   html += late ? '<p class="blocked-text">' + late + "</p>" : "";
+  const gap = order.ops || done ? null : gapSince(state.run, order.m, order.vendor ?? 0, time);
+  if (gap != null) {
+    html += `<p class="blocked-text">Supplier ${order.vendor ? "B" : "A"} delivers nothing since ${dayCode(gap)}.</p>`;
+  }
   html += pane(
     "<h3>Now · " +
       minute(time) +
@@ -448,7 +469,6 @@ export function orderDialog(no) {
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
         : ""),
   );
-  const done = order.finishAt != null && order.finishAt <= time;
   const started = order.startAt != null && order.startAt <= time;
   const end = order.ops
     ? [done ? "Finished" : "Expected finish", "Not by day 28"]
@@ -457,10 +477,14 @@ export function orderDialog(no) {
     "<h3>Plan</h3>" +
       statRow("Due", dayCode(order.d)) +
       (placed ? "" : statRow("Release", order.release == null ? "Fixed" : dayCode(order.release))) +
-      (order.ops && order.startAt != null
+      (order.ops && order.startAt != null && (started || !world)
         ? statRow(started ? "Started" : "Starts", minute(order.startAt))
         : "") +
-      statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt)) +
+      (world && !done
+        ? order.ops
+          ? ""
+          : statRow("Expected arrival", end[1])
+        : statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt))) +
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
@@ -489,10 +513,13 @@ export function orderDialog(no) {
           ),
         )
         .join("") +
-      note("Component issue · " + (order.start == null ? "Pending" : dayCode(order.start))) +
+      note(
+        "Component issue · " +
+          (order.start == null || (world && !started) ? "Pending" : dayCode(order.start)),
+      ) +
       pane(order.ops.map((op) => statRow(LINE_NAMES[op.line], formatNumber(op.hrs) + " h")).join(""));
   }
-  if (order.shortage) {
+  if (order.shortage && (!world || order.shortage.d < state.day)) {
     html += note(
       "First starved on " +
         dayCode(order.shortage.d) +
@@ -505,7 +532,7 @@ export function orderDialog(no) {
         ".",
     );
   }
-  if (order.block != null) {
+  if (order.block != null && !world) {
     html += note("Still waiting for " + MATERIAL_NAMES[order.block] + ".");
   }
   if (order.invalid) {
@@ -876,8 +903,8 @@ function truckVisit({ kind, no, in: come, t, out, arrive, state: how }) {
     return from + '<small class="bad">Did not come</small>';
   }
   return kind === "Outbound"
-    ? `${from}<small>Left ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
-    : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
+    ? `${from}<small>${state.config.world && t > state.time ? "Leaves" : "Left"} ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
+    : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${state.config.world && out > state.time ? "being unloaded" : out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
 }
 
 /** One entry per material: a truck to customers has one per order. */
@@ -916,7 +943,7 @@ export function eventsDialog(tab = 0, page = 0) {
     ["Blocks", "Shortages", "Trucks", "Stock", ...(site ? ["Moves"] : [])],
     Math.min(tab, MOVES),
   );
-  const all = {
+  const list = {
     0: () => timeline.blocks,
     1: () => timeline.breaks,
     2: () =>
@@ -931,6 +958,9 @@ export function eventsDialog(tab = 0, page = 0) {
     [WAITS]: () => [...timeline.waits].sort((a, b) => a.a - b.a),
   }[tab]();
   const timeKey = tab < 2 || tab >= MOVES ? "a" : "t";
+  // In a world the list ends at the clock.
+  const begin = tab === 2 ? "in" : timeKey;
+  const all = state.config.world ? list.filter((entry) => entry[begin] <= state.time) : list;
   let shown = tab < 2 ? all.filter((stop) => stop.b - stop.a >= 10) : all;
   if (!shown.length) {
     shown = all;
@@ -1046,7 +1076,7 @@ export function eventsDialog(tab = 0, page = 0) {
         : "<span></span>") +
       "</div>";
   } else {
-    html += pane("None recorded in this run.");
+    html += pane(state.config.world ? "None so far." : "None recorded in this run.");
   }
   html += dialogActions(
     tab >= MOVES

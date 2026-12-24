@@ -3,7 +3,7 @@ import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, WEEKDAYS } from 
 import { comparePlans } from "../engine/optimize.js";
 import { decisionsUntil, orderStatus } from "../engine/prepare.js";
 import { movedPromises } from "../engine/promises.js";
-import { clone, dayCode, formatNumber } from "../engine/util.js";
+import { clone, dayCode, formatNumber, salesAt } from "../engine/util.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
 import { DAY, HORIZON, money, percent, shortTime, stateWords, timestamp } from "./format.js";
@@ -30,10 +30,32 @@ const TONES = {
 
 const flavourOf = (order) => MATERIALS[order.m].flavour.toLowerCase();
 
+/**
+ * A period as it is known at the clock. In a world nobody knows a stop before it happens, nor a job for an
+ * order that has not come in: after the clock a stop looks like the job it holds up, and such a job is null.
+ */
+function seenNow(period) {
+  const { run, time } = state;
+  if (!run.config.world || period.b <= time) {
+    return period;
+  }
+  const { state: doing, job } = period;
+  if (period.a <= time) {
+    const b = isStop(period) && !["Repair", "Service"].includes(doing) ? time : period.b;
+    return b > period.a ? { ...period, b } : null;
+  }
+  if (doing === "Off shift") {
+    return period;
+  }
+  return job && orderStatus(run.orders[job - 1], time)
+    ? { ...period, state: isStop(period) ? "Running" : doing }
+    : null;
+}
+
 /** Work of one job in one piece: short stops in between do not cut it. `main` is its longest period. */
 function bars(line, from, to) {
   const list = [];
-  for (const period of state.run.des.periods[line]) {
+  for (const period of state.run.des.periods[line].map(seenNow).filter(Boolean)) {
     if (period.b <= from || period.a >= to || (!WORK.includes(period.state) && !TONES[period.state])) {
       continue;
     }
@@ -156,7 +178,11 @@ function chart() {
   }
   if (site) {
     const visits = state.run.repairs.filter(
-      ({ start, b }) => start != null && start < to && !(b != null && b <= from),
+      ({ start, b }) =>
+        start != null &&
+        start < to &&
+        !(b != null && b <= from) &&
+        !(state.config.world && start > state.time),
     );
     html += row(
       "Technician",
@@ -202,7 +228,7 @@ function chart() {
       .join("") +
     "</div>" +
     (site
-      ? `<div class="helper asks"><span>Select a stop to see why the line stands still.</span>${button("queue", "Trace the queue at " + shortTime(state.time), "secondary")}</div>`
+      ? `<div class="helper asks"><span>Select a stop to see why the line stands still.${state.config.world ? " After the clock you see the jobs, not the stops: nobody knows them yet." : ""}</span>${button("queue", "Trace the queue at " + shortTime(state.time), "secondary")}</div>`
       : "")
   );
 }
@@ -258,7 +284,14 @@ const outcome = ({ day, late, left }, qty) =>
   (day == null ? `Not complete, ${formatNumber(left)} missing` : dayCode(day)) +
   (late > 1e-6 ? ` · ${formatNumber(late)} of ${formatNumber(qty)} late` : " · on time");
 
-export function promiseList(moved) {
+/** Promises to customers whose order has come in by now. */
+const promisesNow = (moved) => {
+  const ids = new Set(salesAt(state.run, state.time).map(({ id }) => id));
+  return moved.filter(({ id }) => ids.has(id));
+};
+
+export function promiseList(all) {
+  const moved = promisesNow(all);
   const entry = (one) =>
     `<li><div class="row"><b>${saleLink(one.id)}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
     `<div>${outcome(one.was, one.q)} → <b class="${one.later ? "bad" : "good"}">${outcome(one.is, one.q)}</b></div>` +
@@ -288,7 +321,8 @@ export function lastMoved() {
     const before = runGame({ opening, decisions: beforeLast(decisions) });
     moves.set(state.run, { t: last.t, list: movedPromises(before, state.run, last.t) });
   }
-  return moves.get(state.run);
+  const { t, list } = moves.get(state.run);
+  return { t, list: promisesNow(list) };
 }
 
 export function boardSheets() {

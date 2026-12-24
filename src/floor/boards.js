@@ -1,7 +1,7 @@
 // The order boards in front of the plant: every card is one order, its colour says where it stands.
 import { orderStatus } from "../engine/prepare.js";
 import { LINE_NAMES } from "../engine/catalog.js";
-import { dayCode, formatNumber } from "../engine/util.js";
+import { dayCode, formatNumber, salesAt } from "../engine/util.js";
 
 const DAY = 86400;
 export const CARDS = 5; // per board
@@ -44,7 +44,7 @@ function arrivalCards(run, time) {
     cards.set(d, { open: card.open + q, late: card.late + late });
   };
   const isLate = (d) => d < today || (d === today && !isToCome);
-  run.sales.forEach(({ d, q }) => add(d, q, isLate(d) ? q : 0));
+  salesAt(run, time).forEach(({ d, q }) => add(d, q, isLate(d) ? q : 0));
   for (const { kind, items, t, arrive } of trucks) {
     if (kind === "Outbound" && t <= time) {
       const there = arrive <= time;
@@ -61,13 +61,13 @@ function arrivalCards(run, time) {
     });
 }
 
-/** What customers are still waiting for, per due day. */
+/** What customers are still waiting for, per due day. Orders that come in later have no card yet. */
 function customerCards(run, time) {
   if (run.config.site) {
     return arrivalCards(run, time);
   }
   const open = new Map();
-  for (const sale of run.sales) {
+  for (const sale of salesAt(run, time)) {
     open.set(sale.d, (open.get(sale.d) ?? 0) + sale.q);
   }
   let shippingDay = -1; // the last day whose truck has been loaded
@@ -85,7 +85,7 @@ function customerCards(run, time) {
 }
 
 /** One line per board. It counts orders; what the machine itself does stands on the machine's label. */
-function summary(cards, board, today, site) {
+function summary(cards, board, today, nothing, site) {
   const number = (tone) => cards.filter((card) => card.tone === tone).length;
   if (board === 4) {
     const late = cards.filter((card) => card.tone === "late");
@@ -94,7 +94,7 @@ function summary(cards, board, today, site) {
     }
     return cards.length
       ? ["planned", formatNumber(cards[0].qty) + " due " + dayCode(cards[0].d)]
-      : ["planned", "All delivered"];
+      : ["planned", nothing];
   }
   if (number("yours")) {
     return ["yours", number("yours") + (board ? " to release" : " to place")];
@@ -135,7 +135,8 @@ export function boardsAt(run, manual, time) {
   boards.forEach((cards) => cards.sort((a, b) => first(a) - first(b) || a.d - b.d));
   boards[4] = customerCards(run, time);
   return boards.map((cards, board) => {
-    const [tone, text] = summary(cards, board, Math.floor(time / DAY), run.config.site);
+    const nothing = salesAt(run, time).length ? "All delivered" : "No orders yet";
+    const [tone, text] = summary(cards, board, Math.floor(time / DAY), nothing, run.config.site);
     return { cards: cards.slice(0, CARDS), tone, text };
   });
 }

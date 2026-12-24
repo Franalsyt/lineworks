@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { LINE_NAMES, MATERIALS } from "../src/engine/catalog.js";
 import { costs } from "../src/engine/costs.js";
 import { whyStopped } from "../src/engine/queue.js";
+import { formatNumber, numbersFrom } from "../src/engine/util.js";
 
 export const HOUR = 3600;
 export const DAY = 24 * HOUR;
@@ -12,13 +13,7 @@ const near = (a, b, text) => assert.ok(Math.abs(a - b) < 2e-3, `${text}: ${a} an
 
 /** Repeatable random numbers, so a failing game can be played again from its number. */
 export function dice(seed) {
-  let state = seed;
-  const next = () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let t = Math.imul(state ^ (state >>> 15), 1 | state);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
+  const next = numbersFrom(seed);
   const whole = (from, to) => from + Math.floor(next() * (to - from + 1));
   return {
     whole,
@@ -43,6 +38,10 @@ export function past(run, time) {
   }
   if (run.des.moves) {
     hash.update(JSON.stringify(sitePast(run, time)));
+  }
+  const buffers = (run.buffers ?? []).filter(({ d }) => d * DAY + 6 * HOUR < time);
+  if (buffers.length) {
+    hash.update(JSON.stringify(buffers));
   }
   return hash.digest("hex");
 }
@@ -317,6 +316,9 @@ function checkRepairs(run, configAt) {
     );
     // Running hours since the last repair, unit by unit.
     const after = site.repair.after[line];
+    const stops = (configAt(0).world?.stops ?? []).filter((stop) => stop.line === line);
+    /** The world broke this line, and since its last repair. */
+    const isBroken = (log) => stops.some(({ t }) => t <= log.a && t >= (mine[mine.indexOf(log) - 1]?.b ?? 0));
     const units = new Map();
     for (const { state, part, a, b } of list) {
       if (state === "Running") {
@@ -336,7 +338,11 @@ function checkRepairs(run, configAt) {
     const done = [...mine];
     for (const { a, hours } of [...units.values(), { a: Infinity, hours: 0 }]) {
       for (; done.length && done[0].a <= a + 1e-6; done.shift()) {
-        assert.ok(done[0].kind === "Service" || worn > after - 1e-5, `line ${line} broke after ${worn} h`);
+        const isWorn = after > 0 && worn > after - 1e-5;
+        assert.ok(
+          done[0].kind === "Service" || isWorn || isBroken(done[0]),
+          `line ${line} broke after ${worn} h`,
+        );
         worn = 0;
       }
       assert.ok(!after || a === Infinity || worn < after, `line ${line} ran on after ${worn} h`);
@@ -591,6 +597,104 @@ function checkReasons(run) {
   });
 }
 
+/**
+ * What the world brought: every customer order came in at its time and never sooner, a supplier who
+ * stopped delivered nothing until the day after, and every breakdown led to one repair.
+ */
+function checkWorld(run, { sales, gaps, stops }) {
+  const { moves, trucks } = run.des;
+  const byId = (list) => new Map(list.map((sale) => [sale.id, sale]));
+  const heard = run.sales.filter(({ id }) => id.startsWith("SO-W"));
+  assert.deepEqual(
+    byId(heard.map(({ id, known: t, m, d, q }) => ({ id, t, m, d, q }))),
+    byId(sales),
+    "other customer orders than the world has",
+  );
+  const knownFrom = new Map(sales.map(({ id, t }) => [id, t]));
+  for (const { no, a, sales: ids = [] } of moves) {
+    assert.ok(
+      ids.every((id) => !(knownFrom.get(id) > a)),
+      "move " + no + " is for an order that had not come in",
+    );
+  }
+  for (const { t } of sales) {
+    assert.ok(
+      run.versions.some((version) => version.t === t && version.why === "New customer orders"),
+      "no new plan at " + t,
+    );
+  }
+  const isInGap = ({ m, vendor }, day) =>
+    gaps.some((gap) => gap.m === m && gap.v === (vendor ?? 0) && day >= gap.d && day < gap.d + gap.days);
+  for (const { t, items } of trucks.filter(({ kind }) => kind === "Inbound")) {
+    for (const { id } of items) {
+      const order = run.orders[id - 1];
+      assert.ok(!isInGap(order, Math.floor(t / DAY)), order.no + " came while its supplier stood still");
+    }
+  }
+  const bought = ({ ops, invalid, placed, dropped, kind }) =>
+    !ops && !invalid && placed != null && dropped == null && kind !== "Quality release";
+  for (const order of run.orders.filter(bought)) {
+    let day = order.arrival;
+    while (isInGap(order, day)) {
+      day++;
+    }
+    const came = order.docked == null ? 28 : Math.floor(order.docked / DAY);
+    assert.equal(came, Math.min(day, 28), order.no + " came on another day");
+  }
+  for (const { line, t } of stops) {
+    const mine = run.repairs.filter((log) => log.line === line);
+    // It stops at the end of the unit it is on, which can take until the next shift or, blocked, longer.
+    assert.ok(
+      mine.some(({ a, b }) => a >= t || (b ?? Infinity) >= t) || !hasStood(run, line, t),
+      "line " + line + " did not break down at " + t,
+    );
+  }
+}
+
+/** Buffers: looked at once every morning, and each order brings the flow up to the top. */
+function checkBuffers(run, configAt) {
+  const rows = [...(run.buffers ?? [])];
+  for (let d = 0; d < 28; d++) {
+    const morning = d * DAY + Math.min(6, ...run.capacity.map((hours) => 24 - hours[d])) * HOUR;
+    configAt(morning - 0.001).mats.forEach((mat, m) => {
+      if (mat.mrp !== "DD") {
+        return;
+      }
+      const row = rows.shift();
+      const name = `${MATERIALS[m].name} on day ${d}`;
+      assert.deepEqual([row?.d, row?.m], [d, m], "no buffer row for " + name);
+      const { use, factor, spread, cycle } = mat.buffer;
+      const leads = mat.vendors.filter(({ allowed }) => allowed).map(({ lead }) => lead);
+      const lead = Math.max(1, ...(mat.usePIR ? leads : [mat.lead]));
+      const base = use * lead * factor;
+      const green = Math.max(base, use * cycle, mat.lot === "FX" ? mat.size : 0);
+      const isUp = (zone, exact) => zone > exact - 1e-5 && zone < exact + 1;
+      assert.ok(isUp(row.red, base * (1 + spread)) && isUp(row.yellow, use * lead), name + ": red or yellow");
+      assert.ok(isUp(row.green, green), name + ": green");
+      assert.ok(row.demand >= 0 && row.open >= 0 && row.onHand >= 0, name + ": below zero");
+      // Rejected orders count too: the player does not want them again.
+      assert.ok(row.flow >= row.onHand + row.open - row.demand - 1e-3, name + ": flow");
+      const text = `Buffer: flow ${formatNumber(row.flow)} is`;
+      const ordered = run.orders.filter(
+        (order) => order.m === m && Math.abs(order.made - morning) < 1 && order.why?.startsWith(text),
+      );
+      const missing = row.red + row.yellow + row.green - row.flow;
+      const qty = ordered.reduce((sum, order) => sum + order.q, 0);
+      if (row.flow <= row.red + row.yellow) {
+        const lot = mat.lot === "FX" ? mat.size : 1;
+        assert.ok(qty > missing - 1e-3 && qty < missing + lot + 1e-3, `${name}: ${qty} for ${missing}`);
+      } else {
+        assert.equal(qty, 0, name + ": ordered above yellow");
+      }
+    });
+  }
+  assert.deepEqual(rows, [], "buffer rows of materials without a buffer");
+}
+
+/** Did the line ever have no unit on it after `t`? */
+const hasStood = (run, line, t) =>
+  run.des.periods[line].some(({ a, state }) => a > t && ["Idle", "Starved"].includes(state));
+
 /** automatic: nothing waits for the player. */
 export function checkRun(run, configAt, automatic = false) {
   checkBatches(run, configAt, automatic);
@@ -601,6 +705,10 @@ export function checkRun(run, configAt, automatic = false) {
     checkSite(run, configAt);
     checkCosts(run);
     checkReasons(run);
+  }
+  checkBuffers(run, configAt);
+  if (configAt(0).world) {
+    checkWorld(run, configAt(0).world);
   }
   for (const sale of run.sales) {
     assert.ok(sale.left > -1e-6 && sale.left <= sale.q + 1e-6, sale.id + " shipped more than ordered");

@@ -1,5 +1,6 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { round6 } from "./util.js";
+import { drawWorld, withWorld } from "./world.js";
 
 const LEMON_SALES = [
   [2, 60],
@@ -134,10 +135,10 @@ export function createScenario(scene = 0) {
   if (scene >= 6) {
     addQuality(config);
   }
-  if (scene === 7) {
+  if (scene >= 7) {
     addSite(config);
   }
-  return config;
+  return scene === 8 ? addWorld(config, addOrder) : config;
 }
 
 /**
@@ -299,4 +300,45 @@ function addSite(config) {
       returned: 4, // per pack
     },
   };
+}
+
+/**
+ * Stage 6: the customers, suppliers and breakdowns of a month nobody knows beforehand. The plan has only a
+ * forecast, which is right on average; the real orders come in a few days ahead. Lines no longer stop after
+ * so many running hours: the breakdown is drawn too, so that every plan meets the same one.
+ * Returns the config in future 1.
+ */
+function addWorld(config, addOrder) {
+  const weekly = [
+    // product, day of the week, packs
+    [0, 1, 210],
+    [0, 3, 250],
+    [0, 4, 240],
+    [6, 2, 90],
+    [6, 4, 100],
+  ];
+  const busy = [0.9, 1, 1.15, 0.95]; // per week
+  const demand = busy
+    .flatMap((share, week) => weekly.map(([m, day, qty]) => [m, week * 7 + day, Math.round(qty * share)]))
+    .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  // In place: addOrder writes into this list.
+  config.orders.splice(0, Infinity, ...config.orders.filter(({ type }) => type > 1));
+  demand.forEach(([m, day, qty]) => addOrder(1, m, day, qty));
+  for (const m of [0, 6]) {
+    Object.assign(config.mats[m], { back: 2, ahead: 2 });
+  }
+  config.site.repair.after = [0, 0, 0, 0];
+  const dial = {
+    demand,
+    swing: 35, // percent, one order
+    level: 10, // percent, all orders of a product
+    notice: [2, 7], // days before the due day
+    gapOf: [4], // empty bottles
+    gapChance: [60, 20], // percent per week, supplier A and B
+    gapDays: [3, 5],
+    gapFrom: 1, // the first week is calm
+    stops: 1,
+    missed: 1,
+  };
+  return withWorld(config, drawWorld(dial, 1));
 }
