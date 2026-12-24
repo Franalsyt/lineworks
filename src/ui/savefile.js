@@ -6,6 +6,7 @@ import { DAY, DAY_LABELS } from "./format.js";
 const WORDS = [
   "PD",
   "VB",
+  "DD",
   "M0",
   "EX",
   "FX",
@@ -200,6 +201,17 @@ function checkQuality(quality) {
   assertValid(["Rework", "Scrap", "Ask"].includes(onFail));
 }
 
+const between = (value, least, most) => Number.isFinite(value) && value >= least && value <= most;
+const whole = (value, least, most) => Number.isInteger(value) && between(value, least, most);
+/** An object with exactly these fields. */
+const has = (value, names) =>
+  assertValid(
+    value?.constructor === Object && Object.keys(value).sort().join() === names.split(" ").sort().join(),
+  );
+/** Two whole numbers, from and to. */
+const isRange = (pair, least, most) =>
+  Array.isArray(pair) && pair.length === 2 && pair.every((n) => whole(n, least, most)) && pair[0] <= pair[1];
+
 const RATES = "wage kwh kw forklift team repair service truck extra room hold late missing returned";
 
 /** The dock, trucks, technicians and power. See addSite() in scenarios.js for what each value means. */
@@ -207,15 +219,8 @@ function checkSite(site, { plant, mats, shifts, limits }) {
   if (site === undefined) {
     return;
   }
-  const between = (value, least, most) => Number.isFinite(value) && value >= least && value <= most;
-  const whole = (value, least, most) => Number.isInteger(value) && between(value, least, most);
   const all = (list, length, test) => Array.isArray(list) && list.length === length && list.every(test);
   const hours = (pair) => all(pair, 2, (hour) => whole(hour, 0, 24)) && pair[0] < pair[1];
-  /** An object with exactly these fields. */
-  const has = (value, names) =>
-    assertValid(
-      value?.constructor === Object && Object.keys(value).sort().join() === names.split(" ").sort().join(),
-    );
   assertValid(plant && mats.length === 11 && shifts.length === 4);
   has(site, "lanes pallet forklifts minutes hours pickup delivery returns repair power rates");
   const { pickup, delivery, returns, repair, power, rates } = site;
@@ -288,6 +293,76 @@ export function checkHours({ minutes, hours, pickup, returns, repair }) {
   }
 }
 
+/** The buffer of a bought material. Its values may stay when the MRP type is changed back. */
+function checkBuffer({ mrp, source, buffer }, material) {
+  assertValid(mrp !== "DD" || (buffer && source === "F"));
+  if (buffer === undefined) {
+    return;
+  }
+  assertValid(MATERIALS[material].level === 3);
+  has(buffer, "use factor spread cycle");
+  assertValid(between(buffer.use, 0.01, 99999) && between(buffer.factor, 0.1, 2));
+  assertValid(between(buffer.spread, 0, 2) && whole(buffer.cycle, 1, 14));
+}
+
+/**
+ * What happens outside the plant; see world.js. The lists are checked by themselves, not drawn again:
+ * a file from before a change of the draw keeps its world.
+ */
+function checkWorld({ world, site, orders }) {
+  if (world === undefined) {
+    return;
+  }
+  assertValid(site);
+  has(world, "seed dial sales gaps stops");
+  const { seed, dial, sales, gaps, stops } = world;
+  has(dial, "demand swing level notice gapOf gapChance gapDays gapFrom stops missed");
+  const list = (value, most) => assertValid(Array.isArray(value) && value.length <= most);
+  const isProduct = (m) => whole(m, 0, MATERIALS.length - 1) && !!MATERIALS[m].finished;
+  const isBought = (m) => whole(m, 0, MATERIALS.length - 1) && MATERIALS[m].level === 3;
+  assertValid(whole(seed, 1, 9999));
+  list(dial.demand, 100);
+  assertValid(
+    dial.demand.length &&
+      dial.demand.every(
+        (line) =>
+          Array.isArray(line) &&
+          line.length === 3 &&
+          isProduct(line[0]) &&
+          whole(line[1], 0, 27) &&
+          whole(line[2], 1, 9999),
+      ),
+  );
+  assertValid(whole(dial.swing, 0, 90) && whole(dial.level, 0, 50) && isRange(dial.notice, 0, 27));
+  list(dial.gapOf, 5);
+  assertValid(dial.gapOf.every(isBought) && new Set(dial.gapOf).size === dial.gapOf.length);
+  list(dial.gapChance, 2);
+  assertValid(dial.gapChance.length === 2 && dial.gapChance.every((chance) => whole(chance, 0, 100)));
+  assertValid(isRange(dial.gapDays, 1, 14) && whole(dial.gapFrom, 0, 3));
+  assertValid(whole(dial.stops, 0, 5) && whole(dial.missed, 0, 5));
+
+  list(sales, 100);
+  const taken = new Set(orders.map(({ id }) => id));
+  sales.forEach((sale, k) => {
+    has(sale, "id t m d q");
+    const { id, t, m, d, q } = sale;
+    assertValid(typeof id === "string" && /^SO-W\d{1,3}$/.test(id) && !taken.has(id));
+    taken.add(id);
+    assertValid(isProduct(m) && whole(d, 0, 27) && whole(q, 1, 99999));
+    assertValid(whole(t, k ? sales[k - 1].t : 0, d * DAY + 8 * 3600)); // known on the due day at the latest
+  });
+  list(gaps, 40);
+  for (const gap of gaps) {
+    has(gap, "m v d days");
+    assertValid(isBought(gap.m) && whole(gap.v, 0, 1) && whole(gap.d, 0, 27) && whole(gap.days, 1, 14));
+  }
+  list(stops, 5);
+  stops.forEach((stop, k) => {
+    has(stop, "line t");
+    assertValid(whole(stop.line, 1, 2) && whole(stop.t, k ? stops[k - 1].t : 0, 28 * DAY - 1));
+  });
+}
+
 /** A plain number from 0. Missing values and texts are not. */
 const isAmount = (value) => Number.isFinite(value) && value >= 0;
 
@@ -295,7 +370,8 @@ const isAmount = (value) => Number.isFinite(value) && value >= 0;
 export function checkConfig(config) {
   assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
   // Without a site only made materials have a store of their own; the others have no limit (null).
-  checkValues({ ...config, limits: config.limits.filter((limit) => limit !== null) });
+  // The world is checked by itself: its times are larger than any other number.
+  checkValues({ ...config, world: undefined, limits: config.limits.filter((limit) => limit !== null) });
   const count = config.mats.length;
   assertValid(count === (config.scene >= 4 ? 11 : 6));
   const known = (material) => Number.isInteger(material) && material >= 0 && material < count;
@@ -315,7 +391,8 @@ export function checkConfig(config) {
     );
     assertValid([mat.stock, mat.quality, mat.ss, mat.rop, mat.lead, mat.make].every(isAmount));
     assertValid(isAmount(mat.size) && mat.size >= 1);
-    assertValid(["PD", "VB", "M0"].includes(mat.mrp) && ["EX", "FX"].includes(mat.lot));
+    assertValid(["PD", "VB", "DD", "M0"].includes(mat.mrp) && ["EX", "FX"].includes(mat.lot));
+    checkBuffer(mat, material);
     mat.vendors.forEach((vendor) => {
       assertValid([vendor.price, vendor.lead, vendor.delay, vendor.from, vendor.to].every(isAmount));
     });
@@ -351,6 +428,7 @@ export function checkConfig(config) {
   checkPlant(config.plant, config.shifts.length);
   checkQuality(config.quality);
   checkSite(config.site, config);
+  checkWorld(config);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);

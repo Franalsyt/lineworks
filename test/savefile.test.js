@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
-import { siteOpening } from "./helpers.js";
+import { HARSH, siteOpening, worldOpening } from "./helpers.js";
 
 const opening = prepareConfig(createScenario());
 const replans = Array.from({ length: 50 }, (_, k) => {
@@ -224,4 +224,114 @@ test("a game with a dock is saved and comes back; one bad value in any field is 
   refused((config) => (config.limits[4] = null), "no limit on empty bottles");
   refused((config) => config.limits.pop(), "a limit too few");
   refused((config) => (config.mats[4].stock = 4801), "opening stock that does not fit");
+});
+
+/** Refuses every wrong value in the lists below, and says which fields of `part` have none. */
+function refuseEach(packed, part, values) {
+  const refused = (change, name) => {
+    const saved = packed();
+    change(part(saved.pool[saved.game.opening]));
+    assert.throws(() => unpackGames(saved), /Not a valid Lineworks file/, name);
+  };
+  for (const [path, list] of Object.entries(values)) {
+    const steps = path.split(".");
+    const field = steps.pop();
+    const holder = (whole) => steps.reduce((inside, step) => inside[step], whole);
+    list.forEach((value) =>
+      refused((whole) => (holder(whole)[field] = value), path + " " + JSON.stringify(value)),
+    );
+    refused((whole) => delete holder(whole)[field], path + " missing");
+  }
+  return refused;
+}
+
+test("a game in a world is saved and comes back; one bad value in any field is refused", () => {
+  const opening = worldOpening({ dial: HARSH });
+  opening.world.stops[1].t = opening.world.stops[0].t; // two lines can break down at the same time
+  const next = structuredClone(opening);
+  next.mats[0].ss = 31;
+  const game = { opening, decisions: [{ t: 36000, type: "replan", config: next }] };
+  const packed = () => JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  assert.ok(opening.world.sales.at(-1).t > 999999, "no time above the largest other number");
+  assert.deepEqual(unpackGames(packed()).game, game);
+
+  const { sales, gaps, stops, dial } = opening.world;
+  const [demand] = dial.demand;
+  const values = {
+    seed: [0, 10000, 1.5, "1", null],
+    dial: [{}, null, []],
+    "dial.demand": [[], Array(101).fill(demand), [[1, 0, 5]], [[0, 28, 5]], [[0, 1, 0]], [[0, 1]], [null], 9],
+    "dial.swing": [-1, 91, 0.5, "35"],
+    "dial.level": [-1, 51, 0.5, null],
+    "dial.notice": [[3, 2], [-1, 2], [0, 28], [1], [1, 2, 3], [0.5, 2], 5],
+    "dial.gapOf": [[2], [4, 4], [11], ["length"], [3, 4, 5, 9, 10, 3], 4],
+    "dial.gapChance": [[60], [101, 0], [-1, 0], [0.5, 0], [1, 2, 3], 60],
+    "dial.gapDays": [[0, 2], [5, 3], [3, 15], [3], [1.5, 3]],
+    "dial.gapFrom": [-1, 4, 0.5],
+    "dial.stops": [-1, 6, 0.5],
+    "dial.missed": [-1, 6, 0.5, "1"],
+    sales: [Array(101).fill(sales[0]), [sales[0], sales[0]], [...sales].reverse(), {}, null, [null]],
+    "sales.1.id": ["SO-1", "SO-W", "SO-W1", "SO-W1234", "<b>", ["SO-W77"], 7],
+    "sales.1.t": [-1, sales[1].d * 86400 + 8 * 3600 + 1, 0.5, "0", null],
+    "sales.1.m": [1, 11, -1, "0", "length", null],
+    "sales.1.d": [-1, 28, 0.5, "9"],
+    "sales.1.q": [0, 100000, 1.5, "9", null],
+    gaps: [Array(41).fill(gaps[0]), {}, null, [null]],
+    "gaps.0.m": [0, 11, "4", null],
+    "gaps.0.v": [-1, 2, "0", null],
+    "gaps.0.d": [-1, 28, 0.5],
+    "gaps.0.days": [0, 15, 1.5],
+    stops: [Array(6).fill(stops[0]), [...stops].reverse(), {}, null, [null]],
+    "stops.0.line": [0, 3, "1", null],
+    "stops.0.t": [-1, 28 * 86400, stops[1].t + 1, 0.5, null],
+  };
+  const refused = refuseEach(packed, ({ world }) => world, values);
+  const fields = [
+    ...Object.keys(opening.world),
+    ...Object.keys(dial).map((key) => "dial." + key),
+    ...Object.keys(sales[1]).map((key) => "sales.1." + key),
+    ...Object.keys(gaps[0]).map((key) => "gaps.0." + key),
+    ...Object.keys(stops[0]).map((key) => "stops.0." + key),
+  ];
+  assert.deepEqual(fields.sort(), Object.keys(values).sort());
+  for (const place of [[], ["dial"], ["sales", 1], ["gaps", 0], ["stops", 0]]) {
+    const add = (world) => (place.reduce((part, step) => part[step], world).more = 1);
+    refused(add, "a field too many in " + place);
+  }
+  const inConfig = refuseEach(packed, (config) => config, {});
+  inConfig((config) => (config.world = null), "no world");
+  inConfig((config) => (config.orders[0].id = sales[3].id), "an order id that the world uses");
+  const plain = structuredClone({ ...prepareConfig(createScenario(6)), world: opening.world });
+  const home = { game: { opening: plain, decisions: [] }, base: { opening: plain, decisions: [] } };
+  assert.throws(() => unpackGames(JSON.parse(JSON.stringify(packGames({ ...home, checkpoints: [] })))));
+});
+
+test("a buffer is saved and comes back; one bad value in any field is refused", () => {
+  const opening = prepareConfig(createScenario(4));
+  const buffer = { use: 690.5, factor: 0.5, spread: 0, cycle: 2 };
+  Object.assign(opening.mats[4], { mrp: "DD", buffer });
+  Object.assign(opening.mats[5], { mrp: "PD", source: "X", buffer }); // kept from before
+  const game = { opening, decisions: [] };
+  const packed = () => JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  assert.deepEqual(unpackGames(packed()).game, game);
+  const refused = refuseEach(packed, ({ mats }) => mats[4].buffer, {
+    use: [0, 100000, "5", null],
+    factor: [0.05, 2.1, "1", null],
+    spread: [-0.1, 2.1, "1", null],
+    cycle: [0, 15, 1.5, "2", null],
+  });
+  refused((values) => (values.more = 1), "a field too many");
+  const bad = {
+    "a buffer without values": ({ mats }) => delete mats[4].buffer,
+    "an empty buffer": ({ mats }) => (mats[5].buffer = null),
+    "a buffer on material that is made here too": ({ mats }) => (mats[4].source = "X"),
+    "a buffer on bottles that are filled": ({ mats }) =>
+      Object.assign(mats[1], { mrp: "DD", source: "F", buffer }),
+    "a buffer kept on packs": ({ mats }) => (mats[0].buffer = buffer),
+  };
+  for (const [name, damage] of Object.entries(bad)) {
+    const saved = packed();
+    damage(saved.pool[saved.game.opening]);
+    assert.throws(() => unpackGames(saved), /Not a valid/, name);
+  }
 });

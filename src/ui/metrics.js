@@ -76,4 +76,4 @@ export const COMPARE_MEASURES = [
   ["Total cost", "siteCost", money],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90, 90];

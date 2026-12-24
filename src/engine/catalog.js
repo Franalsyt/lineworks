@@ -138,4 +138,5 @@ export const SCENARIO_NAMES = [
   "Scarce lines",
   "Batch and quality",
   "Missed pickup",
+  "Plan the month",
 ];

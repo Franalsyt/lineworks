@@ -24,7 +24,7 @@ npm run build
 npm test
 ```
 
-The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them. Games from number 5000 on have the dock and its trucks: `GAME=5007 node --test test/random-4.test.js`.
+The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them. Games from number 5000 on have the dock and its trucks: `GAME=5007 node --test test/random-4.test.js`. Games from number 7000 on also have late customer orders, suppliers that stop, breakdowns and buffers: `GAME=7003 node --test test/random-6.test.js`.
 
 `npm run build` writes `dist/Lineworks.html`. Commit it together with your source change.
 
@@ -34,6 +34,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | --- | --- |
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
 | `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
+| `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/master.js` | The master schedule: weekly proposals and the check against line hours |
 | `src/engine/imports.js` | Reads and checks imported tables |
@@ -49,7 +50,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/ui/dock.js` | What a run says about the dock at a moment: packs and trucks, places, moves, waits, stops. Only reads |
 | `src/ui/bill.js`, `src/ui/tables.js` | The costs in words, and the tables for the CSV files. Only read |
 | `src/ui/site.js`, `src/ui/costs.js`, `src/ui/sale.js` | The screens for them: "Dock and trucks", "What the 28 days cost", and a customer order |
-| `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files |
+| `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files. `test/reference/` holds results of the built-in scenarios that must not change |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |
 | `docs/Lineworks-Factory-Plan.pdf` | The six-stage plan for what comes next |
 

@@ -24,6 +24,9 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  * rack, `arrived` what the customer has, `onTime` the part of it that came by the due day, and `late`
  * the rest, set at the end of that day. Without a site nothing of that exists.
  *
+ * With `config.world` things also happen that nobody planned: orders come in, suppliers stop, lines break
+ * down (see world.js). The run only reads those lists, so it is as repeatable as any other.
+ *
  * There are two ways in:
  * - simulate(config): fully automatic, exactly the results of the original app.
  * - runFactory(opening, { decisions }): the same engine with the player in charge.
@@ -51,6 +54,9 @@ export const simulate = (config) => run(config).result;
  *   storage { m, q }          from now on q rented places in total for this product, 0 for none
  *   service { line }          a service as soon as the line is between two units
  * capture: times at which to record the whole factory state and its fingerprint.
+ *
+ * With MRP type DD on a material the result has `buffers`: { d, m, onHand, open, demand, flow, red, yellow,
+ * green } for every morning, see refill() in planning.js.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
  * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`. With a site
@@ -96,6 +102,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const movements = [];
   const snapshots = [];
   const usage = LINES.map(() => times(28));
+  const buffers = []; // each morning, per material with a buffer, what planner.refill() decided on
   let today = 0;
   // ---- Execution (discrete events) ----
   const limits = config.limits || [320, 720, 640];
@@ -127,6 +134,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     remaining: 0,
     phase: "Idle",
     ...(config.site && { worn: 0, down: null, service: false, dark: false }), // see "Repairs"
+    ...(config.world && { broken: false }),
   }));
   const staging = [];
   const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
@@ -331,13 +339,20 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     fillReservations();
   }
+  /** A supplier who delivers nothing today. The planner is not told: the order just does not come. */
+  const isInGap = ({ m, kind, vendor = 0 }) =>
+    kind !== "Quality release" && // that is in the building already
+    !!config.world?.gaps.some(
+      (gap) => gap.m === m && gap.v === vendor && today >= gap.d && today < gap.d + gap.days,
+    );
   function receiveTrucks() {
     const items = [];
     const pallets = []; // with a site, what stays on the truck until a forklift takes it
     planner.at(now, today, false);
     planner.placeDue();
     for (const receipt of receipts) {
-      if (planner.isPlaced(receipt) && !receipt.unloaded && receipt.arrival <= today) {
+      const isDue = planner.isPlaced(receipt) && !receipt.unloaded && receipt.arrival <= today;
+      if (isDue && !isInGap(receipt)) {
         receipt.unloaded = true;
         receipt.docked = now;
         if (receipt.kind === "Quality release") {
@@ -379,6 +394,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       const mat = mats[material];
       if (mat.mrp === "VB") {
         planner.reorder(material, onHand()[material], today);
+        return;
+      }
+      if (mat.mrp === "DD") {
+        buffers.push(planner.refill(material, onHand()[material]));
         return;
       }
       if (mat.mrp === "M0") {
@@ -912,10 +931,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
   }
   // ---- Repairs ----
-  // With a site a line stops for repair after so many running hours (`worn`), and for a service that
-  // the player planned. Both begin between two units, so no unit is lost, and the job stays on the
-  // line. `down` is the entry of `repairs` that lasts: a the stop, start when a technician came, b
-  // the end. The line asks for no people and no power meanwhile.
+  // With a site a line stops for repair after so many running hours (`worn`) or when the world says so
+  // (`broken`), and for a service that the player planned. All begin between two units, so no unit is
+  // lost, and the job stays on the line. `down` is the entry of `repairs` that lasts: a the stop, start
+  // when a technician came, b the end. The line asks for no people and no power meanwhile.
   const repairs = [];
   const isRepaired = ({ down }) => down?.start != null;
   const isTeamFree = () => site.isOpen() && machines.filter(isRepaired).length < planner.site().repair.teams;
@@ -930,6 +949,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (repairEnd(machine.down) <= now + EPS) {
         machine.down.b = now;
         Object.assign(machine, { down: null, worn: 0 });
+        if (machine.broken) {
+          machine.broken = false; // also what broke while it was down already
+        }
       }
     }
     const waiting = FLOW.flatMap((line) => machines[line].down ?? []).filter(({ start }) => start == null);
@@ -945,7 +967,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       return !!machine.down;
     }
     const after = planner.site().repair.after[line];
-    const breaks = after > 0 && machine.worn >= after - EPS;
+    const breaks = machine.broken || (after > 0 && machine.worn >= after - EPS);
     if (breaks || (machine.service && isTeamFree())) {
       machine.down = { line, kind: breaks ? "Repair" : "Service", a: now, start: null, b: null };
       machine.service = false;
@@ -1206,6 +1228,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
   }
   const waiting = [...decisions];
+  const news = [...(config.world?.sales ?? [])]; // customer orders still to come in
+  const stops = [...(config.world?.stops ?? [])]; // breakdowns still to come
   const checkpoints = [...new Set(capture)].sort((a, b) => a - b);
   const captured = [];
   let lineStats;
@@ -1242,7 +1266,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       reservations,
       orders: planner.book.map(({ order, ...life }) => ({ ...life, order })),
       requirements,
-      settings: { ...planner.settings(), limits },
+      settings: { ...planner.settings(), limits, ...(config.world && { world: config.world }) },
       totals: { packed, delivered, onTimeQty, lateQty, backlog, lastUnit },
       lines: lineStats,
       usage,
@@ -1303,10 +1327,23 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     // On the same day orange goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
+    const replan = (options) =>
+      planner.replan({ onHand: onHand(), shipped: site ? !site.pending() : shipped, ...options });
+    /** A new plan can bring jobs and take others away. */
+    const updateQueue = () => {
+      queue = queue.filter((job) => jobs.includes(job));
+      releaseJobs();
+    };
+    /** Everything in a list of { t } whose time has come, in order. */
+    const takeDue = (list) => {
+      const due = [];
+      while (list.length && list[0].t <= now) {
+        due.push(list.shift());
+      }
+      return due;
+    };
     const decide = ({ type, orders: numbers, order, d, m, q, config: next, line, rule: wanted, action }) => {
       planner.at(now, today, received);
-      const replan = (options) =>
-        planner.replan({ onHand: onHand(), shipped: site ? !site.pending() : shipped, ...options });
       if (type === "place") {
         numbers.forEach(planner.place);
       } else if (type === "move") {
@@ -1346,8 +1383,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       } else {
         throw Error("Unknown decision " + type);
       }
-      queue = queue.filter((job) => jobs.includes(job));
-      releaseJobs();
+      updateQueue();
     };
     for (releaseJobs(); now < dayEnd - EPS; ) {
       if (++steps > 285000) {
@@ -1419,11 +1455,24 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       /** Time counts for a machine: the line is open and has the people and tools it needs. */
       const working = LINES.map((_, line) => onShift[line] && (!plant || machines[line].crewed));
+      // The world acts before the player, who then sees the new orders and the line that stands still.
+      const broken = takeDue(stops);
+      if (broken.length) {
+        broken.forEach(({ line }) => (machines[line].broken = true));
+        continue;
+      }
+      const heard = takeDue(news);
+      if (heard.length) {
+        planner.at(now, today, received);
+        planner.hear(heard);
+        replan({ why: "New customer orders" });
+        updateQueue();
+        continue;
+      }
       // The player decides on what the screens show: the state after everything due at this time.
-      if (waiting.length && waiting[0].t <= now) {
-        while (waiting.length && waiting[0].t <= now) {
-          decide(waiting.shift());
-        }
+      const decided = takeDue(waiting);
+      if (decided.length) {
+        decided.forEach(decide);
         continue; // let the floor react at the same time
       }
       while (checkpoints.length && checkpoints[0] <= now) {
@@ -1435,8 +1484,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           nextTime = time;
         }
       };
-      for (const time of [waiting[0]?.t, checkpoints[0]]) {
-        // Exact, without the usual tolerance: a decision never acts before its time.
+      for (const time of [waiting[0]?.t, checkpoints[0], news[0]?.t, stops[0]?.t]) {
+        // Exact, without the usual tolerance: nothing acts before its time.
         if (time > now && time < nextTime) {
           nextTime = time;
         }
@@ -1755,6 +1804,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     des,
     ...(qualityNow() && { batches }),
     ...(site && { staff, repairs, rents }),
+    ...(buffers.length && { buffers }),
     snap: snapshots,
     plan,
     req: requirements,

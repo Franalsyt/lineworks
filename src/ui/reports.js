@@ -1,5 +1,6 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
-import { dayCode, formatNumber, openQty } from "../engine/util.js";
+import { bufferZones } from "../engine/planning.js";
+import { byLevel, dayCode, formatNumber, openQty } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
 import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap } from "./format.js";
@@ -301,18 +302,22 @@ export function ledgerView() {
     "Follow one material through requirements, proposals and execution.",
     `<select data-mat aria-label="Ledger material">${options(materialNames(), material)}</select>`,
   );
+  const zones = mat.mrp === "DD" && bufferZones(mat);
+  const [target, level] = zones
+    ? ["Red and yellow", zones.red + zones.yellow]
+    : mat.mrp === "VB"
+      ? ["Reorder point", mat.rop]
+      : ["Safety stock", mat.ss];
   const lines = [
     ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
-    ["Safety stock", Array(28).fill(mat.mrp === "VB" ? mat.rop : mat.ss), TARGET_COLOR, true],
+    [target, Array(28).fill(level), TARGET_COLOR, true],
   ];
   const { site } = state.config;
   if (site) {
     lines.push(["Capacity", DAY_LABELS.map((_, day) => placesOn(state.run, material, day)), "#dd8975", true]);
   }
-  if (mat.mrp !== "VB") {
+  if (!byLevel(mat)) {
     lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
-  } else {
-    lines[1][0] = "Reorder point";
   }
   html += sheet(
     MATERIAL_NAMES[material] + " · " + UNITS[material],
@@ -349,7 +354,7 @@ export function ledgerView() {
             label,
             formatNumber(state.run.gross[material][day]),
             formatNumber(state.run.supply[material][day]),
-            mat.mrp !== "VB" ? formatNumber(state.run.projected[material][day]) : "—",
+            byLevel(mat) ? "—" : formatNumber(state.run.projected[material][day]),
             formatNumber(state.run.snap[day].stock[material]),
             formatNumber(state.run.snap[day].quality[material]),
             formatNumber(state.run.snap[day].held[material]),

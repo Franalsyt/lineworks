@@ -9,7 +9,7 @@ import {
   SCENARIO_NAMES,
   UNITS,
 } from "../engine/catalog.js";
-import { dayCode, formatNumber } from "../engine/util.js";
+import { byLevel, dayCode, formatNumber } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
@@ -208,7 +208,7 @@ export function materialTab() {
   if (STORE_NAMES[state.material] || state.draft.site) {
     html += capacityField(state.material);
   }
-  if (mat.mrp !== "VB") {
+  if (!byLevel(mat)) {
     html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
     if (finished) {
       html += pair(

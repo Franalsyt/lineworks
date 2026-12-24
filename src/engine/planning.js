@@ -1,8 +1,32 @@
 import { ELEMENT_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
 import { linkSupply } from "./links.js";
-import { dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
+import { byLevel, clone, dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
 
 const EPS = 1e-6;
+
+/**
+ * The three zones of a buffer (MRP type DD), for a material with `buffer: { use, factor, spread, cycle }`.
+ * Yellow is what is used during one lead time, red the reserve below it, green what an order adds.
+ */
+export function bufferZones({ buffer, vendors, usePIR, lead, lot, size }) {
+  const { use, factor, spread, cycle } = buffer;
+  const leads = usePIR ? vendors.filter(({ allowed }) => allowed).map((vendor) => vendor.lead) : [lead];
+  const days = Math.ceil(Math.max(1, ...leads));
+  const base = use * days * factor;
+  const up = (qty) => Math.ceil(round6(qty));
+  return {
+    lead: days,
+    red: up(base * (1 + spread)),
+    yellow: up(use * days),
+    green: up(Math.max(base, use * cycle, lot === "FX" ? size : 0)),
+  };
+}
+
+/** A first value for `use`: what the opening plan needs of a material per day, with one decimal. */
+export function averageUse(config, material) {
+  const { gross } = createPlanner(clone(config));
+  return Math.max(0.1, Math.round((sum(gross[material], (qty) => qty) / 28) * 10) / 10);
+}
 
 /**
  * MRP: explodes demand into requirements, then covers shortages with purchase and production
@@ -578,7 +602,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       .map((entry) => [entry, declinedPart(entry, claimed)]);
   }
   function declinedPart({ m, q, feeds, spare }, claimed) {
-    if (!feeds.length || mats[m].mrp === "VB") {
+    if (!feeds.length || byLevel(mats[m])) {
       return q;
     }
     const forJobs = sum(feeds, (feed) => {
@@ -595,15 +619,47 @@ export function createPlanner(config, { numbered = false } = {}) {
     return wanted > EPS ? round6(wanted + spare) : 0;
   }
   const declinedQty = (material) => sum(declinedParts(material), ([, qty]) => qty);
+  const openOrders = (material) =>
+    sum(plan, (order) => (order.m === material && !order.invalid ? openQty(order) : 0));
   /** Reorder level: proposes an order when stock plus open orders is below it. */
   function reorder(material, onHandQty, day) {
     const { rop } = mats[material];
-    const open = sum(plan, (order) => (order.m === material && !order.invalid ? openQty(order) : 0));
-    const position = round6(onHandQty + open + declinedQty(material));
+    const position = round6(onHandQty + openOrders(material) + declinedQty(material));
     if (position < rop - EPS) {
       const text = "Position " + formatNumber(position) + " below " + formatNumber(rop);
       coverShortage(material, day, rop - position, today, text);
     }
+  }
+  /**
+   * Buffer: when stock plus open orders, less the need, is not above red and yellow, proposes an order up
+   * to the top of green. The need is what is due by now, and a later day within the lead time only if it
+   * is a spike, more than half of red. Returns the figures it decided on.
+   */
+  function refill(material, onHandQty) {
+    for (const record of book) {
+      const { m, invalid, fixed } = record.order;
+      if (m === material && invalid && !fixed && record.dropped == null) {
+        drop(record, "Replanned"); // it brings nothing, and two of them could both become valid
+      }
+    }
+    const { lead, red, yellow, green } = bufferZones(mats[material]);
+    const needs = times(28);
+    for (const job of jobs.filter(({ finish }) => finish == null)) {
+      const share = (1 - issuedShare(job)) * allowance(job);
+      const used = sum(job.bom, (item) => (item.m === material ? item.q * share : 0));
+      needs[Math.min(27, Math.max(today, job.release))] += used;
+    }
+    const spikes = needs.slice(today + 1, today + lead + 1).filter((qty) => qty > red / 2);
+    const reserved = sum(reservations, (entry) => (entry.m === material ? entry.left : 0));
+    const demand = round6(needs[today] + sum(spikes, (qty) => qty) + reserved);
+    const open = round6(openOrders(material));
+    const flow = round6(onHandQty + open + declinedQty(material) - demand);
+    if (flow <= red + yellow) {
+      const text = "Buffer: flow " + formatNumber(flow) + " is at or below " + formatNumber(red + yellow);
+      const missing = Math.ceil(red + yellow + green - flow);
+      coverShortage(material, Math.min(27, today + lead), missing, today, text);
+    }
+    return { d: today, m: material, onHand: onHandQty, open, demand, flow, red, yellow, green };
   }
   /** Changes a proposal and fixes it: replanning no longer touches it. */
   function move(no, day, qty) {
@@ -667,6 +723,12 @@ export function createPlanner(config, { numbered = false } = {}) {
     });
     if (JSON.stringify(next.limits) !== JSON.stringify(config.limits)) {
       refuse("Store capacities are fixed once the plant runs.");
+    }
+    // Before the site: a world also says which trucks stay away.
+    if (JSON.stringify(next.world) !== JSON.stringify(config.world)) {
+      throw Error(
+        "Customers, suppliers and breakdowns are fixed once the plant runs. Run MRP from day 1 to change them.",
+      );
     }
     if (fixedSite(next.site) !== fixedSite(site)) {
       refuse("Trucks, dock, power and prices are fixed once the plant runs.");
@@ -744,6 +806,16 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     return changed.map((id) => after.get(id)).filter((line) => line && line.type >= 3 && line.locked);
   }
+  /**
+   * Customer orders that come in now; a replan has to follow. They are not in the planning data, so no
+   * replan can delete or copy them.
+   */
+  function hear(list) {
+    for (const { t, ...sale } of list) {
+      sales.push({ type: 0, locked: true, ...sale, left: sale.q, known: t });
+    }
+    sales.sort((a, b) => a.d - b.d);
+  }
   /** The share of a job whose components are issued. What was rejected has to be made again. */
   const issuedShare = (job) => (job.step === 0 ? ((job.issued || 0) - (job.rejected || 0)) / job.q : 1);
   /** Ends an order at the quantity it has: the rest of the need is open again. */
@@ -774,7 +846,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     const firstDay = shipped ? today + 1 : today;
     hoursFixedTo = today;
     const reorderDay = []; // per material, the first day of the reorder proposals to renew
-    // The reorder level looks at stock and open orders only, so its proposals stay as they are
+    // Reorder level and buffer look at the level once a day, so their proposals stay as they are
     // unless the player changed the material, its receipts, or wants a rejected one back.
     const receiptsOf = (lines, m) => lines.filter((line) => line.m === m && line.type >= 3).map(lineKey);
     const unchanged = mats.map(
@@ -787,7 +859,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     const renew = ({ m, d }) => (reorderDay[m] = Math.min(reorderDay[m] ?? today, d));
     for (const record of book) {
       if (record.dropped == null && record.placed == null && !record.order.fixed) {
-        if (mats[record.order.m].mrp === "VB") {
+        if (byLevel(mats[record.order.m])) {
           if (unchanged[record.order.m]) {
             continue;
           }
@@ -862,9 +934,13 @@ export function createPlanner(config, { numbered = false } = {}) {
     addForecast(firstDay);
     sequence.forEach((material) => {
       const mat = mats[material];
-      if (mat.mrp === "VB") {
+      if (byLevel(mat)) {
         if (reorderDay[material] != null) {
-          reorder(material, onHand[material], reorderDay[material]);
+          if (mat.mrp === "DD") {
+            refill(material, onHand[material]);
+          } else {
+            reorder(material, onHand[material], reorderDay[material]);
+          }
         }
         return;
       }
@@ -924,7 +1000,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     const needs = [];
     mats.forEach((mat, material) => {
-      if (mat.mrp !== "VB") {
+      if (!byLevel(mat)) {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
       const forecast = netForecast(material);
@@ -967,7 +1043,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     for (const order of plan) {
       supplies.push({ m: order.m, d: order.d, q: openQty(order), order, done: order.posted || 0 });
     }
-    const spare = (material) => (mats[material].mrp === "VB" ? "Reorder level" : "Extra stock");
+    const spare = (material) => ({ VB: "Reorder level", DD: "Buffer" })[mats[material].mrp] ?? "Extra stock";
     for (const [order, { done, covers, feeds, spare: left }] of linkSupply(
       sequence,
       needs,
@@ -994,6 +1070,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     move,
     reject,
     replan,
+    hear,
     project,
     link,
     label,
@@ -1001,6 +1078,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     isPlaced,
     declinedQty,
     reorder,
+    refill,
     /** The planning data in force, for the fingerprint. */
     settings: () => ({
       mats,

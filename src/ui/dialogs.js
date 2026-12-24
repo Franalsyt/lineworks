@@ -205,6 +205,7 @@ export function goalDialog(reached = false) {
     "Five people cannot run every line at once, and each change of flavour needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
     "Every batch of blend waits for a test in its tank, and one in five fails. One bottle in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
     "On D10 and D11 the customer truck does not come. Find out what stops next, and what helps more: a second truck or more storage?",
+    "Customers order a few days ahead, and the supplier of empty bottles stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -217,7 +218,11 @@ export function goalDialog(reached = false) {
           statRow("Current service", percent(state.run.kpi.service)) +
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
-      note("Keep all original sales orders. You can edit other settings freely.") +
+      note(
+        state.config.world
+          ? "The goal counts in the future this scenario starts with. You can edit other settings freely."
+          : "Keep all original sales orders. You can edit other settings freely.",
+      ) +
       dialogActions(
         state.config.site?.pickup.missed.length
           ? button("watchMiss", "Watch the missed trucks", "secondary") +
@@ -248,7 +253,7 @@ export function scenarioDialog() {
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the bottle supplier misses whole weeks"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +

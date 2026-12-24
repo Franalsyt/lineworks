@@ -94,17 +94,17 @@ function eraseCheck(count, message, action) {
   return false;
 }
 
-/** True if the run on the screen meets the goal with all the sales the scenario came with. */
+/** True if the run on the screen meets the goal with all the sales the scenario came with, or in its world. */
 function meetsGoal() {
   const { service, total } = state.run.kpi;
-  return (
-    state.scene > 0 &&
-    service >= SERVICE_GOALS[state.scene] &&
-    total >=
-      createScenario(state.scene)
-        .orders.filter((order) => order.type === 0)
-        .reduce((qty, order) => qty + order.q, 0)
-  );
+  if (!state.scene || !(service >= SERVICE_GOALS[state.scene])) {
+    return false;
+  }
+  const { world, orders } = createScenario(state.scene);
+  if (world) {
+    return sameData(state.opening.world, world);
+  }
+  return total >= orders.filter(({ type }) => type === 0).reduce((qty, order) => qty + order.q, 0);
 }
 
 /** Runs the 28 days again from the start with the edited data. */

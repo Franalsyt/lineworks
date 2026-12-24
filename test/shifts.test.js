@@ -22,7 +22,7 @@ test("the board shows the next open days and gives the night little room", () =>
 });
 
 test("later is always further to the right, in every scenario and on every day", () => {
-  for (let scene = 0; scene < 7; scene++) {
+  for (let scene = 0; scene < 9; scene++) {
     const { periods } = runFactory(prepareConfig(createScenario(scene))).des;
     for (let day = 0; day < 28; day++) {
       const { at, from, to } = timeAxis(periods, day, 3);

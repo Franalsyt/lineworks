@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
+import { drawWorld, withWorld } from "../src/engine/world.js";
 
 /** The engine exactly as shipped in the original minified file. */
 export function loadOriginalEngine() {
@@ -89,4 +90,25 @@ export function siteOpening(change = () => {}) {
   const config = createScenario(7);
   change(config);
   return prepareConfig(config);
+}
+
+/** What the futures of "Plan the month" are drawn from. */
+export const { dial: DIAL } = createScenario(8).world;
+/** More of everything that can go wrong. */
+export const HARSH = {
+  ...DIAL,
+  swing: 80,
+  level: 40,
+  gapOf: [3, 4, 5, 9, 10],
+  gapChance: [60, 40],
+  gapDays: [1, 7],
+  stops: 4,
+  missed: 3,
+};
+
+/** "Plan the month" in one future. `change` acts on the planning data, before the world is added. */
+export function worldOpening({ seed = 1, dial = DIAL, change = () => {} } = {}) {
+  const { world, ...config } = createScenario(8);
+  change(config);
+  return withWorld(prepareConfig(config), drawWorld(dial, seed));
 }

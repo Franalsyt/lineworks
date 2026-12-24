@@ -1,5 +1,6 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { placesOn } from "./dock.js";
+import { byLevel } from "../engine/util.js";
 import { DAY_LABELS, clock } from "./format.js";
 import { costTable, moveTable, orderTable } from "./tables.js";
 import { lineNames, materialNames, state } from "./state.js";
@@ -126,7 +127,7 @@ export function exportReport() {
               UNITS[material],
               state.run.gross[material][day],
               state.run.supply[material][day],
-              state.config.mats[material].mrp !== "VB" ? state.run.projected[material][day] : "",
+              byLevel(state.config.mats[material]) ? "" : state.run.projected[material][day],
               state.run.snap[day].stock[material],
               state.run.snap[day].quality[material],
               state.run.snap[day].held[material],
