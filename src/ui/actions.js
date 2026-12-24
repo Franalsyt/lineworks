@@ -17,7 +17,9 @@ import {
   runGame,
   sameData,
   isChallengeSale,
+  matchBaseline,
   materialNames,
+  packState,
   startFresh,
   state,
   writePath,
@@ -69,7 +71,9 @@ import {
   startLotExperiment,
   undoDecision,
 } from "./run.js";
-import { packGames, unpackGames } from "./savefile.js";
+import { unpackGames } from "./savefile.js";
+import { endStudy, policyAction } from "./policies.js";
+import { monthAction, monthChange } from "./months.js";
 import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { firstMiss, siteAction } from "./site.js";
@@ -714,6 +718,7 @@ export function handleAction(command) {
   }
   if (action === "sceneNow") {
     dialogEl.close();
+    endStudy();
     startFresh(index);
     state.day = 0;
     state.time = 7.5 * 3600;
@@ -744,24 +749,19 @@ export function handleAction(command) {
     return;
   }
   if (action === "backup") {
-    download(
-      "Lineworks.json",
-      JSON.stringify(
-        packGames({
-          game: currentGame(),
-          base: state.base,
-          checkpoints: state.checkpoints,
-          imports: state.imports,
-        }),
-      ),
-      "application/json",
-    );
+    download("Lineworks.json", JSON.stringify(packState()), "application/json");
     return;
   }
   if (batchAction(action, first, command.split(":").slice(2))) {
     return;
   }
   if (boardAction(action, first, command.split(":").slice(2))) {
+    return;
+  }
+  if (
+    state.config.world &&
+    (policyAction(action, first, command.split(":").slice(2)) || monthAction(action))
+  ) {
     return;
   }
   if (state.config.site && siteAction(action, first, command.split(":").slice(2))) {
@@ -820,6 +820,9 @@ export function bindEvents() {
       renderTimeline();
       return;
     }
+    if (monthChange(field)) {
+      return;
+    }
     importChange(field);
     boardChange(field);
     if (path) {
@@ -871,11 +874,13 @@ export function bindEvents() {
           throw Error();
         }
         const saved = JSON.parse(await field.files[0].text());
-        const { game, base, checkpoints, imports } = unpackGames(saved);
+        const { game, base, checkpoints, imports, policies = [], months = null } = unpackGames(saved);
         const run = runGame(game);
         const baseRun = runGame(base);
         adoptGame(game, run);
-        Object.assign(state, { base, baseRun, checkpoints, imports });
+        endStudy();
+        Object.assign(state, { base, baseRun, checkpoints, imports, policies, months });
+        matchBaseline();
         dialogEl.close();
         forgetPlaces();
         state.day = 0;

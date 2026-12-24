@@ -26,6 +26,8 @@ import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
 import { downHours, placesOn, rentedAt, stockMoves } from "./dock.js";
 import { missButton, siteSheet } from "./site.js";
+import { studySheet } from "./policies.js";
+import { causesPart, resultSheet } from "./review.js";
 import { saleLink } from "./sale.js";
 import { costSheet } from "./costs.js";
 import { moneyChange } from "./bill.js";
@@ -74,7 +76,8 @@ export function lateOrdersSheet() {
     ) +
       (state.config.world && late.length
         ? '<div class="helper">Seen from the end of D28, so also orders that have not come in yet at the clock.</div>'
-        : ""),
+        : "") +
+      causesPart(),
     late.length ? missButton() : "",
   )}</div>`;
 }
@@ -577,7 +580,12 @@ export function compareView() {
       }),
     ),
   );
+  html += studySheet();
+  if (state.config.world) {
+    html += note("This is one run. A single future can mislead: play 20 before you decide.");
+  }
   html += site ? `<div class="compared">${outcomes}</div>` : outcomes;
+  html += resultSheet();
   html += orderChangesSheet() + inventorySheet() + delaySheet();
   html += sheet(
     "Daily backlog",
@@ -623,8 +631,10 @@ export function renderReport() {
   }
   const scroll = reportEl.scrollTop;
   const offsets = [...reportEl.querySelectorAll(".scroll")].map((table) => table.scrollLeft);
+  const open = [...reportEl.querySelectorAll("details[open]")].map(({ id }) => id);
   const html = [null, scheduleView, ledgerView, compareView][state.view]();
   keepFocus(reportEl, () => (reportEl.innerHTML = html));
+  open.forEach((id) => byId(id) && (byId(id).open = true));
   reportEl.scrollTop = scroll;
   reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
 }

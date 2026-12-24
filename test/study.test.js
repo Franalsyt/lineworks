@@ -342,11 +342,11 @@ test("the sentences say how much, how sure and why", () => {
       "between 8.3 and 8.7. Better in 20, equal in 0, worse in 0 of 20 futures. Worst future: 88% instead of 80%.",
     why: "Mainly 81 fewer packs were planned but not made in time. Lines waited 60 h for components instead of 90 h.",
     value:
-      "The average stock is worth 300 more: 2,000 instead of 1,700. The true difference is probably between 300 " +
-      "and 300. The largest change: 300 more in bought materials.",
+      "The average stock is worth €300 more: €2,000 instead of €1,700. The true difference is probably between €300 " +
+      "and €300. The largest change: €300 more in bought materials.",
     cost:
-      "The total cost is 102 lower: 5,298 instead of 5,400. The true difference is probably between 101 and 103. " +
-      "Late packs cost 162 less. Materials cost 60 more, because more packs were made.",
+      "The total cost is €102 lower: €5,298 instead of €5,400. The true difference is probably between €101 and €103. " +
+      "Late packs cost €162 less. Materials cost €60 more, because more packs were made.",
   });
   const back = explain(plan, base);
   assert.match(back.service, /delivers 8\.5 points less on time: .* between 8\.3 and 8\.7\. Better in 0/);

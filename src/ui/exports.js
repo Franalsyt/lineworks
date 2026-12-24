@@ -50,7 +50,7 @@ export function exportEvents() {
   downloadTable("Lineworks-events.csv", [header, ...rows]);
 }
 
-const downloadTable = (name, rows) =>
+export const downloadTable = (name, rows) =>
   download(
     name,
     rows.map((row) => row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"').join(",")).join("\n"),

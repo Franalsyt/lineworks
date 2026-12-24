@@ -180,7 +180,7 @@ export function bufferBar() {
     statRow("Green · order size", formatNumber(green)) +
     note(
       morning
-        ? `Flow on the morning of ${dayCode(day)}: ${formatNumber(morning.flow)} ${unit}. That is stock ${formatNumber(morning.onHand)} plus on order ${formatNumber(morning.open)} minus needs ${formatNumber(morning.demand)}. ` +
+        ? `Flow on the morning of ${dayCode(day)}: ${formatNumber(Math.round(morning.flow))} ${unit}. That is stock ${formatNumber(Math.round(morning.onHand))} plus on order ${formatNumber(Math.round(morning.open))} minus needs ${formatNumber(Math.round(morning.demand))}. ` +
             (morning.flow <= morning.red + morning.yellow
               ? `At or below ${formatNumber(morning.red + morning.yellow)}, so the plan orders.`
               : `Above ${formatNumber(morning.red + morning.yellow)}, so nothing is ordered.`)
@@ -452,6 +452,7 @@ export function ordersTab() {
     button("new", ICONS.Plus + " Add " + (state.orderTab ? "receipt" : "demand"), "secondary") +
     button("importData", ICONS.Upload + " Import a table", "secondary") +
     "</div>" +
+    (state.config.world ? button("months", ICONS.ClipboardList + " Month plan", "secondary wide") : "") +
     note(
       state.orderTab
         ? "Locked receipts survive each run. Manage generated proposals in the ledger."

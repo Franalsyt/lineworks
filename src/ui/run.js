@@ -121,6 +121,7 @@ export function runMrp(replay = false, confirmed = false) {
     const run = same ? state.run : runGame(game);
     const { kpi } = state.run;
     adoptGame(game, run);
+    matchBaseline(); // the edits may have drawn another future
     showChange(kpi);
     const { buy, make } = game.opening.manual;
     if (buy || make) {

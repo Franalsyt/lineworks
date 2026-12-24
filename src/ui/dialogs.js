@@ -178,6 +178,9 @@ function goalReachedDialog() {
   openDialog(
     "Goal reached",
     `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
+      (state.config.world
+        ? note("That is one future. Is the plan better, or was it lucky? Compare plays it in 20.")
+        : "") +
       table(["", "Before", "Now"], rows) +
       (next
         ? dialogActions(
@@ -185,7 +188,7 @@ function goalReachedDialog() {
             "scene:" + (state.scene + 1), // asks before the winning plan is lost
             "Next scenario",
           )
-        : dialogActions("", "close", "Keep improving")),
+        : dialogActions(button("close", "Keep improving", "secondary"), "compare", "Play more futures")),
     "goal",
   );
   countUp(byId("goalCount"), before.service, now.service);
@@ -279,6 +282,9 @@ export function welcomeDialog() {
 const SITE_HELP = `
  <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Second truck or more storage plays the choices side by side from the clock position; decide soon after the first truck is missing. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
 
+const WORLD_HELP = `
+ <h3>Compare plans over many futures</h3><p>In Plan the month, customers order late, suppliers stop, a line breaks down and a truck stays away. All of it is drawn from the number of the future: the same number gives the same future to every plan. One future can be luck, so Compare plays your plans in 10, 20 or 30 of them and says whether the difference is clear. Answers belong to this world: with shorter or rarer stops the buffer on bottles is often no longer clearly better. The month plan on the Orders tab checks six months against lines, people and power without a run. In the figures of the 28 days you look back from the end; the plant and the lists only show what is known at the clock.</p>`;
+
 const SITE_RULES =
   "Forklifts move one pallet at a time, and only while the dock is open. Trucks come and leave at fixed hours and take the orders due first. A delivery stays on its truck in the yard until its store has room. Some lines stop for repair after a number of running hours; a planned service starts the count again. A line without enough power waits. Trucks, dock, power and prices are set on the Lines tab.";
 
@@ -293,7 +299,7 @@ export function helpDialog() {
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Schedule the lines</h3><p>The board in Schedule shows what each line does. Move a job or change the rule: you see which customer orders get better or worse, and why, before you apply it. Compare plans plays several rules and a short search.</p>
- <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}
+ <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}${state.config.world ? WORLD_HELP : ""}
  <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
       section(
         "rules",

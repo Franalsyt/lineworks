@@ -206,7 +206,7 @@ export function playCard(config, scorecard) {
 }
 
 /** One plan in one future. Decisions by hand belong to one future, so everything is automatic. */
-function inFuture(config, seed) {
+export function inFuture(config, seed) {
   const plan = withWorld(config, drawWorld(config.world.dial, seed));
   plan.manual = { buy: false, make: false };
   return plan;
@@ -416,9 +416,9 @@ const HOURS = {
   people: (now, before) => `Lines waited ${now} h for people instead of ${before} h.`,
   blocked: (now, before) => `Lines were blocked for ${now} h instead of ${before} h.`,
 };
-const GROUPS = { bought: "bought materials", process: "goods in process", packs: "finished packs" };
+export const GROUPS = { bought: "bought materials", process: "goods in process", packs: "finished packs" };
 /** The lines of costs(), and `used` for the stock that was used up. */
-const COSTS = {
+export const COSTS = {
   materials: "materials",
   people: "people",
   energy: "energy",
@@ -436,6 +436,7 @@ const COSTS = {
 const SINGLE = ["energy", "power", "stock", "used"];
 
 const whole = (value) => formatNumber(Math.round(Math.abs(value)));
+const euro = (value) => "€" + whole(value);
 const points = (value) => Math.abs(value).toFixed(1);
 const signed = (value, write) => (value < 0 ? "-" : "+") + write(value);
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
@@ -513,33 +514,33 @@ function whyText(before, now, isClear) {
 function valueText(pair, before, now) {
   const { mean } = pair;
   const start =
-    `The average stock is worth ${whole(mean)} ${mean < 0 ? "less" : "more"}: ` +
-    `${whole(now.value)} instead of ${whole(before.value)}.`;
+    `The average stock is worth ${euro(mean)} ${mean < 0 ? "less" : "more"}: ` +
+    `${euro(now.value)} instead of ${euro(before.value)}.`;
   if (pair.equal === pair.n) {
-    return `The stock is worth ${whole(now.value)} in both plans. ${range(pair, whole)}`;
+    return `The stock is worth ${euro(now.value)} in both plans. ${range(pair, euro)}`;
   }
   const pick = ({ bought, process, packs }) => ({ bought, process, packs });
   const [group] = changes(pick(before), pick(now));
   const most = group
-    ? ` The largest change: ${whole(group.by)} ${group.by < 0 ? "less" : "more"} in ${GROUPS[group.key]}.`
+    ? ` The largest change: ${euro(group.by)} ${group.by < 0 ? "less" : "more"} in ${GROUPS[group.key]}.`
     : "";
-  return `${start} ${range(pair, whole)}${isOpen(pair) ? "." : ""}${most}`;
+  return `${start} ${range(pair, euro)}${isOpen(pair) ? "." : ""}${most}`;
 }
 
 function costText(pair, before, now) {
   const { mean } = pair;
   if (pair.equal === pair.n) {
-    return `The total cost is ${whole(now.cost)} in both plans. ${range(pair, whole)}`;
+    return `The total cost is ${euro(now.cost)} in both plans. ${range(pair, euro)}`;
   }
   const moved = changes(before.lines, now.lines);
   const along = moved.filter(({ by }) => by * mean > 0).slice(0, 2);
   const counter = moved.find(({ by }) => by * mean < 0);
-  const amount = ({ by }) => `${whole(by)} ${by < 0 ? "less" : "more"}`;
+  const amount = ({ by }) => `${euro(by)} ${by < 0 ? "less" : "more"}`;
   const costs = ({ key }) => `${COSTS[key]} ${SINGLE.includes(key) ? "costs" : "cost"}`;
   const texts = [
-    `The total cost is ${whole(mean)} ${mean < 0 ? "lower" : "higher"}: ` +
-      `${whole(now.cost)} instead of ${whole(before.cost)}.`,
-    range(pair, whole) + (isOpen(pair) ? "." : ""),
+    `The total cost is ${euro(mean)} ${mean < 0 ? "lower" : "higher"}: ` +
+      `${euro(now.cost)} instead of ${euro(before.cost)}.`,
+    range(pair, euro) + (isOpen(pair) ? "." : ""),
   ];
   if (along.length) {
     const [first, second] = along;
