@@ -70,6 +70,7 @@ import {
 import { packGames, unpackGames } from "./savefile.js";
 import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
+import { siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportEvents, exportReport } from "./exports.js";
 
@@ -345,7 +346,9 @@ export function handleAction(command) {
           formatNumber(kpi.ontime) +
             " out of " +
             formatNumber(kpi.total) +
-            " packs shipped by their due date. Partial shipments count by quantity.",
+            (state.config.site
+              ? " packs reached the customer by their due date. Partial deliveries count by quantity."
+              : " packs shipped by their due date. Partial shipments count by quantity."),
           "Total finished packs completed in-house. Excludes opening stock and purchased packs.",
           "Total scheduled line-hours lost because completed output could not leave the machine. Click Events to review each stop.",
           "Committed purchase value, including planned purchases and priced inbound receipts. It excludes manufacturing, holding and transfer costs, and proposals still waiting for you.",
@@ -675,6 +678,9 @@ export function handleAction(command) {
   if (boardAction(action, first, command.split(":").slice(2))) {
     return;
   }
+  if (state.config.site && siteAction(action, first, command.split(":").slice(2))) {
+    return;
+  }
   if (action.startsWith("import") && action !== "import") {
     importAction(action, first);
     return;
@@ -855,6 +861,11 @@ export function bindEvents() {
       const seek = event.target;
       seek.value = Math.max(0, Math.min(DAY - 1, Number(seek.value) + SEEK_KEYS[event.key]));
       seek.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (event.key === "Enter" && event.target.id?.startsWith("rent")) {
+      event.preventDefault(); // else the same key press would also apply what is only to be seen
+      handleAction("rent:" + event.target.id.slice(4));
       return;
     }
     if (state.view > 1 || ["INPUT", "SELECT", "SUMMARY", "TEXTAREA"].includes(event.target.tagName)) {

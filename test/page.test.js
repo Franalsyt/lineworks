@@ -357,6 +357,205 @@ test("the reason of a late order can be read without scrolling sideways", async 
   }
 });
 
+/** Parts of the page that are wider than the space they have. */
+const cutOff = (page, selector) =>
+  page.evaluate(
+    (parts) =>
+      [document.documentElement, ...document.querySelectorAll(parts)]
+        .filter((box) => box.scrollWidth > box.clientWidth + 1)
+        .map((box) => box.className || box.tagName),
+    selector,
+  );
+
+const SITE_BOXES = "#site .scroll, #site .pickups, #site .places, #site section";
+const DIALOG_BOXES = "dialog[open], dialog[open] .scroll, dialog[open] .segments, dialog[open] td";
+
+for (const width of [1440, 390]) {
+  test(`a truck, places and a service are seen first, then applied, at ${width} pixels`, async (t) => {
+    const app = await open(t, width);
+    const applied = async (count) => {
+      await app.press("applyPlan");
+      await app.page.waitForFunction(
+        (n) => JSON.parse(localStorage.getItem("lineworks.5")).game.decisions.length === n,
+        count,
+      );
+      await app.healthy(count + " decisions");
+    };
+    const sheet = () => app.page.evaluate(() => document.querySelector("#site").innerText);
+    await app.scene(7);
+    await app.clock(9, 54300); // five minutes after the first truck that does not come
+    await app.press("view:1");
+    assert.match(await sheet(), /The truck of D10 did not come\. The next truck comes at D12/);
+    assert.match(
+      await sheet(),
+      /2,263\s+not taken from the rack yet\s+130\s+on the dock\s+0\s+on the road\s+1,194/,
+    );
+
+    await app.press("bookTruck:10");
+    const seen = await app.dialog();
+    assert.match(
+      seen,
+      /With this truck: \d+ of 21 orders on time instead of \d+, total cost €64,732 instead of €68,882/,
+    );
+    assert.equal(await app.decisions(), 0, "nothing happens before Apply");
+    assert.deepEqual(await cutOff(app.page, DIALOG_BOXES), []);
+    await applied(1);
+    await app.page.waitForSelector("dialog.goal[open]"); // this truck alone reaches the goal
+    await app.close();
+    assert.equal(await app.act("bookTruck:10"), false, "it is booked already");
+    assert.equal(await app.page.locator("#site .pickups .visit.extra").count(), 1);
+
+    await app.page.fill("#rent0", "160");
+    await app.page.press("#rent0", "Enter");
+    assert.match(await app.dialog(), /160 rented places for orange packs/);
+    await applied(2);
+    assert.equal(await app.page.inputValue("#rent0"), "160");
+    await app.press("rent:0");
+    assert.equal(await app.dialog(), "", "the same number is no decision");
+    await app.page.fill("#rent0", "500");
+    await app.press("rent:0");
+    assert.match(await app.dialog(), /Not possible/);
+    await app.close();
+
+    await app.clock(9, 68400); // in the evening: the technician comes in the morning
+    await app.press("service:2");
+    assert.match(await app.dialog(), /With this service: /);
+    await applied(3);
+    assert.equal(await app.act("service:2"), false, "it is planned already");
+    assert.match(await sheet(), /Packing\s+[\d.]+ of 40\s+Service planned/);
+    for (const [day, seconds] of [
+      [9, 54300],
+      [11, 56400], // a truck is being loaded
+      [16, 25000], // a delivery finds no room
+    ]) {
+      await app.clock(day, seconds);
+      assert.deepEqual(await cutOff(app.page, SITE_BOXES), [], "D" + (day + 1));
+    }
+  });
+
+  test(`a stop leads to its cause and to what the missed trucks changed, at ${width} pixels`, async (t) => {
+    const app = await open(t, width);
+    await app.scene(7);
+    await app.clock(11, 36000);
+    await app.press("view:1");
+    await app.press("queue");
+    const text = await app.dialog();
+    assert.match(text, /Why did it stop\?/);
+    assert.match(text, /the trucks of D11 and D10 did not come/);
+    assert.match(text, /The dock has been full since D11 09:20/);
+    await app.page.waitForFunction(() => {
+      const list = [...document.querySelectorAll('dialog[open] [id^="miss"]')];
+      return list.length === 2 && list.every((box) => /packs more late/.test(box.innerText));
+    });
+    assert.match(await app.dialog(), /for one truck alone\. Do not add them up/);
+    assert.deepEqual(await cutOff(app.page, DIALOG_BOXES), []);
+    await app.press("why:2:" + (11 * 86400 + 36000));
+    assert.match(await app.dialog(), /Packing at D12/);
+    await app.close();
+    const bars = await app.page.evaluate(() =>
+      [...document.querySelectorAll('.gantt [data-action^="why:"]')].map(({ dataset }) => dataset.action),
+    );
+    assert.ok(bars.length > 5);
+    for (const bar of bars.filter((_, k) => k % 5 === 0)) {
+      await app.press(bar);
+      assert.match(await app.dialog(), /Why did it stop\?/);
+      assert.ok((await app.page.locator("dialog[open] .chain li").count()) > 0, bar);
+      await app.healthy(bar);
+      await app.close();
+    }
+    // At night nothing stands still: the next stop is offered instead.
+    await app.clock(1, 3600);
+    await app.press("queue");
+    assert.match(await app.dialog(), /No line stands still at D02 · 01:00/);
+  });
+
+  test(`four games are compared, and one is applied, at ${width} pixels`, async (t) => {
+    const app = await open(t, width);
+    await app.scene(7);
+    await app.clock(9, 54300);
+    await app.press("view:1");
+    await app.press("ways");
+    await app.page.waitForFunction(() =>
+      /^Most on time/.test(document.querySelector("#wayNote").textContent),
+    );
+    const rows = await app.page.evaluate(() =>
+      [...document.querySelectorAll("#wayTable tbody tr")].map((row) =>
+        [...row.cells].map((cell) => cell.innerText.replace(/\s+/g, " ").trim()),
+      ),
+    );
+    assert.deepEqual(
+      rows.map(([name, service, , , cost]) => [name, service, cost.split(" ")[0]]),
+      [
+        ["As now", "74.5%", "€68,882"],
+        ["Second truck on D11", "91.7%", "€64,732"],
+        ["+160 orange, +80 lemon places", "95.4%", "€64,269"],
+        ["Both", "100%", "€64,035"],
+      ],
+    );
+    assert.deepEqual(await cutOff(app.page, DIALOG_BOXES), []);
+    await app.press("useWay:3");
+    await app.page.waitForFunction(
+      () => JSON.parse(localStorage.getItem("lineworks.5")).game.decisions.length === 3,
+    );
+    await app.press("view:0");
+    assert.equal(await app.service(), "100%");
+    await app.press("tab:3");
+    await app.press("undo");
+    await app.page.waitForFunction(
+      () => !JSON.parse(localStorage.getItem("lineworks.5")).game.decisions.length,
+    );
+    assert.equal(await app.service(), "74.5%");
+  });
+}
+
+test("the four games leave out what was decided after the clock position", async (t) => {
+  const app = await open(t);
+  await app.scene(7);
+  await app.clock(9, 54300);
+  await app.press("view:1");
+  await app.press("bookTruck:10");
+  await app.press("applyPlan");
+  await app.page.waitForSelector("dialog.goal[open]");
+  await app.close();
+  await app.clock(9, 47000);
+  await app.press("ways");
+  await app.page.waitForFunction(() => /^Most on time/.test(document.querySelector("#wayNote").textContent));
+  const text = await app.dialog();
+  assert.match(text, /Decisions you made after this moment are left out/);
+  assert.match(text, /As now\s+74\.5%/);
+  assert.match(text, /Second truck on D11/, "the day is free again");
+});
+
+test("the corner of the plant names the cause, and the desk leads to it", async (t) => {
+  const app = await open(t);
+  await app.scene(7);
+  const alert = () => app.page.evaluate(() => document.querySelector("#stateText").textContent);
+  for (const [day, seconds, text] of [
+    [9, 54300, "The truck of D10 did not come"],
+    [10, 29000, "Filling under repair until D11 · 10:06"], // blending is blocked behind it
+    [11, 36000, "Pack warehouse full · 4 lines blocked"],
+    [14, 46000, "Delivery IN-D15 at the door"],
+  ]) {
+    await app.clock(day, seconds);
+    assert.equal(await alert(), text);
+  }
+  await app.clock(10, 29000);
+  await app.press("tab:2");
+  await app.press("line:1");
+  await app.press("why:1");
+  assert.match(await app.dialog(), /Filling at D11 · 08:03: [^]*repair/);
+});
+
+test("the dock is shown only where there is one", async (t) => {
+  const app = await open(t);
+  for (const scene of [0, 6]) {
+    await app.scene(scene);
+    await app.press("view:1");
+    const found = await app.page.locator('#site, [data-action="queue"], [data-action^="why:"]').count();
+    assert.equal(found, 0);
+  }
+});
+
 /** Presses random buttons and changes random fields. Nothing may break, and a reload keeps the game. */
 test("random clicks never break the page", async (t) => {
   // Numbers from 100 on play the scenario with the dock.

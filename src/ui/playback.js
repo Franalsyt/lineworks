@@ -1,5 +1,5 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
-import { formatNumber } from "../engine/util.js";
+import { dayCode, formatNumber, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton, keepFocus } from "./dom.js";
 import {
@@ -11,12 +11,14 @@ import {
   oneDecimal,
   pad2,
   quantity,
+  shortTime,
   stateTone,
   timestamp,
 } from "./format.js";
 import { currentStore, lineNames, manualNow, secondsIntoDay, state } from "./state.js";
 import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
+import { customerTruckAt, isStop, missedTruckAt, repairAt, stopNote } from "./dock.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
 import { endDialog, goalStatus, toast } from "./dialogs.js";
@@ -75,12 +77,15 @@ export const lineStatus = (line) => {
   const store = station.state === "Blocked" ? station.m : currentStore(line);
   const belt = MATERIALS[store].belt?.id;
   const qty = state.now.stock[store];
-  const limit = state.run.des.limit[store];
+  const limit = state.run.des.limitAt(store, state.time);
   const inTest = state.now.quarantine?.[store] ?? 0;
   const unit = station.part;
   const baseline = state.baseRun.des.at(state.time);
-  const message =
-    station.state === "Blocked"
+  const { site } = state.config;
+  const stop = site && stopNote(state.run, line, state.time);
+  const message = stop
+    ? `<p class="blocked-text">${stop}</p>`
+    : station.state === "Blocked"
       ? `<p class="blocked-text">${qty + inTest >= limit ? STORE_NAMES[store] + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
       : station.state === "Starved"
         ? note(
@@ -156,6 +161,7 @@ export const lineStatus = (line) => {
         ) +
         "</div>"
       : "") +
+    (site && isStop(station) ? button("why:" + line, "Why did it stop?", "secondary wide") : "") +
     (station.state === "Blocked"
       ? button("clearJam:" + line, "See when space opens", "secondary wide")
       : station.state === "Starved"
@@ -228,6 +234,10 @@ export function drawRail() {
             Cleaning: "#6fb4e0", // as on the schedule board
             "No crew": "#c9a0dc",
             "No cleaner": "#c9a0dc",
+            Repair: "#8f3247",
+            "No technician": "#c98a98",
+            Service: "#5673d0",
+            "No power": "#f3e04a",
           }[period.state] || "#eaf0ef";
         context.fillRect(
           ((period.a - state.day * DAY) / DAY) * rail.width,
@@ -241,7 +251,8 @@ export function drawRail() {
   rail.title =
     lineNames().join(", ") +
     " · Green running · Red blocked · Gold waiting for stock" +
-    (state.config.plant ? " · Blue cleaning · Purple no crew or no cleaning unit" : "");
+    (state.config.plant ? " · Blue cleaning · Purple no crew or no cleaning unit" : "") +
+    (state.config.site ? " · Dark red repair · Dark blue service · Yellow no power" : "");
 }
 
 export function refreshLive(force = false) {
@@ -289,7 +300,7 @@ export function refreshLive(force = false) {
     const material = state.material;
     const qty = state.now.stock[material];
     const unit = UNITS[material];
-    const limit = state.run.des.limit[material];
+    const limit = state.run.des.limitAt(material, state.time);
     liveStock.innerHTML =
       "<span>" +
       (STORE_NAMES[material] ??
@@ -305,17 +316,56 @@ export function refreshLive(force = false) {
   showAlert();
 }
 
+/** With a dock: the truck at the door, and how far it is. */
+function truckText(truck) {
+  const here = customerTruckAt(state.run, state.time);
+  if (here) {
+    return `Truck ${here.no} ${here.atDoor ? "at the door" : "waits for the door"}, ${here.loaded} of ${here.room} pallets`;
+  }
+  if (truck.kind === "Outbound") {
+    return `Truck ${truck.no} has left with ${formatNumber(sum(truck.items, ({ q }) => q))} packs`;
+  }
+  return (truck.kind === "Returns" ? "Returned packs " : "Delivery ") + truck.no + " at the door";
+}
+
+const DOWN_WORDS = {
+  Repair: "under repair until",
+  Service: "in service until",
+  "No technician": "waits for a technician",
+};
+
+/** With a dock: the first line that a technician works on, or should. */
+function downText(stations) {
+  const station = stations.find(({ state: doing }) => DOWN_WORDS[doing]);
+  if (!station) {
+    return "";
+  }
+  const { b } = repairAt(state.run, station.l, state.time);
+  const words = LINE_NAMES[station.l] + " " + DOWN_WORDS[station.state];
+  return station.state === "No technician" ? words : words + " " + (b == null ? "after D28" : shortTime(b));
+}
+
 /** What stands in the corner of the plant: the replay, what stops the lines, a truck, or the night. */
 function alertText() {
   const { stations, truck } = state.now;
   if (state.replay) {
     return "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a);
   }
+  const { site } = state.config;
+  const missed = site && missedTruckAt(state.run, state.time);
+  if (missed) {
+    return "The truck of " + dayCode(missed.d) + " did not come";
+  }
   const blocked = stations.filter((station) => station.state === "Blocked");
+  // A line that is down behind the blocked ones is the cause.
+  const down = site && downText(stations.slice((blocked.at(-1)?.l ?? -1) + 1));
+  if (down) {
+    return down;
+  }
   if (blocked.length) {
     const { l: line, m: store } = blocked.at(-1); // a stop spreads upstream, so the last line has the cause
     const inStore = state.now.stock[store] + (state.now.quarantine?.[store] ?? 0);
-    const full = inStore >= state.run.des.limit[store];
+    const full = inStore >= state.run.des.limitAt(store, state.time);
     return blocked.length > 1
       ? (full ? STORE_NAMES[store] : LINE_NAMES[line] + " conveyor") +
           " full · " +
@@ -324,7 +374,7 @@ function alertText() {
       : LINE_NAMES[line] + " blocked · " + (full ? STORE_NAMES[store] : "conveyor") + " full";
   }
   if (truck) {
-    return truck.kind + " truck at dock";
+    return site ? truckText(truck) : truck.kind + " truck at dock";
   }
   const starved = stations.find((station) => station.state === "Starved");
   if (starved) {
@@ -349,7 +399,9 @@ function showAlert() {
   }
   alertSince = performance.now();
   box.textContent = text;
-  const tone = !state.replay && state.now.stations.some((station) => station.state === "Blocked");
+  const isMissing = state.config.site && missedTruckAt(state.run, state.time);
+  const tone =
+    !state.replay && (isMissing || state.now.stations.some((station) => station.state === "Blocked"));
   box.className = tone ? "jammed" : "";
 }
 
