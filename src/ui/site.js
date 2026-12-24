@@ -20,7 +20,8 @@ import {
   vehiclesAt,
   wearAt,
 } from "./dock.js";
-import { DAY, clock, money, oneDecimal, percent, shortTime } from "./format.js";
+import { DAY, clock, money, oneDecimal, percent, shortTime, euroGap } from "./format.js";
+import { moneyChange } from "./bill.js";
 import { note, sheet, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
 import { saleLink } from "./sale.js";
@@ -429,11 +430,8 @@ function drawWays() {
       (later ? " Decisions you made after this moment are left out." : "");
   const now = rows[0].run?.kpi;
   const cost = ({ siteCost }) => {
-    const change = siteCost - now.siteCost;
-    return (
-      money(siteCost) +
-      `<small>${Math.abs(change) < 0.5 ? "" : (change > 0 ? "+" : "-") + money(Math.abs(change))}</small>`
-    );
+    const change = euroGap(siteCost, now.siteCost);
+    return money(siteCost) + `<small>${change ? moneyChange(change) : ""}</small>`;
   };
   const html = table(
     ["From " + shortTime(t), "On time", "Late packs", "Blocked", "Total cost", ""],

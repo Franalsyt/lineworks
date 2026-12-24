@@ -1,7 +1,7 @@
 // What the records of a run say about the dock, its trucks and the technicians at a moment. Only reads.
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber, minus, sum } from "../engine/util.js";
-import { DAY, duration, money, percent, shortTime } from "./format.js";
+import { DAY, duration, money, percent, shortTime, euroGap } from "./format.js";
 
 const EPS = 1e-6;
 const HOUR = 3600;
@@ -305,7 +305,7 @@ export function bestWay(rows) {
     return "None of these helps from here on.";
   }
   const named = ({ name }) => (name === "Both" ? "both together" : name[0].toLowerCase() + name.slice(1));
-  const saved = (row) => money(Math.abs(now.kpi.siteCost - row.kpi.siteCost));
+  const saved = (row) => money(Math.abs(euroGap(now.kpi.siteCost, row.kpi.siteCost)));
   const isMore = best.kpi.service > now.kpi.service + EPS;
   const start = isMore
     ? `Most on time: ${named(best)}, ${percent(best.kpi.service)} instead of ${percent(now.kpi.service)}.`

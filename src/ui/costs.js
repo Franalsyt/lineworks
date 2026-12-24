@@ -13,7 +13,7 @@ import {
   orderBill,
 } from "./bill.js";
 import { button } from "./dom.js";
-import { money, percent } from "./format.js";
+import { money, percent, euroGap } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -34,7 +34,8 @@ const total = (name, ...amounts) =>
 function lineTable(base) {
   const bill = billOf(state.run);
   const before = base && billOf(base);
-  const last = (amount, was) => (base ? moneyChange(amount - was) : percent((100 * amount) / bill.total));
+  const last = (amount, was) =>
+    base ? moneyChange(euroGap(amount, was)) : percent((100 * amount) / bill.total);
   return (
     table(
       ["Cost", "28 days", base ? "Change" : "Share"],
@@ -65,7 +66,7 @@ function orderTable() {
             button("order:" + order.no, order.no, "link"),
             money(order.total),
             money(order.standard),
-            moneyChange(order.total - order.standard),
+            moneyChange(euroGap(order.total, order.standard)),
           ]),
         ),
       "No order cost more than its standard.",
@@ -111,7 +112,7 @@ export function costPane(order) {
   }
   const { materials, people, energy, made, q, unit, standard } = bill;
   const pieces = (n) => formatNumber(n) + " " + UNITS[order.m];
-  const above = Math.round(bill.total - standard);
+  const above = euroGap(bill.total, standard);
   const { more, free } = extras(state.run, order.id);
   const why = [
     isWhole(bill) ? "" : `Only ${pieces(made)} of ${pieces(q)} are made by the end of D28.`,

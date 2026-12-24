@@ -3,6 +3,9 @@ import { dayCode, formatNumber } from "../engine/util.js";
 
 export const money = (value) => "€" + formatNumber(Math.round(value));
 
+/** The difference of two amounts as they are shown, in whole euros: so that a player who subtracts agrees. */
+export const euroGap = (to, from) => Math.round(to) - Math.round(from);
+
 export const percent = (value) => (value == null ? "—" : formatNumber(Math.round(value * 10) / 10) + "%");
 
 export const oneDecimal = (value) => formatNumber(Math.round(value * 10) / 10);

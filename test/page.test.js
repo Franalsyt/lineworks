@@ -500,6 +500,19 @@ for (const width of [1440, 390]) {
     );
     await app.press("view:0");
     assert.equal(await app.service(), "100%");
+    await app.press("view:3"); // every change agrees with the two figures beside it
+    const compared = await app.page.evaluate(() =>
+      [...document.querySelectorAll(".compared tbody tr")].map((row) =>
+        [...row.cells].map((cell) => cell.innerText.trim()),
+      ),
+    );
+    const number = (text) => Number(text.replace(/[^\d.-]/g, ""));
+    assert.ok(compared.length > 15);
+    for (const [name, before, now, change] of compared) {
+      const gap = number(now) - number(before);
+      assert.ok(Math.abs(gap - number(change)) < 0.01, `${name}: ${before}, ${now}, ${change}`);
+    }
+    await app.press("view:0");
     await app.press("tab:3");
     await app.press("undo");
     await app.page.waitForFunction(
@@ -569,13 +582,13 @@ for (const width of [1440, 390]) {
     const costs = await text("#costs");
     assert.match(costs, /The 28 days cost €68,882\. €8,287 of it is for packs that came late/);
     assert.match(costs, /People\s+€33,600\s+48\.8%/);
-    assert.match(costs, /SF210-D12-1\s+€981\s+€835\s+\+€145/);
+    assert.match(costs, /SF210-D12-1\s+€981\s+€835\s+\+€146/);
     assert.deepEqual(await cutOff(app.page, "#costs, #costs section, #costs .scroll, #costs td"), []);
 
     // What an order costs against its standard, then the customer order it is for.
     await seen(
       "order:SF210-D12-1",
-      /Expected cost · €145 above standard/,
+      /Expected cost · €146 above standard/,
       /Standard for 1,590 btls\s+€835/,
       /1\.5 h of cleaning, 30 min more setup and 41 bottles made again/,
     );

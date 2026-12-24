@@ -2,7 +2,7 @@ import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber, openQty } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
-import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
+import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
@@ -486,8 +486,12 @@ export function compareView() {
     table(
       ["Measure", "Baseline", "Current", "Change"],
       measures.map(([name, key, format]) => {
-        const exact = current[key] - baseline[key];
-        const change = site && Math.abs(exact) < 0.05 ? 0 : exact; // else hours that only differ by rounding
+        // With a dock the change is that of the figures as they read.
+        const read = (value) => (site ? Math.round(value * 10) / 10 : value);
+        const change =
+          site && ["siteCost", "cost"].includes(key)
+            ? euroGap(current[key], baseline[key])
+            : read(read(current[key]) - read(baseline[key]));
         const share = key.startsWith("service");
         const neutral = ["orders", "packed", "avgStock", "trucks"].includes(key);
         const text =

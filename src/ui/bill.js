@@ -2,7 +2,7 @@
 import { LINE_NAMES, UNITS } from "../engine/catalog.js";
 import { costs } from "../engine/costs.js";
 import { formatNumber, sum } from "../engine/util.js";
-import { duration, money } from "./format.js";
+import { duration, euroGap, money } from "./format.js";
 
 const EPS = 1e-6;
 const HOUR = 3600;
@@ -29,11 +29,11 @@ export const cents = (value) => "€" + value.toFixed(2);
 export function billText(run, base) {
   const { total, lines } = billOf(run);
   const amount = (...keys) => sum(lines, (line) => (keys.includes(line.key) ? line.amount : 0));
-  const change = base && total - billOf(base).total;
+  const change = base && euroGap(total, billOf(base).total);
   const against =
     change == null
       ? ""
-      : Math.abs(change) < 0.5
+      : !change
         ? ", as much as the baseline"
         : `, ${money(Math.abs(change))} ${change < 0 ? "less" : "more"} than the baseline`;
   const lost = amount("late", "missing");

@@ -1,5 +1,5 @@
 import { formatNumber } from "../engine/util.js";
-import { money, oneDecimal, percent } from "./format.js";
+import { money, oneDecimal, percent, euroGap } from "./format.js";
 
 export const METRICS = [
   ["Target", "On-time delivery", "service", percent, ""],
@@ -16,7 +16,9 @@ export function changeOf([, , key, format, unit], from, to) {
   const share = key === "service";
   const change = share
     ? Math.round(to[key] * 10) / 10 - Math.round(from[key] * 10) / 10 // as the figures read
-    : to[key] - from[key];
+    : key === "siteCost"
+      ? euroGap(to[key], from[key])
+      : to[key] - from[key];
   const amount = share ? oneDecimal(Math.abs(change)) : format(Math.abs(change));
   const name = share ? (amount === "1" ? "point" : "points") : unit;
   return {

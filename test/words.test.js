@@ -19,6 +19,11 @@ test("a run is told in plain words, on time first", () => {
     resultText(site, { ...site, service: 91.7, siteCost: 64732 }),
     "91.7% on time, up 5.4 points. Total cost down €4,150.",
   );
+  assert.match(
+    resultText({ ...site, siteCost: 68882.4 }, { ...site, siteCost: 65330.6 }),
+    /down €3,551\.$/,
+    "€68,882 and €65,331 are what the player sees",
+  );
   assert.equal(resultText(site, { ...site }), "86.3% on time, unchanged.");
   assert.equal(resultText(kpi, site), "86.3% on time, unchanged.", "nothing to compare with");
 });
