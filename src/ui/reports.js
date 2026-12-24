@@ -2,7 +2,7 @@ import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber, openQty } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
-import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
+import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
@@ -21,8 +21,11 @@ import {
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
-import { stockMoves } from "./dock.js";
+import { placesOn, rentedAt, stockMoves } from "./dock.js";
 import { siteSheet } from "./site.js";
+import { saleLink } from "./sale.js";
+import { costSheet } from "./costs.js";
+import { moneyChange } from "./bill.js";
 import { boardSheets } from "./board.js";
 import { daysText } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
@@ -50,7 +53,7 @@ export function lateOrdersSheet() {
       late.map((sale) => {
         const order = makerOf(sale, state.run);
         return tableRow([
-          "<b>" + sale.id + "</b>",
+          "<b>" + saleLink(sale.id) + "</b>",
           button("jump:" + sale.d, dayCode(sale.d), "link", "Go to " + dayCode(sale.d)),
           ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
@@ -208,7 +211,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet();
+  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + costSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -280,6 +283,15 @@ export function receiptsTable(receipts, showMaterial) {
   );
 }
 
+/** With a dock: how much the store holds on the chosen day, and how much of that is rented. */
+function placesText(material) {
+  const rented = rentedAt(state.run, material, (state.day + 1) * DAY - 1);
+  return (
+    `Capacity on ${dayCode(state.day)} ${formatNumber(placesOn(state.run, material, state.day))}` +
+    (rented ? ", of these rented " + formatNumber(rented) : "")
+  );
+}
+
 export function ledgerView() {
   const material = state.material;
   const mat = state.config.mats[material];
@@ -292,6 +304,10 @@ export function ledgerView() {
     ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
     ["Safety stock", Array(28).fill(mat.mrp === "VB" ? mat.rop : mat.ss), TARGET_COLOR, true],
   ];
+  const { site } = state.config;
+  if (site) {
+    lines.push(["Capacity", DAY_LABELS.map((_, day) => placesOn(state.run, material, day)), "#dd8975", true]);
+  }
   if (mat.mrp !== "VB") {
     lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
   } else {
@@ -308,6 +324,7 @@ export function ledgerView() {
       dayCode(state.day) +
       " " +
       formatNumber(state.run.snap[state.day].held[material]) +
+      (site ? " · " + placesText(material) : "") +
       "</div>",
     button("csv", ICONS.FileDown + " CSV", "secondary"),
   );
@@ -315,7 +332,16 @@ export function ledgerView() {
   let content;
   if (state.ledgerTab === 0) {
     content = table(
-      ["Day", "Gross need", "Due in", "Planned", "Actual", "Quality", "Reserved"],
+      [
+        "Day",
+        "Gross need",
+        "Due in",
+        "Planned",
+        "Actual",
+        "Quality",
+        "Reserved",
+        ...(site ? ["Capacity"] : []),
+      ],
       DAY_LABELS.map((label, day) =>
         tableRow(
           [
@@ -326,6 +352,7 @@ export function ledgerView() {
             formatNumber(state.run.snap[day].stock[material]),
             formatNumber(state.run.snap[day].quality[material]),
             formatNumber(state.run.snap[day].held[material]),
+            ...(site ? [formatNumber(placesOn(state.run, material, day))] : []),
           ],
           "day:" + day,
           day === state.day ? "active" : "",
@@ -440,32 +467,45 @@ export function compareView() {
     const products = storesOf(2).map((m) => [MATERIAL_NAMES[m] + " on time", "service" + m, percent]);
     measures.splice(1, 0, ...products);
   }
+  const { site } = state.config;
+  if (site) {
+    // The money comes right after the promises, not at the end of a long list.
+    const [cost] = measures.splice(
+      measures.findIndex(([, key]) => key === "siteCost"),
+      1,
+    );
+    measures.splice(measures.findLastIndex(([, key]) => key.startsWith("service")) + 1, 0, cost);
+  }
   let html = pageHeading(
     "Compare runs",
     "Baseline and current plan over the same 28 days.",
     button("pin", ICONS.Save + " Set baseline", "secondary"),
   );
-  html += sheet(
+  const outcomes = sheet(
     "Plan outcomes",
     table(
       ["Measure", "Baseline", "Current", "Change"],
       measures.map(([name, key, format]) => {
-        const change = current[key] - baseline[key];
+        const exact = current[key] - baseline[key];
+        const change = site && Math.abs(exact) < 0.05 ? 0 : exact; // else hours that only differ by rounding
         const share = key.startsWith("service");
-        const neutral = key === "orders" || key === "packed" || key === "avgStock";
+        const neutral = ["orders", "packed", "avgStock", "trucks"].includes(key);
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
+            : key === "siteCost"
+              ? moneyChange(change)
+              : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
         return tableRow([
           name,
-          format(baseline[key]),
+          baseline[key] === undefined ? "—" : format(baseline[key]),
           "<b>" + format(current[key]) + "</b>",
           chip(text, !change || neutral ? "" : change > 0 == share ? "ok" : "warn"),
         ]);
       }),
     ),
   );
+  html += site ? `<div class="compared">${outcomes}</div>` : outcomes;
   html += orderChangesSheet() + inventorySheet() + delaySheet();
   html += sheet(
     "Daily backlog",

@@ -246,6 +246,48 @@ function checkSite(site, { plant, mats, shifts, limits }) {
   assertValid(Object.values(rates).every((rate) => between(rate, 0, 9999)));
 }
 
+const hourText = (hour) => String(hour).padStart(2, "0") + ":00";
+
+/**
+ * The rules of checkSite() that several fields share, told in words the player can act on. The desk asks before
+ * a run, so that every run from the page can be saved. The engine itself also plays such days.
+ */
+export function checkHours({ minutes, hours, pickup, returns, repair }) {
+  const { come, extra, stay } = pickup;
+  const [open, close] = hours;
+  const refuse = (what) => {
+    throw Error(what);
+  };
+  if (open >= close) {
+    refuse("The dock closes before it opens. Enter a later hour for closing.");
+  }
+  if (come + stay > close) {
+    refuse(
+      `The truck must leave before the dock closes at ${hourText(close)}. Let it come earlier or stay shorter.`,
+    );
+  }
+  if (extra < open) {
+    refuse(`The second truck cannot come before the dock opens at ${hourText(open)}.`);
+  }
+  if (extra + stay > come) {
+    refuse(
+      `The second truck must leave before the regular one comes at ${hourText(come)}. Let it come earlier or stay shorter.`,
+    );
+  }
+  if (2 * minutes > 60 * stay) {
+    refuse("A truck must stay long enough for two moves of a forklift.");
+  }
+  if (repair.after.some((after) => after > 0 && after < 5)) {
+    refuse("A line runs at least 5 hours between two repairs. Enter 5 or more, or 0 for never.");
+  }
+  if (repair.service > repair.hours) {
+    refuse("A service cannot take longer than a repair.");
+  }
+  if (returns.every === 1) {
+    refuse("At most one pallet in two can come back. Enter 2 or more, or 0 for never.");
+  }
+}
+
 /** A plain number from 0. Missing values and texts are not. */
 const isAmount = (value) => Number.isFinite(value) && value >= 0;
 

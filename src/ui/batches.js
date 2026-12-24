@@ -7,6 +7,7 @@ import { dialogActions, lotsLeft, openDialog } from "./dialogs.js";
 import { timestamp } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { saleLink } from "./sale.js";
 import { state } from "./state.js";
 
 const TEXT = {
@@ -149,7 +150,7 @@ function traceDialog(no) {
             trace.sales
               .map((sale) =>
                 statRow(
-                  `<b>${sale.id}</b> · due ${dayCode(sale.d)}`,
+                  `<b>${saleLink(sale.id)}</b> · due ${dayCode(sale.d)}`,
                   `${formatNumber(sale.q)} packs · ${sale.arrive == null ? "left " + timestamp(sale.t).slice(0, -3) : whereabouts(sale)}`,
                 ),
               )

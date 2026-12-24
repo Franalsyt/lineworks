@@ -1,4 +1,6 @@
 import { batchPane } from "./batches.js";
+import { costPane } from "./costs.js";
+import { saleDialog, saleLink } from "./sale.js";
 import { orderStatus } from "../engine/prepare.js";
 import {
   ELEMENT_NAMES,
@@ -12,17 +14,30 @@ import { dayCode, formatNumber, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import {
+  DAY,
   DAY_LABELS,
   STORE_NAMES,
   clock,
   duration,
+  money,
   percent,
   quantity,
   shortTime,
   stateWords,
   timestamp,
 } from "./format.js";
-import { customerTruckAt, packsAway, rentedAt, stockMoves, vehiclesAt } from "./dock.js";
+import {
+  customerTruckAt,
+  loadText,
+  missedTrucks,
+  packsAway,
+  placeName,
+  rentedAt,
+  saleAt,
+  stockMoves,
+  vehiclesAt,
+  waitText,
+} from "./dock.js";
 import { isManual, materialNames, state } from "./state.js";
 import { floorLoads, pickedStore } from "../floor/loads.js";
 import {
@@ -152,6 +167,12 @@ function goalReachedDialog() {
     const tone = better == null ? "" : better ? "good" : "bad";
     return tableRow([title, show(before), `<b class="${tone}">${show(now)}</b>`]);
   });
+  if (now.siteCost != null && before.siteCost != null) {
+    const tone = now.siteCost < before.siteCost ? "good" : "bad";
+    rows.push(
+      tableRow(["Total cost", money(before.siteCost), `<b class="${tone}">${money(now.siteCost)}</b>`]),
+    );
+  }
   const next = state.scene + 1 < SCENARIO_NAMES.length;
   openDialog(
     "Goal reached",
@@ -246,6 +267,12 @@ export function welcomeDialog() {
   );
 }
 
+const SITE_HELP = `
+ <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
+
+const SITE_RULES =
+  "Forklifts move one pallet at a time, and only while the dock is open. Trucks come and leave at fixed hours and take the orders due first. A delivery stays on its truck in the yard until its store has room. Some lines stop for repair after a number of running hours; a planned service starts the count again. A line without enough power waits. Trucks, dock, power and prices are set on the Lines tab.";
+
 export function helpDialog() {
   openDialog(
     "Playing Lineworks",
@@ -257,13 +284,13 @@ export function helpDialog() {
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Schedule the lines</h3><p>The board in Schedule shows what each line does. Move a job or change the rule: you see which customer orders get better or worse, and why, before you apply it. Compare plans plays several rules and a short search.</p>
- <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>
+ <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}
  <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
       section(
         "rules",
         "Simulation rules",
         "BookOpen",
-        "<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With two flavours there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other flavour, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, blend stays in quarantine until its test is over, and rejected bottles are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock. Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>",
+        `<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With two flavours there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other flavour, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, blend stays in quarantine until its test is over, and rejected bottles are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. ${state.config.site ? SITE_RULES : "Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock."} Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>`,
       ) +
       dialogActions(""),
   );
@@ -350,7 +377,7 @@ function demandPane(order) {
   const rows = (order.covers || []).map((piece) =>
     statRow(
       piece.kind +
-        (piece.id ? " " + piece.id : "") +
+        (piece.id ? " " + saleLink(piece.id) : "") +
         (piece.id && piece.d != null ? " · " + dayCode(piece.d) : ""),
       formatNumber(piece.q) + " " + UNITS[order.m],
     ),
@@ -434,7 +461,7 @@ export function orderDialog(no) {
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
-  html += demandPane(order) + batchPane(order);
+  html += costPane(order) + demandPane(order) + batchPane(order);
   if (order.vendor != null) {
     html += pane(
       statRow("Supplier", order.vendor ? "B" : "A") + statRow("Unit price", "€" + formatNumber(order.price)),
@@ -797,6 +824,15 @@ export function onFloorPick(hit) {
     return orderDialog(hit.order);
   }
   if (hit.board != null) {
+    // A pallet of the dock names its customer orders, a card on the customer board its due day.
+    const ids =
+      hit.sales ??
+      (state.config.site ? state.run.sales : []).flatMap((sale) =>
+        hit.card === "due" + sale.d && saleAt(state.run, sale, state.time).arrived < sale.q ? [sale.id] : [],
+      );
+    if (ids.length) {
+      return saleDialog(ids);
+    }
     if (hit.board === 4) {
       return eventsDialog(2);
     }
@@ -831,8 +867,11 @@ function doorText() {
 }
 
 /** With a dock: a truck, and when its packs reach the customers or its goods are all in the stores. */
-function truckVisit({ kind, no, in: come, t, out, arrive }) {
+function truckVisit({ kind, no, in: come, t, out, arrive, state: how }) {
   const from = no + " · " + shortTime(come);
+  if (how === "Missed") {
+    return from + '<small class="bad">Did not come</small>';
+  }
   return kind === "Outbound"
     ? `${from}<small>Left ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
     : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
@@ -845,26 +884,56 @@ const byMaterial = (items) =>
     q: sum(items, (item) => (item.m === m ? item.q : 0)),
   }));
 
+/** With a dock: one move of a forklift. */
+function moveRow(move) {
+  const { a, b, m, q, from, to } = move;
+  const minute = (t) => clock(t).slice(0, -3);
+  return button(
+    "at:" + a,
+    `<div>${formatNumber(q)} ${UNITS[m]} ${MATERIAL_NAMES[m]}` +
+      `<small>From ${placeName(from, m)} to ${placeName(to, m)} · ${loadText(move, state.run.orderNo)}</small></div>` +
+      `<div class="right">${dayCode(Math.floor(a / DAY))}<small>${minute(a)} to ${minute(b)}</small></div>`,
+    "listitem move",
+  );
+}
+
+function waitRow(wait) {
+  const { title, detail } = waitText(wait);
+  return button("at:" + wait.a, `<div>${title}<small>${detail}</small></div>`, "listitem");
+}
+
+const MOVES = 4;
+const WAITS = 5; // stands under Moves
+
 export function eventsDialog(tab = 0, page = 0) {
   const timeline = state.run.des;
-  let html = segments("flow", ["Blocks", "Shortages", "Trucks", "Stock"], tab);
-  const all =
-    tab === 0
-      ? timeline.blocks
-      : tab === 1
-        ? timeline.breaks
-        : tab === 2
-          ? state.config.site
-            ? [...timeline.trucks].sort((a, b) => a.in - b.in)
-            : timeline.trucks
-          : stockMoves(state.run.events);
-  const timeKey = tab < 2 ? "a" : "t";
+  const { site } = state.config;
+  let html = segments(
+    "flow",
+    ["Blocks", "Shortages", "Trucks", "Stock", ...(site ? ["Moves"] : [])],
+    Math.min(tab, MOVES),
+  );
+  const all = {
+    0: () => timeline.blocks,
+    1: () => timeline.breaks,
+    2: () =>
+      site
+        ? [
+            ...timeline.trucks,
+            ...missedTrucks(state.run).map((truck) => ({ ...truck, in: truck.come })),
+          ].sort((a, b) => a.in - b.in)
+        : timeline.trucks,
+    3: () => stockMoves(state.run.events),
+    [MOVES]: () => timeline.moves,
+    [WAITS]: () => [...timeline.waits].sort((a, b) => a.a - b.a),
+  }[tab]();
+  const timeKey = tab < 2 || tab >= MOVES ? "a" : "t";
   let shown = tab < 2 ? all.filter((stop) => stop.b - stop.a >= 10) : all;
   if (!shown.length) {
     shown = all;
   }
   const total = shown.length;
-  const recent = tab === 3 ? Math.max(0, timeline.upper(shown, state.time, timeKey) - 12) : 0;
+  const recent = [3, MOVES].includes(tab) ? Math.max(0, timeline.upper(shown, state.time, timeKey) - 12) : 0;
   const start = page < 0 ? Math.max(0, recent) : Math.min(Math.max(0, total - 1), page * 30);
   const rows = shown.slice(start, start + 30);
   html += note(
@@ -875,9 +944,28 @@ export function eventsDialog(tab = 0, page = 0) {
             : "")
       : tab === 2
         ? `Select a truck to jump to its ${state.config.site ? "arrival" : "loading time"}.`
-        : "Each transfer changes available stock. Select a row to jump to its exact time.",
+        : tab === MOVES
+          ? "A forklift moves one pallet at a time. Select a move to jump to its start."
+          : tab === WAITS
+            ? "What had to wait at the dock, for how long, and why."
+            : "Each transfer changes available stock. Select a row to jump to its exact time.",
   );
-  if (tab === 3) {
+  if (tab >= MOVES) {
+    html +=
+      '<div class="segments">' +
+      button(
+        "flow:" + MOVES,
+        `Moves · ${formatNumber(timeline.moves.length)}`,
+        tab === MOVES ? "selected" : "",
+      ) +
+      button(
+        "flow:" + WAITS,
+        `Waits · ${formatNumber(timeline.waits.length)}`,
+        tab === WAITS ? "selected" : "",
+      ) +
+      "</div>" +
+      rows.map(tab === MOVES ? moveRow : waitRow).join("");
+  } else if (tab === 3) {
     html += movementList(rows);
   } else if (tab === 2) {
     if (state.config.site) {
@@ -894,7 +982,7 @@ export function eventsDialog(tab = 0, page = 0) {
           "<div>" +
             (state.config.site ? truckVisit(truck) : truck.kind + " · " + timestamp(truck.t)) +
             "<small>" +
-            (state.config.site ? byMaterial(truck.items) : truck.items)
+            (state.config.site ? byMaterial(truck.items ?? []) : truck.items)
               .map(
                 (item) =>
                   formatNumber(item.q) +
@@ -955,7 +1043,11 @@ export function eventsDialog(tab = 0, page = 0) {
   } else {
     html += pane("None recorded in this run.");
   }
-  html += dialogActions(button("eventcsv", ICONS.FileDown + " Export events", "link"));
+  html += dialogActions(
+    tab >= MOVES
+      ? button("movecsv", ICONS.FileDown + " Export moves and waits", "link")
+      : button("eventcsv", ICONS.FileDown + " Export events", "link"),
+  );
   openDialog("Simulation events", html);
 }
 

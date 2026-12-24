@@ -1,5 +1,7 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { placesOn } from "./dock.js";
 import { DAY_LABELS, clock } from "./format.js";
+import { costTable, moveTable, orderTable } from "./tables.js";
 import { lineNames, materialNames, state } from "./state.js";
 
 export function exportEvents() {
@@ -44,15 +46,24 @@ export function exportEvents() {
   }
   const header = rows.shift();
   rows.sort((a, b) => a[0] - b[0] || a[1].localeCompare(b[1]));
+  downloadTable("Lineworks-events.csv", [header, ...rows]);
+}
+
+const downloadTable = (name, rows) =>
   download(
-    "Lineworks-events.csv",
-    [header, ...rows].map((row) =>
-      row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"').join(","),
-    ).join(`
-`),
+    name,
+    rows.map((row) => row.map((cell) => '"' + String(cell).replaceAll('"', '""') + '"').join(",")).join("\n"),
     "text/csv",
   );
-}
+
+/** With a dock: every move of a forklift, and everything that waited, in order of time. */
+export const exportMoves = () => downloadTable("Lineworks-moves.csv", moveTable(state.run));
+
+/** With a dock: what the run costs by kind. The last line is the total. */
+export const exportCosts = () => downloadTable("Lineworks-costs.csv", costTable(state.run, state.baseRun));
+
+/** With a dock: what each production order costs. With what is on no order this gives the total too. */
+export const exportOrders = () => downloadTable("Lineworks-order-costs.csv", orderTable(state.run));
 
 export function download(name, content, type) {
   const link = document.createElement("a");
@@ -106,6 +117,7 @@ export function exportReport() {
             "Available",
             "In quality",
             "Reserved",
+            ...(site ? ["Capacity", "On the dock"] : []),
           ],
           ...DAY_LABELS.flatMap((_, day) =>
             materialNames().map((name, material) => [
@@ -118,6 +130,7 @@ export function exportReport() {
               state.run.snap[day].stock[material],
               state.run.snap[day].quality[material],
               state.run.snap[day].held[material],
+              ...(site ? [placesOn(state.run, material, day), state.run.snap[day].dock[material]] : []),
             ]),
           ),
         ];

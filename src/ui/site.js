@@ -23,6 +23,7 @@ import {
 import { DAY, clock, money, oneDecimal, percent, shortTime } from "./format.js";
 import { note, sheet, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { saleLink } from "./sale.js";
 import { currentGame, runGame, state } from "./state.js";
 
 const hour = (value) => clock(value * 3600).slice(0, -3);
@@ -118,7 +119,7 @@ function dockTable() {
         tableRow([
           flavour(m),
           formatNumber(q),
-          sales.join(", "),
+          sales.map(saleLink).join(", "),
           due < state.day ? `<span class="bad">${dayCode(due)}</span>` : dayCode(due),
           shortTime(since),
         ]),

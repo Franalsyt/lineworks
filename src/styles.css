@@ -441,3 +441,13 @@ td .bad{color:#b24c37}
 @media(max-width:560px){#wayTable :is(table,thead,tbody){display:block}#wayTable tr{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid #e7edea}#wayTable :is(td,th){border:0;padding:3px 6px 10px;text-align:right}#wayTable :is(td,th):first-child{grid-area:1/1/2/4;max-width:none;text-align:left;padding:10px 6px 3px 10px}#wayTable :is(td,th):last-child{grid-area:1/4/2/5;padding:10px 10px 3px 0}#wayTable :is(td,th):nth-child(2){text-align:left;padding-left:10px}#wayTable td:only-child,#wayTable td:nth-child(2):has(.refused){grid-column:1/-1}#wayTable td .link{margin-left:auto}}
 .wear td:nth-child(3){white-space:normal}.wear th{white-space:normal}
 @media(max-width:480px){.lead{padding:0 12px 12px}.places{grid-template-columns:1fr 1fr;padding:0 12px 8px}.pickbox{padding:0 12px 12px}.places+.helper{padding-left:12px;padding-right:12px}}
+
+/* What the dock costs, customer orders and the settings of the site */
+.total td{border-top:1px solid #c3d4cd;background:#f7faf9}
+#costs .pane{margin:14px 20px 0}#costs section>.link{margin:4px 20px 0}
+.sale .row{align-items:flex-start}.sale .row small{display:block;margin-top:3px}.sale .row b{text-align:right}
+.missdays{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}.missdays button{min-height:34px;border:1px solid #dce5e1;border-radius:7px;font-size:.8rem;color:#526968;font-variant-numeric:tabular-nums}.missdays .selected{background:#f4a48c;border-color:#f4a48c;color:#6d1f0b;font-weight:620}
+#siteFields h3{margin-top:20px}
+.move .right{white-space:nowrap}
+dialog .segments:has(button:nth-child(5)) button{font-size:.8rem}
+@media(max-width:480px){.compared :is(td,th){padding-left:5px;padding-right:5px;font-size:.8rem}.compared :is(td,th):first-child{white-space:normal;padding-left:12px}.compared :is(td,th):last-child{padding-right:12px}dialog .segments:has(button:nth-child(5)) button{font-size:.74rem}}

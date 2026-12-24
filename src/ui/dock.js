@@ -1,7 +1,7 @@
 // What the records of a run say about the dock, its trucks and the technicians at a moment. Only reads.
-import { LINE_NAMES, MATERIALS } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber, minus, sum } from "../engine/util.js";
-import { DAY, money, percent, shortTime } from "./format.js";
+import { DAY, duration, money, percent, shortTime } from "./format.js";
 
 const EPS = 1e-6;
 const HOUR = 3600;
@@ -24,6 +24,49 @@ export function packsByPlace(run, time) {
     dock: minus(taken, packs(all)), // also on a forklift or on the truck at the door
     road: minus(packs(all), arrived),
     arrived,
+  };
+}
+
+const shares = new WeakMap(); // per run
+/**
+ * Which packs of which customer order went to the dock, and when: [{ sale, q, t }]. A pallet can hold two
+ * orders. The move names them, and the stock movements at its start, in the same order, say how many packs.
+ */
+function pickedShares(run) {
+  if (!shares.has(run)) {
+    const picked = run.des.events.filter(({ why }) => why === "To the dock");
+    const list = run.des.moves
+      .filter(({ to }) => to === "Dock")
+      .flatMap(({ sales }) => sales)
+      .map((sale, k) => ({ sale, q: -picked[k].q, t: picked[k].t }));
+    shares.set(run, list);
+  }
+  return shares.get(run);
+}
+
+/**
+ * One customer order at a moment: { toTake, dock, road, arrived, trips }, all in packs. trips: the trucks
+ * that took packs of it, [{ no, q, t, arrive }].
+ */
+export function saleAt(run, { id, q: ordered }, time) {
+  const taken = sum(pickedShares(run), ({ sale, q, t }) => (sale === id && t <= time ? q : 0));
+  const trips = customerTrucks(run)
+    .filter(({ t }) => t <= time)
+    .map(({ no, t, arrive, items }) => ({
+      no,
+      q: sum(items, ({ sale, q }) => (sale === id ? q : 0)),
+      t,
+      arrive,
+    }))
+    .filter(({ q }) => q > EPS);
+  const left = sum(trips, ({ q }) => q);
+  const arrived = sum(trips, ({ q, arrive }) => (arrive <= time ? q : 0));
+  return {
+    toTake: minus(ordered, taken),
+    dock: minus(taken, left), // also on a forklift or on the truck at the door
+    road: minus(left, arrived),
+    arrived,
+    trips,
   };
 }
 
@@ -123,6 +166,9 @@ export function daysToBook(run, time, booked = bookedDays(run)) {
 export const rentedAt = (run, m, time) =>
   run.rents.findLast((rent) => rent.m === m && rent.t <= time)?.q ?? 0;
 
+/** The places of a store at the end of a day, rented ones too. */
+export const placesOn = (run, m, day) => run.des.limitAt(m, (day + 1) * DAY - 1);
+
 /** The pack racks: { m, q, places, rented }. `places` holds the rented ones too. */
 export const racksAt = (run, time) =>
   run.config.mats.flatMap((_, m) =>
@@ -190,6 +236,40 @@ export function nextStop(run, time, least = 600) {
     return stop ? [{ line, t: stop.a }] : [];
   });
   return first.sort((a, b) => a.t - b.t)[0] ?? null;
+}
+
+// ---- Moves and what waited ----
+/** Where a move begins or ends: "rack", "store", "dock" or "truck OUT-D10". */
+export const placeName = (place, m) =>
+  ({ Store: MATERIALS[m].finished ? "rack" : "store", Dock: "dock" })[place] ?? "truck " + place;
+
+/** What a forklift carried, and for whom: "for SO-6", "order PC330-D05-1" or "returned pallet 12". */
+export const loadText = ({ sales, order, pno }, orderNo) =>
+  sales ? "for " + sales.join(", ") : order ? "order " + orderNo(order) : "returned pallet " + pno;
+
+/** Customer trucks that did not come. */
+export const missedTrucks = (run) => run.des.pickups.filter(({ state }) => state === "Missed");
+
+/** One entry of `waits`: { title, detail }. */
+export function waitText({ what, why, m, q, a, b }) {
+  const goods = m == null ? "" : `${formatNumber(q)} ${UNITS[m]} ${MATERIAL_NAMES[m]}`;
+  const lasted = b == null ? "not over by the end of D28" : duration(b - a);
+  const span = `${shortTime(a)}, ${lasted}`;
+  if (why === "The truck did not come") {
+    return { title: `Truck ${what} did not come`, detail: shortTime(a) };
+  }
+  if (a === b) {
+    const did = why === "The truck was full" ? "was full" : "left before it was loaded";
+    return { title: `Truck ${what} ${did}`, detail: `${shortTime(a)} · ${goods} stayed on the dock` };
+  }
+  if (what === "Pack store") {
+    return { title: "Packs waited in the rack: the dock was full", detail: `${span} · first ${goods}` };
+  }
+  const reason = why === "No free door" ? "waited for the door" : "found no free place in the store";
+  return {
+    title: `Truck ${what} ${reason}`,
+    detail: span + (why === "No free door" || !goods ? "" : ` · ${goods}`),
+  };
 }
 
 // ---- What a change would bring ----

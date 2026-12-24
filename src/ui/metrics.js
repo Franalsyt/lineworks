@@ -36,8 +36,14 @@ export function resultText(from, to) {
   const [service, ...others] = METRICS.map((metric) => [metric[1], changeOf(metric, from, to)]);
   const direction = ({ up, amount }) => (up ? "up " : "down ") + amount;
   const start = percent(to.service) + " on time";
+  // Only a plant with a dock has a total cost.
+  const cost = changeOf([, , "siteCost", money, ""], from, to);
+  const total = cost ? " Total cost " + direction(cost) + "." : "";
   if (service[1]) {
-    return start + ", " + direction(service[1]) + ".";
+    return start + ", " + direction(service[1]) + "." + total;
+  }
+  if (total) {
+    return start + (from.service == null ? "." : ", unchanged.") + total;
   }
   const [name, change] = others
     .filter(([, entry]) => entry)
@@ -61,6 +67,11 @@ export const COMPARE_MEASURES = [
   ["Waiting for people (h)", "noCrew", oneDecimal],
   ["Bottles rejected", "rejected", formatNumber],
   ["Blend scrapped (L)", "scrapped", formatNumber],
+  ["Repair and service (h)", "down", oneDecimal],
+  ["Waiting for power (h)", "noPower", oneDecimal],
+  ["Returned packs", "returned", formatNumber],
+  ["Customer trucks", "trucks", formatNumber],
+  ["Total cost", "siteCost", money],
 ];
 
 export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90];

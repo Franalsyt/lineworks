@@ -10,6 +10,7 @@ import { DAY, HORIZON, money, percent, shortTime, stateWords, timestamp } from "
 import { forecast, isStop } from "./dock.js";
 import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { saleLink } from "./sale.js";
 import { timeAxis } from "./shifts.js";
 import { currentGame, lineNames, runGame, state } from "./state.js";
 
@@ -259,7 +260,7 @@ const outcome = ({ day, late, left }, qty) =>
 
 export function promiseList(moved) {
   const entry = (one) =>
-    `<li><div class="row"><b>${one.id}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
+    `<li><div class="row"><b>${saleLink(one.id)}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
     `<div>${outcome(one.was, one.q)} → <b class="${one.later ? "bad" : "good"}">${outcome(one.is, one.q)}</b></div>` +
     `<small>${one.why}. ${one.order ? button("order:" + one.order, "Open " + one.order, "link") : ""}</small></li>`;
   return moved.length
@@ -403,7 +404,7 @@ function drawPlans() {
   if (!byId("planList")) {
     return;
   }
-  const { plant } = state.config;
+  const { plant, site } = state.config;
   const fewest = Math.min(...plans.map(({ run }) => run.kpi.late));
   const best = plans.findIndex(({ run }) => run.kpi.late === fewest);
   const look = (k, className) =>
@@ -414,7 +415,7 @@ function drawPlans() {
       ? "Finished. The search result is a good plan, not a proven best one."
       : "Working · " + search.tried);
   const html = table(
-    ["Plan", "On time", "Late", ...(plant ? ["Cleaning"] : []), ""],
+    ["Plan", "On time", "Late", ...(site ? ["Total cost"] : plant ? ["Cleaning"] : []), ""],
     plans.map(({ name, run, decisions }, k) =>
       tableRow(
         [
@@ -422,7 +423,7 @@ function drawPlans() {
             (decisions ? look(k, "below") : ""),
           percent(run.kpi.service),
           formatNumber(run.kpi.late) + (run.kpi.late === fewest ? " " + chip("Fewest", "ok") : ""),
-          ...(plant ? [Math.round(run.kpi.clean) + " h"] : []),
+          ...(site ? [money(run.kpi.siteCost)] : plant ? [Math.round(run.kpi.clean) + " h"] : []),
           decisions ? look(k, "beside") : "",
         ],
         decisions ? "usePlan:" + k : "",
