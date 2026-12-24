@@ -1,4 +1,7 @@
 // The dock and its trucks on the screens: where the packs are, why a line stands still, and what would help.
+import { compareNearby, nearbyStarts } from "../engine/nearby.js";
+import { VERDICTS } from "../engine/study.js";
+import { playAll } from "./player.js";
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { decisionsUntil } from "../engine/prepare.js";
 import { missEffect, whyStopped, withoutMiss } from "../engine/queue.js";
@@ -566,7 +569,7 @@ function compareWays() {
   ways = mine;
   openDialog(
     "Second truck or more storage",
-    '<p id="wayNote"></p><div id="wayTable"></div><div id="wayBack"></div>' +
+    '<p id="wayNote"></p><div id="wayTable"></div><div id="wayBack"></div><div id="nearby"></div>' +
       note(wayPrices(mine)) +
       note("Blocked: hours in which a line could not put down what it made, all lines, over the 28 days.") +
       dialogActions(""),
@@ -588,9 +591,85 @@ function compareWays() {
       }
     }
     drawWays();
+    if (k === mine.rows.length - 1) {
+      offerNearby();
+    }
     setTimeout(next, 15, k + 1);
   };
   setTimeout(next, 30, 0);
+}
+
+/** Under the four games: one run each can name the wrong choice. */
+function offerNearby() {
+  byId("nearby").innerHTML =
+    `<p>This is one run per choice. A few packs more in stock on day 1 can move a result by ten points and change the order.</p>` +
+    button("nearby", "Check on 20 almost equal starts", "secondary");
+}
+
+/** Plays every choice from 20 starts that differ by a few packs. Says nothing before the end. */
+function checkNearby() {
+  const mine = ways;
+  const { opening, decisions } = currentGame();
+  const kept = decisionsUntil(decisions, mine.t);
+  const starts = nearbyStarts(opening);
+  const rows = mine.rows
+    .filter(({ refused }) => !refused)
+    .map(({ name, decisions: extra }) => ({
+      name,
+      cards: starts.map(() => null),
+      decisions: [...kept, ...extra.map((entry) => ({ t: mine.t, ...entry }))],
+    }));
+  const total = rows.length * starts.length;
+  const isShown = () => ways === mine && byId("nearby");
+  let k = 0;
+  playAll({
+    next() {
+      if (!isShown() || k === total) {
+        return null;
+      }
+      byId("nearby").innerHTML =
+        `<div class="playing"><b>Run ${k + 1} of ${total}</b><progress max="1" value="${k / total}"></progress></div>`;
+      const row = rows[k % rows.length];
+      return { key: k, config: starts[Math.floor(k / rows.length)], decisions: row.decisions };
+    },
+    take(key, { card }) {
+      rows[key % rows.length].cards[Math.floor(key / rows.length)] = card ?? null;
+      k = key + 1;
+    },
+    done() {
+      if (isShown()) {
+        byId("nearby").innerHTML = nearbyText(compareNearby(rows, SERVICE_GOALS[state.scene]));
+      }
+    },
+  });
+}
+
+function nearbyText(result) {
+  if (!result) {
+    return note("Your decisions name orders that do not exist from other starts, so this cannot be checked.");
+  }
+  const { count, rows, best, second, pair, word } = result;
+  const goal = SERVICE_GOALS[state.scene];
+  const isClear = pair.low > 0;
+  return (
+    `<h3>From ${count} almost equal starts</h3>` +
+    table(
+      ["", "On time", "Lowest to highest", ...(goal ? [`${goal}% reached`] : [])],
+      rows.map(({ name, service, low, high, reached }) =>
+        tableRow([
+          name,
+          `<b>${percent(service)}</b>`,
+          `${percent(low)} to ${percent(high)}`,
+          ...(goal ? [`${reached} of ${count}`] : []),
+        ]),
+      ),
+    ) +
+    `<p>${
+      isClear
+        ? `Best on average: ${best.name}, ${oneDecimal(pair.mean)} points before ${second.name}. ${word === VERDICTS.small ? "Clear, but small." : `The true difference is probably between ${oneDecimal(pair.low)} and ${oneDecimal(pair.high)}.`}`
+        : `No clear difference between ${best.name} and ${second.name}.`
+    } Each start has up to 10 packs more or fewer on day 1.</p>`
+  );
 }
 
 // ---- Actions ----
@@ -622,6 +701,8 @@ export function siteAction(action, first, rest) {
     traceQueue();
   } else if (action === "misses") {
     missesDialog();
+  } else if (action === "nearby") {
+    checkNearby();
   } else if (action === "ways") {
     compareWays();
   } else if (action === "waysMiss") {

@@ -196,9 +196,9 @@ export function refusePlans([base, ...plans]) {
 // ---- Playing ----
 
 /** Plays one plan in one future and keeps the plain numbers only: a whole run takes tens of megabytes. */
-export function playCard(config, scorecard) {
+export function playCard(config, scorecard, decisions = []) {
   try {
-    const run = runFactory(config);
+    const run = runFactory(config, { decisions });
     return { card: { made: run.kpi.packed, ...scorecard(run) } };
   } catch (error) {
     return { error: error.message };

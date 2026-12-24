@@ -461,3 +461,5 @@ dialog.wide.months{width:min(980px,96vw)}.months td,.months th{padding:7px 6px;t
 #study .plans :is(th,td):nth-child(2){white-space:normal;text-align:left}.playing .secondary,.playing .primary{white-space:nowrap}
 dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-space:normal}
 @media(max-width:480px){dialog.future :is(td,th){font-size:.84rem;padding:8px 5px}.months td:first-child{min-width:96px;white-space:normal}}
+#nearby h3{margin:18px 0 8px}#nearby :is(th,td){padding:9px 8px}#nearby td:first-child{white-space:normal}
+@media(max-width:480px){#nearby :is(th,td){padding:8px 4px;font-size:.78rem;white-space:normal}}
