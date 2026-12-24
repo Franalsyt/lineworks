@@ -138,7 +138,7 @@ export function createScenario(scene = 0) {
   if (scene >= 7) {
     addSite(config);
   }
-  return scene >= 7 ? addWorld(config, addOrder) : config;
+  return scene === 8 ? addWorld(config, addOrder) : config;
 }
 
 /**
