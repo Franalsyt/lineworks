@@ -711,6 +711,248 @@ test("a checkpoint while a truck is loading and a line is repaired gives back th
   assert.ok(state.machines.some(({ down }) => down?.start != null));
 });
 
+const decide = (opening, ...decisions) => runFactory(opening, { decisions });
+const refuses = (opening, decisions, text) =>
+  assert.throws(() => decide(opening, ...[decisions].flat()), new RegExp("^Error: " + text + "$"));
+
+test("a second truck comes at its own hour and takes a load", () => {
+  const opening = siteOpening();
+  const t = at(10, 15) + 300; // the regular truck of D10 has just not come
+  const run = play(opening, { decisions: [{ t, type: "truck", d: 10 }] });
+  const second = run.des.pickups.filter(({ extra }) => extra);
+  assert.deepEqual(
+    second.map(({ no, d, state }) => [no, d, state]),
+    [["OUT-D11-2", 10, "Gone"]],
+  );
+  assert.deepEqual(
+    [clock(second[0].come), clock(second[0].leave)],
+    [
+      [11, 8],
+      [11, 9.5],
+    ],
+  );
+  assert.ok(second[0].load.length > 5);
+  const visit = run.des.trucks.find(({ no }) => no === "OUT-D11-2");
+  assert.deepEqual([visit.extra, clock(visit.arrive)], [true, [11, 12.5]]);
+  const before = runFactory(opening);
+  assert.equal(run.kpi.trucks, before.kpi.trucks + 1);
+  assert.ok(run.kpi.late < before.kpi.late);
+  // It also comes on a day without its regular truck, and before one that does come.
+  const both = play(opening, { decisions: [{ t: at(1, 9), type: "truck", d: 1 }] });
+  assert.deepEqual(
+    both.des.pickups.slice(1, 3).map(({ no, state }) => no + state),
+    ["OUT-D02-2Gone", "OUT-D02Gone"],
+  );
+});
+
+test("a second truck is refused on a weekend, too late, or twice", () => {
+  const opening = siteOpening();
+  const book = (d, t = at(2, 10)) => ({ t, type: "truck", d });
+  refuses(opening, book(12), "No second truck can come on D13\\. Trucks drive Monday to Friday\\.");
+  refuses(opening, book(1), "No second truck can come on D02\\. Book it at least one day before\\.");
+  refuses(opening, book(0), "No second truck can come on D01\\. Book it at least one day before\\.");
+  refuses(
+    opening,
+    [book(2), book(2)],
+    "No second truck can come on D03\\. A second truck is already booked\\.",
+  );
+  refuses(opening, book(28), "No second truck can come on D29\\. The plan ends on D28\\.");
+  assert.ok(decide(opening, book(2), book(3)));
+});
+
+test("rented places can be used at once", () => {
+  const opening = siteOpening();
+  const t = at(12, 9); // the rack is full and packing is blocked
+  const before = runFactory(opening);
+  assert.equal(before.des.at(t).stations[PACKING].state, "Blocked");
+  const run = play(opening, { decisions: [{ t, type: "storage", m: 0, q: 80 }] });
+  assert.notEqual(run.des.at(t + 1).stations[PACKING].state, "Blocked");
+  assert.ok(run.kpi.late < before.kpi.late);
+  const places = [t - 1, t, 27 * DAY].map((time) => run.des.limitAt(0, time));
+  assert.deepEqual(places, [160, 240, 240]);
+  assert.equal(run.des.limitAt(6, t), 200);
+  assert.deepEqual(run.rents, [{ t, m: 0, q: 80 }]);
+  assert.ok(Math.max(...run.des.series[0].map(({ after }) => after)) > 160);
+  // q is the total: renting twice does not add up.
+  const twice = play(opening, {
+    decisions: [80, 30].map((q) => ({ t: q === 80 ? 0 : t, type: "storage", m: 0, q })),
+  });
+  assert.equal(twice.des.limitAt(0, 27 * DAY), 190);
+});
+
+test("places are given back only when they are empty, also of what a forklift is bringing", () => {
+  // 80 packs leave on D01, 80 bought ones come in on D02: the rack is full. A pallet comes back on D03.
+  const opening = onlySales(160, [[0, 80]], ({ orders, site }) => {
+    orders.push({ type: 3, m: 0, d: 1, q: 80, locked: true });
+    site.returns = { every: 2, days: 2 };
+  });
+  const storage = (t, q) => ({ t, type: "storage", m: 0, q });
+  const during = at(3, 6) + 180;
+  const inside = (q) => [storage(0, 40), storage(during, q)];
+  refuses(opening, inside(39), "200 packs are stored there now\\. Ship them before you give places back\\.");
+  const kept = play(opening, { decisions: inside(40) });
+  assert.equal(kept.des.stockAt(0, at(4, 0)), 200);
+  // Given back while the pallet is still in the yard: it stays there, and comes in when there is room again.
+  const waits = play(opening, { decisions: [storage(0, 40), storage(at(3, 5), 0), storage(at(4, 10), 60)] });
+  const [wait] = waits.des.waits.filter(({ what }) => what === "RET-D03");
+  assert.deepEqual([wait.why, clock(wait.a), clock(wait.b)], ["No free place in the store", [3, 6], [4, 10]]);
+  assert.equal(waits.des.moves.at(-1).a, at(4, 10));
+  assert.deepEqual(
+    [at(3, 1), at(3, 5), at(4, 10)].map((t) => waits.des.limitAt(0, t)),
+    [200, 160, 220],
+  );
+});
+
+test("extra storage is for finished packs, 0 to 400 places", () => {
+  const opening = siteOpening();
+  const storage = (m, q) => ({ t: TEN, type: "storage", m, q });
+  for (const m of [1, 3, undefined]) {
+    refuses(opening, storage(m, 40), "Extra storage is for finished packs\\.");
+  }
+  for (const q of [-1, 401, 1.5, NaN]) {
+    refuses(opening, storage(0, q), "Rent between 0 and 400 places\\.");
+  }
+  assert.ok(decide(opening, storage(6, 400)));
+});
+
+test("a planned service begins after the unit in work and makes the line as good as new", () => {
+  const opening = siteOpening(({ site }) => (site.repair.after = [0, 5, 0, 0]));
+  const [broken] = play(opening).repairs;
+  const unit = play(opening).des.units[1].find(({ begin }) => begin > at(1, 9));
+  const t = Math.ceil(unit.begin + 1);
+  const run = play(opening, { decisions: [{ t, type: "service", line: FILLING }] });
+  const [first, second] = run.repairs;
+  assert.deepEqual([first.kind, first.line, first.start], ["Service", FILLING, first.a]);
+  assert.ok(Math.abs(first.a - unit.done) < 1e-3, "the unit in work is finished first");
+  assert.equal(first.b, first.start + 1.5 * HOUR);
+  assert.equal(run.des.siteAt(first.a + 60).down[FILLING], "Service");
+  assert.ok(second.a > broken.a + HOUR);
+});
+
+test("a planned service waits for the technician and for the morning, not for the line's shift", () => {
+  const opening = siteOpening((config) => (weakLines(config), (config.site.repair.after[0] = 40)));
+  const { repairs } = play(opening);
+  const other = repairs.find(({ b }) => b - at(clock(b)[0], 0) < 16 * HOUR);
+  const service = (t, line = 0) => ({ decisions: [{ t, type: "service", line }] });
+  const find = (run) => run.repairs.find(({ kind }) => kind === "Service");
+  const busy = find(play(opening, service(other.start + 60)));
+  assert.ok(busy.start >= other.b - 1e-6, "the only technician is at another line");
+  // The lines stop at 16:00 and the technician at 18:00.
+  const quiet = siteOpening(({ site }) => (site.repair.after = [40, 40, 40, 40]));
+  assert.equal(find(play(quiet, service(at(2, 16.5), 3))).start, at(2, 16.5));
+  assert.equal(find(play(quiet, service(at(2, 20), 3))).start, at(3, 6));
+});
+
+test("a service is refused where it cannot help", () => {
+  const opening = siteOpening(weakLines);
+  const service = (line, t = TEN) => ({ t, type: "service", line });
+  const [{ line, a }] = play(opening).repairs;
+  const name = ["Blending", "Filling", "Packing", "Hand packing"][line];
+  refuses(opening, service(line, a + 60), name + " is already being repaired\\.");
+  refuses(siteOpening(), service(0), "Blending never needs a service\\.");
+  refuses(
+    siteOpening(({ site }) => (site.repair.teams = 0)),
+    service(1),
+    "There is no technician\\.",
+  );
+  refuses(opening, service(4), "There is no such line\\.");
+});
+
+test("without a site the three decisions are refused", () => {
+  const opening = prepareConfig(createScenario(6));
+  for (const type of ["truck", "storage", "service"]) {
+    refuses(opening, { t: TEN, type, d: 5, m: 0, q: 40, line: 1 }, "This scenario has no dock to plan\\.");
+  }
+  assert.equal(runFactory(opening).des.limitAt(0, TEN), opening.limits[0]);
+  assert.equal(runFactory(opening).des.limitAt(3, TEN), null);
+});
+
+test("no decision changes what happened before it", () => {
+  const opening = siteOpening(weakLines);
+  const before = play(opening);
+  // On the weekend, while a truck is loading, and in the middle of a repair.
+  const times = [at(6, 11), at(9, 15) + 200, before.repairs[6].start + 100];
+  for (const t of times) {
+    const day = Math.floor(t / DAY);
+    for (const decision of [
+      { type: "truck", d: day < 7 ? 8 : day + 1 },
+      { type: "storage", m: 0, q: 160 },
+      { type: "service", line: before.repairs[6].line === FILLING ? PACKING : FILLING },
+      { type: "replan" },
+    ]) {
+      assert.equal(past(decide(opening, { t, ...decision }), t), past(before, t), decision.type);
+    }
+  }
+});
+
+test("a checkpoint in the middle of any kind of move gives back the same factory and future", () => {
+  const opening = siteOpening(smallStore);
+  const decisions = [
+    { t: at(2, 9), type: "truck", d: 3 },
+    { t: at(3, 9), type: "storage", m: 0, q: 80 },
+    { t: at(4, 9), type: "service", line: PACKING },
+    { t: at(20, 9), type: "storage", m: 0, q: 10 },
+  ];
+  const original = runFactory(opening, { decisions });
+  const kind = ({ from, to }) => [from, to].map((place) => place.slice(0, 3)).join(" to ");
+  const wanted = ["Sto to Doc", "Doc to OUT", "IN- to Sto", "RET to Sto"];
+  // After all early decisions, so that what they started is part of the state.
+  const times = wanted.map(
+    (way) => original.des.moves.find((move) => move.a > at(5, 0) && kind(move) === way).a + 100,
+  );
+  const saved = (t) => JSON.parse(JSON.stringify({ opening, list: decisionsUntil(decisions, t) }));
+  for (const [k, t] of times.entries()) {
+    const point = saved(t);
+    const [expected] = runFactory(opening, { decisions, capture: [t] }).captured;
+    const [restored] = runFactory(point.opening, { decisions: point.list, capture: [t] }).captured;
+    assert.equal(restored.fingerprint, expected.fingerprint, wanted[k]);
+    assert.ok(restored.state.site.active.some((move) => kind(move) === wanted[k]));
+    // Going on from there with the later decisions is the same game.
+    const later = decisions.filter((decision) => decision.t > t);
+    const again = runFactory(point.opening, { decisions: [...point.list, ...later] });
+    assert.equal(past(again, 28 * DAY), past(original, 28 * DAY));
+  }
+});
+
+test("the state tells places, a planned service and a booked truck apart", () => {
+  const opening = siteOpening();
+  const print = (...decisions) => runFactory(opening, { decisions, capture: [TEN] }).captured[0].fingerprint;
+  const one = (decision) => ({ t: TEN, ...decision });
+  const states = [
+    print(),
+    print(one({ type: "truck", d: 8 })),
+    print(one({ type: "storage", m: 0, q: 40 })),
+    print(one({ type: "storage", m: 0, q: 40 }), one({ type: "storage", m: 0, q: 0 })), // paid for nothing
+    print(one({ type: "service", line: FILLING })),
+  ];
+  assert.equal(new Set(states).size, states.length);
+  const both = [one({ type: "storage", m: 0, q: 40 }), one({ type: "service", line: FILLING })];
+  const [{ state }] = runFactory(opening, { decisions: both, capture: [TEN] }).captured;
+  assert.deepEqual([state.site.rented[0], state.machines[FILLING].service], [40, true]);
+});
+
+test("by hand: the dock works, but what is not placed or released does not appear", () => {
+  const opening = siteOpening((config) => (config.manual = { buy: true, make: true }));
+  const idle = play(opening);
+  assert.ok(idle.orders.every(({ ops, startAt }) => !ops || startAt == null));
+  assert.ok(idle.des.moves.some(({ to }) => to.startsWith("OUT"))); // the opening stock is sold
+  const list = idle.orders.filter(({ ops, placed, release }) => ops && placed == null && release <= 3);
+  const released = list.slice(0, 2).map(({ no }) => no);
+  const run = play(opening, {
+    decisions: [
+      { t: TEN, type: "place", orders: released },
+      { t: TEN, type: "truck", d: 3 },
+      { t: TEN, type: "storage", m: 0, q: 40 },
+      { t: at(5, 10), type: "replan" },
+    ],
+  });
+  const ran = run.orders.filter(({ startAt }) => startAt != null).map(({ no }) => no);
+  assert.ok(ran.length && ran.every((no) => released.includes(no)));
+  const placed = new Set(run.orders.filter((order) => order.placed != null).map(({ id }) => id));
+  const seen = run.des.trucks.flatMap(({ kind, items }) => (kind === "Inbound" ? items : []));
+  assert.ok(seen.length && seen.every(({ id }) => placed.has(id)));
+});
+
 test("tight settings still finish the 28 days", () => {
   const cases = {
     "a pallet as large as its store": ({ site, limits }) =>

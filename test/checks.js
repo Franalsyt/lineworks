@@ -46,7 +46,7 @@ export function past(run, time) {
 }
 
 /** What dock, trucks, forklifts and technicians did before `time`. What still lasted then is cut there. */
-export function sitePast({ des: { moves, waits, doors, trucks }, repairs }, time) {
+export function sitePast({ des: { moves, waits, doors, trucks }, repairs, rents }, time) {
   const begun = (list) => list.filter(({ a, t }) => (a ?? t) < time);
   const cut = (list, end) =>
     begun(list).map((entry) => ({ ...entry, [end]: Math.min(entry[end] ?? time, time) }));
@@ -56,6 +56,7 @@ export function sitePast({ des: { moves, waits, doors, trucks }, repairs }, time
     doors: cut(doors, "b"),
     trucks: cut(trucks, "out"),
     repairs: cut(cut(repairs, "b"), "start"),
+    rents: begun(rents),
   };
 }
 
@@ -63,7 +64,6 @@ function checkStock(run) {
   const last = run.snap.at(-1);
   run.des.series.forEach((events, m) => {
     const { name } = MATERIALS[m];
-    const limit = run.des.limit[m] ?? Infinity;
     let stock = 0;
     let quarantine = 0;
     for (const event of events) {
@@ -71,6 +71,8 @@ function checkStock(run) {
       quarantine = event.inTest ?? quarantine;
       near(stock, event.after, `${name} is not the sum of its movements at ${event.t}`);
       assert.ok(event.after > -1e-5 && quarantine > -1e-5, `${name} is negative at ${event.t}`);
+      // Places can be given back at this very time, after the packs have left.
+      const limit = Math.max(...[event.t, event.t - 0.001].map((t) => run.des.limitAt(m, t) ?? Infinity));
       assert.ok(event.after + quarantine <= limit + 1e-5, `${name} is above its capacity at ${event.t}`);
     }
     near(stock, last.stock[m], name + " on the last day");
@@ -265,11 +267,12 @@ function checkRepairs(run, configAt) {
     for (const [k, { kind, a, start, b }] of mine.entries()) {
       const name = kind + " of line " + line + " at " + a;
       assert.ok(!k || a >= mine[k - 1].b, name + " begins during another one");
-      assert.ok(start == null ? kind === "Repair" && b == null : start >= a, name + " starts too early");
+      assert.ok(start == null ? b == null : start >= a, name + " starts too early");
       for (const period of list.filter((entry) => entry.a < (b ?? Infinity) - 1e-6 && entry.b > a + 1e-6)) {
         const now = period.a < (start ?? Infinity) - 1e-6 ? "No technician" : kind;
         assert.ok([now, "Off shift"].includes(period.state), name + ": the line is " + period.state);
       }
+      assert.ok(kind === "Repair" || start === a, name + " stops the line before a technician is free");
       if (start != null) {
         // Only the hours count in which the site is open.
         let hours = 0;
@@ -423,19 +426,21 @@ function checkPlaces(run, moves) {
   run.des.series.forEach((events, m) => {
     const into = moves.filter((move) => move.m === m && move.to === "Store");
     const steps = [
+      ...run.rents.filter((rent) => rent.m === m).map(({ t, q }) => ({ t: ms(t), rented: q })),
       ...events.map(({ t, after, inTest }) => ({ t: ms(t), after, inTest })),
       ...into.map(({ a, q }) => ({ t: ms(a), coming: q })),
       ...into.map(({ b, q }) => ({ t: ms(b), coming: -q })),
     ].sort((x, y) => x.t - y.t);
-    let [stock, tested, coming] = [0, 0, 0];
-    steps.forEach(({ t, after, inTest, coming: more = 0 }, k) => {
+    let [stock, tested, coming, places] = [0, 0, 0, 0];
+    steps.forEach(({ t, after, inTest, rented, coming: more = 0 }, k) => {
+      places = rented ?? places;
       stock = after ?? stock;
       tested = inTest ?? tested;
       coming += more;
       if (steps[k + 1]?.t !== t) {
         const all = stock + tested + coming;
         assert.ok(
-          all <= run.des.limit[m] + 1e-5,
+          all <= run.des.limit[m] + places + 1e-5,
           `${all} in the store of ${MATERIALS[m].name} at ${t / 1000}`,
         );
       }

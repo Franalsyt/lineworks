@@ -106,6 +106,38 @@ test("decisions made together stay together in a file", () => {
   assert.throws(() => unpackGames(saved));
 });
 
+test("the decisions about trucks, storage and service are saved; bad ones are refused", () => {
+  const opening = siteOpening();
+  const decisions = [
+    { t: 36000, type: "truck", d: 10 },
+    { t: 36000, type: "storage", m: 6, q: 0 },
+    { t: 36000, type: "storage", m: 0, q: 400 },
+    { t: 36000, type: "service", line: 3 },
+  ];
+  const packed = (list) => {
+    const game = { opening, decisions: list };
+    return JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  };
+  assert.deepEqual(unpackGames(packed(decisions)).game.decisions, decisions);
+  const bad = {
+    truck: { d: [-1, 28, 1.5, "10", null] },
+    storage: { m: [1, 11, "0", "length", null], q: [-1, 401, 0.5, "40", null] },
+    service: { line: [-1, 4, 0.5, "length", null] },
+  };
+  for (const [type, fields] of Object.entries(bad)) {
+    const good = decisions.findLast((decision) => decision.type === type);
+    for (const [field, values] of Object.entries(fields)) {
+      for (const value of values) {
+        const file = packed([{ ...good, [field]: value }]);
+        assert.throws(() => unpackGames(file), /Not a valid/, `${type} ${field} ${value}`);
+      }
+      const { [field]: _, ...rest } = good;
+      assert.throws(() => unpackGames(packed([rest])), /Not a valid/, type + " without " + field);
+    }
+    assert.throws(() => unpackGames(packed([{ ...good, more: 1 }])), /Not a valid/, type);
+  }
+});
+
 test("a game with a dock is saved and comes back; one bad value in any field is refused", () => {
   const opening = siteOpening();
   const game = {

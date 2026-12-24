@@ -135,6 +135,9 @@ const FIELDS = {
   dispatch: ["rule"],
   close: ["order"],
   batch: ["order", "action"],
+  truck: ["d"],
+  storage: ["m", "q"],
+  service: ["line"],
 };
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
@@ -148,6 +151,16 @@ function checkDecision(decision) {
   assertValid([...orders, order].every((no) => CODE.test(no)));
   assertValid(Number.isInteger(d) && Number.isFinite(q));
   assertValid(decision.type !== "sequence" || (LINE_NAMES[decision.line] && orders.length <= 300));
+  assertValid(decision.type !== "service" || (Number.isInteger(decision.line) && LINE_NAMES[decision.line]));
+  assertValid(decision.type !== "truck" || (d >= 0 && d <= 27));
+  assertValid(
+    decision.type !== "storage" ||
+      (Number.isInteger(decision.m) &&
+        MATERIALS[decision.m]?.finished &&
+        Number.isInteger(q) &&
+        q >= 0 &&
+        q <= 400),
+  );
   assertValid(decision.type !== "batch" || BATCH_ACTIONS.includes(decision.action));
   assertValid(decision.type !== "dispatch" || Object.hasOwn(DISPATCH_RULES, decision.rule));
 }
