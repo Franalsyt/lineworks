@@ -64,10 +64,21 @@ export function download(name, content, type) {
 }
 
 export function exportReport() {
+  const { site } = state.config;
   const rows =
     state.view === 1
       ? [
-          ["Day", "Line", "Capacity h", "Planned h", "Actual h", "Shortage h", "Blocked h", "Orders waiting"],
+          [
+            "Day",
+            "Line",
+            "Capacity h",
+            "Planned h",
+            "Actual h",
+            "Shortage h",
+            "Blocked h",
+            "Orders waiting",
+            ...(site ? ["Repair h", "No power h"] : []),
+          ],
           ...DAY_LABELS.flatMap((_, day) =>
             lineNames().map((name, line) => [
               day + 1,
@@ -78,6 +89,9 @@ export function exportReport() {
               state.run.snap[day].lines[line].starved,
               state.run.snap[day].lines[line].blocked,
               state.run.snap[day].lines[line].wait.length,
+              ...(site
+                ? [state.run.snap[day].lines[line].down, state.run.snap[day].lines[line].noPower]
+                : []),
             ]),
           ),
         ]

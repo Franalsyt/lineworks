@@ -16,7 +16,7 @@ function beltsRest(des, now) {
   );
 }
 
-/** The next moment at which a line opens, stock moves or a truck comes. A closed night is cut at midnight. */
+/** The next moment at which a line opens, stock or a forklift moves or a truck comes. A closed night is cut at midnight. */
 export function nextActivity(run, now) {
   const opens = run.des.periods.map(
     (list) => list.slice(run.des.upper(list, now.t, "a")).find((period) => !isClosed(period))?.a ?? HORIZON,
@@ -24,7 +24,8 @@ export function nextActivity(run, now) {
   return Math.min(
     ...opens,
     run.events[now.index]?.t ?? HORIZON,
-    run.des.trucks.find((truck) => truck.in > now.t)?.in ?? HORIZON,
+    ...run.des.trucks.map((truck) => truck.in).filter((time) => time > now.t), // not in this order with a dock
+    run.des.moves?.find(({ a }) => a > now.t)?.a ?? HORIZON,
   );
 }
 
@@ -39,9 +40,14 @@ export function closedFor(run, now) {
   return now.t - Math.max(...last);
 }
 
+/** True while a truck is at the door. With a dock, one that waits there for the morning does not count. */
+function isTruckBusy({ des }, { t, truck }) {
+  return des.siteAt ? truck?.kind === "Outbound" || des.siteAt(t).lifts.some(Boolean) : !!truck;
+}
+
 /** The end of the quiet hours the plant is in at `now`, or null if there is something to see. */
 export function quietUntil(run, now) {
-  if (!closedFor(run, now) || now.truck || !beltsRest(run.des, now)) {
+  if (!closedFor(run, now) || isTruckBusy(run, now) || !beltsRest(run.des, now)) {
     return null;
   }
   const end = nextActivity(run, now);

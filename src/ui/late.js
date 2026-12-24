@@ -1,6 +1,8 @@
 // Why a customer order is late: which job was to fill it, and what held up that job's line.
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
+import { arrivalAfter } from "../engine/site.js";
 import { dayCode, sum } from "../engine/util.js";
+import { truckName } from "./dock.js";
 import { DAY, oneDecimal } from "./format.js";
 
 /** The order that covers the last part of a sale, null if there is none. */
@@ -14,16 +16,59 @@ export function makerOf(sale, run) {
 }
 
 const LOST = {
-  Blocked: (name, hours, m) =>
-    `${name} blocked ${hours} h, ${MATERIALS[m].finished ? "warehouse" : MATERIALS[m].store.toLowerCase()} full`,
+  Blocked: (name, hours, m, site) => {
+    const { finished, store, flavour } = MATERIALS[m];
+    const rack = site ? flavour.toLowerCase() + " rack" : "warehouse";
+    return `${name} blocked ${hours} h, ${finished ? rack : store.toLowerCase()} full`;
+  },
   Starved: (name, hours, m) => `${name} waited ${hours} h for ${MATERIAL_NAMES[m]}`,
   Cleaning: (name, hours) => `Cleaning for ${name.toLowerCase()}, ${hours} h`,
   "No crew": (name, hours) => `No crew for ${name.toLowerCase()}, ${hours} h`,
   "No cleaner": (name, hours) => `No cleaning unit for ${name.toLowerCase()}, ${hours} h`,
+  Repair: (name, hours) => `${name} under repair ${hours} h`,
+  Service: (name, hours) => `${name} in service ${hours} h`,
+  "No technician": (name, hours) => `${name} waited ${hours} h for a technician`,
+  "No power": (name, hours) => `No power for ${name.toLowerCase()}, ${hours} h`,
 };
 
-/** What took the most time on the last line of `order`, from its release to the departure of the truck. */
+/** With a site: the last truck that could still bring an order in time, or null. */
+const lastChance = (sale, { config, des }) =>
+  des.pickups.findLast(({ leave }) => arrivalAfter(leave, config.site.delivery) < (sale.d + 1) * DAY) ?? null;
+
+/** What that truck did wrong, if most of the late packs were on the site when it left; else null. */
+function leftBehind(sale, truck, run) {
+  const { des, sales } = run;
+  const { dock, lifts } = des.siteAt(truck.leave);
+  const here =
+    des.stockAt(sale.m, truck.leave) +
+    sum([...dock, ...lifts.filter((move) => move?.to === "Dock")], ({ m, q }) => (m === sale.m ? q : 0));
+  const taken = sum(des.trucks, ({ kind, t, items }) =>
+    kind === "Outbound" && t <= truck.leave ? sum(items, ({ m, q }) => (m === sale.m ? q : 0)) : 0,
+  );
+  const upTo = sales.slice(0, sales.indexOf(sale) + 1).filter(({ m }) => m === sale.m);
+  const open = sum(upTo, ({ q }) => q) - taken; // orders due first are served first
+  if (open - here > sale.late / 2) {
+    return null;
+  }
+  const did =
+    truck.state === "Missed"
+      ? "did not come"
+      : truck.load.length >= run.config.site.pickup.room
+        ? "was full"
+        : "left before it was loaded";
+  return `${truckName(truck)} ${did}`;
+}
+
+/**
+ * What took the most time on the last line of `order`, from its release to the departure of the truck. With
+ * a site first the truck itself, if the packs were ready for it.
+ */
 export function lateReason(sale, order, run) {
+  const truck = run.config.site ? lastChance(sale, run) : null;
+  const left = truck && leftBehind(sale, truck, run);
+  if (left) {
+    return left;
+  }
   if (!order) {
     return "No order covers it";
   }
@@ -35,7 +80,7 @@ export function lateReason(sale, order, run) {
   }
   const { line } = order.ops.at(-1);
   const from = Math.max(0, order.release ?? 0) * DAY;
-  const to = sale.d * DAY + 17 * 3600;
+  const to = truck?.leave ?? sale.d * DAY + 17 * 3600;
   const lost = run.des.periods[line].filter(
     (period) => LOST[period.state] && period.b > from && period.a < to,
   );
@@ -48,5 +93,6 @@ export function lateReason(sale, order, run) {
   if (hours(main) < 2) {
     return LINE_NAMES[line] + " was busy with other orders";
   }
-  return LOST[main[0].state](LINE_NAMES[line], oneDecimal(hours(main)), largest("m", main)[0].m);
+  const { m } = largest("m", main)[0];
+  return LOST[main[0].state](LINE_NAMES[line], oneDecimal(hours(main)), m, run.config.site);
 }

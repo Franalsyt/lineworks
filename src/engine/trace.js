@@ -41,7 +41,8 @@ function lastBuyer(trucks, { m, lot, index, t }) {
  * run: a result of runFactory. id: the batch, as the id of its order.
  * Returns { filled, rejected, bottles, packs, sales, inStock }:
  *   bottles, packs: [{ no, q }], per order, how many units hold something of the batch
- *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment
+ *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment. With a site also
+ *     road, those of them that have not arrived, and arrive, when the last truck is at the customer
  *   inStock: packs with this blend that have not left yet
  *   returned: with a site, packs that customers sent back and that are in the rack again. They count
  *     as stock, not as sold, until they leave once more.
@@ -82,6 +83,10 @@ export function traceBatch(run, id, time = Infinity) {
       if (qty > EPS) {
         const known = sales.get(item.sale) ?? { id: item.sale, m: pack, d: item.d, q: 0, t: truck.t };
         known.q = round6(known.q + qty);
+        if (truck.arrive != null) {
+          known.arrive = truck.arrive;
+          known.road = round6((known.road ?? 0) + (truck.arrive > time ? qty : 0));
+        }
         sales.set(item.sale, known);
       }
     }

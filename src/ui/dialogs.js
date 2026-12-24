@@ -8,10 +8,21 @@ import {
   SCENARIO_NAMES,
   UNITS,
 } from "../engine/catalog.js";
-import { dayCode, formatNumber } from "../engine/util.js";
+import { dayCode, formatNumber, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
-import { DAY_LABELS, STORE_NAMES, clock, duration, percent, quantity, timestamp } from "./format.js";
+import {
+  DAY_LABELS,
+  STORE_NAMES,
+  clock,
+  duration,
+  percent,
+  quantity,
+  shortTime,
+  stateWords,
+  timestamp,
+} from "./format.js";
+import { customerTruckAt, packsAway, rentedAt, stockMoves, vehiclesAt } from "./dock.js";
 import { isManual, materialNames, state } from "./state.js";
 import { floorLoads, pickedStore } from "../floor/loads.js";
 import {
@@ -364,6 +375,9 @@ function statusText(order, status) {
   if (status === "Received" && order.ops) {
     return "Finished";
   }
+  if (status === "Unloading" && state.config.site) {
+    return "On its truck in the yard";
+  }
   if (status !== "Running") {
     return status;
   }
@@ -371,7 +385,7 @@ function statusText(order, status) {
   return (
     "In progress" +
     (station && !["Running", "Indexing"].includes(station.state)
-      ? " · " + LINE_NAMES[station.l] + " " + station.state.toLowerCase()
+      ? " · " + LINE_NAMES[station.l] + " " + stateWords(station.state)
       : "")
   );
 }
@@ -386,7 +400,7 @@ export function orderDialog(no) {
   const verb = order.ops ? "Release" : "Place";
   const unit = " " + UNITS[order.m];
   const { time } = state;
-  const minute = (t) => timestamp(t).slice(0, -3);
+  const minute = shortTime;
   const late = lateText(order, time);
   const placed = order.placed != null && order.placed <= time;
   let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
@@ -628,11 +642,28 @@ export function lotsLeft(store) {
   return [...lots].filter(([_lot, left]) => left > 1e-5);
 }
 
+/** With a dock: what is on the site, or on the road, but not in this store. */
+function siteStock(store) {
+  const yard = sum(vehiclesAt(state.run, state.time), ({ rest }) =>
+    sum(rest, ({ m, q }) => (m === store ? q : 0)),
+  );
+  const rows = yard ? statRow("On trucks in the yard", quantity(store, yard)) : "";
+  if (!MATERIALS[store].finished) {
+    return rows && pane(rows);
+  }
+  const { dock, road } = packsAway(state.run, store, state.time);
+  return pane(
+    statRow("On the dock", quantity(store, dock)) + statRow("On the road", quantity(store, road)) + rows,
+  );
+}
+
 export function storeDialog(store) {
-  const movements = state.run.des.series[store];
+  const movements = stockMoves(state.run.des.series[store]);
   const count = state.run.des.upper(movements, state.time, "t");
   const qty = state.now.stock[store];
-  const limit = state.run.des.limit[store];
+  const limit = state.run.des.limitAt(store, state.time);
+  const { site } = state.config;
+  const rented = site ? rentedAt(state.run, store, state.time) : 0;
   const inTest = state.now.quarantine?.[store] ?? 0;
   const { level, flavour } = MATERIALS[store];
   const belt = MATERIALS[store].belt?.id;
@@ -642,6 +673,7 @@ export function storeDialog(store) {
     statRow("Available at " + clock(state.time), formatNumber(qty) + " " + UNITS[store]) +
       (limit
         ? statRow("Capacity", formatNumber(limit) + " " + UNITS[store]) +
+          (rented ? statRow("Of these rented", formatNumber(rented) + " places") : "") +
           statRow("Free space", formatNumber(limit - qty - inTest) + " " + UNITS[store]) +
           (inTest ? statRow("Filling, in test or on hold", formatNumber(inTest) + " " + UNITS[store]) : "")
         : "") +
@@ -649,7 +681,9 @@ export function storeDialog(store) {
         ? statRow("On the conveyor", state.now.conveyors[belt].length + " of " + state.run.des.slots[belt])
         : ""),
   );
-  if (limit != null) {
+  if (site) {
+    html += siteStock(store);
+  } else if (limit != null) {
     let staged = Math.max(0, state.config.mats[store].stock - limit);
     for (const order of state.run.orders) {
       if (order.m === store && order.docked != null && order.docked <= state.time) {
@@ -788,6 +822,29 @@ export function onFloorPick(hit) {
   }
 }
 
+/** With a dock: who stands at the door now. */
+function doorText() {
+  const here = customerTruckAt(state.run, state.time);
+  return here
+    ? `${here.no} · ${here.loaded} of ${here.room} pallets`
+    : (state.run.des.siteAt(state.time).door ?? "No truck");
+}
+
+/** With a dock: a truck, and when its packs reach the customers or its goods are all in the stores. */
+function truckVisit({ kind, no, in: come, t, out, arrive }) {
+  const from = no + " · " + shortTime(come);
+  return kind === "Outbound"
+    ? `${from}<small>Left ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
+    : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
+}
+
+/** One entry per material: a truck to customers has one per order. */
+const byMaterial = (items) =>
+  [...new Set(items.map(({ m }) => m))].map((m) => ({
+    m,
+    q: sum(items, (item) => (item.m === m ? item.q : 0)),
+  }));
+
 export function eventsDialog(tab = 0, page = 0) {
   const timeline = state.run.des;
   let html = segments("flow", ["Blocks", "Shortages", "Trucks", "Stock"], tab);
@@ -797,8 +854,10 @@ export function eventsDialog(tab = 0, page = 0) {
       : tab === 1
         ? timeline.breaks
         : tab === 2
-          ? timeline.trucks
-          : state.run.events;
+          ? state.config.site
+            ? [...timeline.trucks].sort((a, b) => a.in - b.in)
+            : timeline.trucks
+          : stockMoves(state.run.events);
   const timeKey = tab < 2 ? "a" : "t";
   let shown = tab < 2 ? all.filter((stop) => stop.b - stop.a >= 10) : all;
   if (!shown.length) {
@@ -815,13 +874,15 @@ export function eventsDialog(tab = 0, page = 0) {
             ? "Showing stops of at least 10 seconds. Totals include shorter stops."
             : "")
       : tab === 2
-        ? "Select a truck to jump to its loading time."
+        ? `Select a truck to jump to its ${state.config.site ? "arrival" : "loading time"}.`
         : "Each transfer changes available stock. Select a row to jump to its exact time.",
   );
   if (tab === 3) {
     html += movementList(rows);
   } else if (tab === 2) {
-    if (state.now.truck) {
+    if (state.config.site) {
+      html += pane(statRow("At the door", doorText()));
+    } else if (state.now.truck) {
       html += pane(
         statRow("At the dock", state.now.truck.kind) + statRow("Transfer", timestamp(state.now.truck.t)),
       );
@@ -829,13 +890,11 @@ export function eventsDialog(tab = 0, page = 0) {
     html += rows
       .map((truck) =>
         button(
-          "at:" + truck.t,
+          "at:" + (state.config.site ? truck.in : truck.t),
           "<div>" +
-            truck.kind +
-            " · " +
-            timestamp(truck.t) +
+            (state.config.site ? truckVisit(truck) : truck.kind + " · " + timestamp(truck.t)) +
             "<small>" +
-            truck.items
+            (state.config.site ? byMaterial(truck.items) : truck.items)
               .map(
                 (item) =>
                   formatNumber(item.q) +

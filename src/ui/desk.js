@@ -31,6 +31,7 @@ import {
   table,
   tableRow,
 } from "./parts.js";
+import { siteDecision } from "./dock.js";
 import { stockPlot } from "./plots.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -38,12 +39,12 @@ import { lineStatus, refreshLive } from "./playback.js";
 const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
 const kindOf = (material) =>
   KINDS[MATERIALS[material].level] ?? (MATERIALS[material].whole ? "Packaging" : "Raw material");
-const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity"];
-const CAPACITY_STEPS = [10, 60, 20];
+const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity", "Store capacity"];
+const CAPACITY_STEPS = [10, 60, 20, 100];
 /** The capacity of one store. With two products, the label says whose store it is. */
 const capacityField = (material) =>
   numberField(
-    storesOf(2 - MATERIALS[material].level).length > 1
+    MATERIALS[material].level < 3 && storesOf(2 - MATERIALS[material].level).length > 1
       ? MATERIALS[material].flavour + " · " + CAPACITY_NAMES[MATERIALS[material].level].toLowerCase()
       : CAPACITY_NAMES[MATERIALS[material].level],
     "limits." + material,
@@ -204,7 +205,7 @@ export function materialTab() {
   if (mat.source === "X") {
     html += checkboxField("Prefer external procurement", path + "buy");
   }
-  if (STORE_NAMES[state.material]) {
+  if (STORE_NAMES[state.material] || state.draft.site) {
     html += capacityField(state.material);
   }
   if (mat.mrp !== "VB") {
@@ -425,6 +426,10 @@ export function linesTab() {
       statRow("Worked incl. setup", oneDecimal(stats.used) + " / " + stats.cap + " h") +
       statRow("Blocked", duration(stats.blocked * 3600)) +
       statRow("Starved", duration(stats.starved * 3600)) +
+      (state.config.site
+        ? statRow("Repair and service", duration(stats.down * 3600)) +
+          statRow("Without power", duration(stats.noPower * 3600))
+        : "") +
       (stats.blocked > 1e-5 ? button("replayLine:" + state.line, "Replay a blockage", "link wide") : ""),
   );
   html += storesOf(state.line).map(capacityField).join("");
@@ -628,12 +633,11 @@ export function releaseTab() {
           : decision.type === "sequence"
             ? LINE_NAMES[decision.line] + " · cleared"
             : "From the state at that time");
-      return lineItem(
-        "goto:" + k,
+      const [title, detail] = siteDecision(decision) ?? [
         BATCH_NAMES[decision.action] ?? DECISION_NAMES[decision.type],
         what,
-        `<small>${timestamp(decision.t)}</small>`,
-      );
+      ];
+      return lineItem("goto:" + k, title, detail, `<small>${timestamp(decision.t)}</small>`);
     })
     .reverse();
   const checkpoints = state.checkpoints

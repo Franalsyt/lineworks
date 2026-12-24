@@ -19,6 +19,18 @@ export function lastDue(d, early) {
 }
 
 /**
+ * When a truck that leaves at `leave` is at the customer. Customers accept goods only at certain hours;
+ * a truck that comes later waits for the next morning.
+ */
+export function arrivalAfter(leave, { drive, window }) {
+  const t = leave + drive * HOUR;
+  const midnight = dayOf(t) * DAY;
+  return t > midnight + window[1] * HOUR + EPS
+    ? midnight + DAY + window[0] * HOUR
+    : Math.max(t, midnight + window[0] * HOUR);
+}
+
+/**
  * The site around the lines. Customer trucks (pickups) come at fixed times and take pallets from the
  * dock. Trucks with deliveries or returned packs (vehicles) wait in the yard. One of them all stands
  * at the door, and forklifts move one pallet at a time: rack to dock, dock to truck, vehicle to store.
@@ -330,23 +342,14 @@ export function createSite(env) {
       arrive("Returns", [{ m, q, pno: no, src: parts.flatMap(({ src }) => src) }], [{ m, q }]);
     }
   }
-  /** Customers accept goods only at certain hours; a truck that comes later waits for the next morning. */
-  function arrivalAfter(leave) {
-    const { drive, window } = settings().delivery;
-    const t = leave + drive * HOUR;
-    const midnight = dayOf(t) * DAY;
-    return t > midnight + window[1] * HOUR + EPS
-      ? midnight + DAY + window[0] * HOUR
-      : Math.max(t, midnight + window[0] * HOUR);
-  }
   function depart(truck) {
-    const { returns, pickup, hours } = settings();
+    const { returns, pickup, hours, delivery } = settings();
     const { no, extra, load, come, leave } = truck;
     truck.state = "Gone";
     if (door === truck) {
       setDoor(null);
     }
-    const at = arrivalAfter(leave);
+    const at = arrivalAfter(leave, delivery);
     const items = load.flatMap(({ m, parts }) =>
       parts.map(({ sale, q, src }) => ({ m, q, d: sale.d, src, sale: sale.id })),
     );
