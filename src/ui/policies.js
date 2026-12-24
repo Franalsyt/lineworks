@@ -34,8 +34,10 @@ let asked = null; // the study that was started last: { study, code, seeds, fres
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 /** A plan is played in every future, so the one it was kept in does not matter. */
-const inThisWorld = (config) =>
-  withWorld(config, { world: state.config.world, missed: state.config.site.pickup.missed });
+const inThisWorld = (config) => ({
+  ...withWorld(config, { world: state.config.world, missed: state.config.site.pickup.missed }),
+  manual: { buy: false, make: false }, // a study places and releases everything itself
+});
 
 /** The plans: [{ name, config, refused }], the baseline first. */
 function plansNow() {
@@ -49,6 +51,12 @@ function plansNow() {
 }
 
 const playable = (plans) => plans.filter(({ refused }) => !refused);
+
+/** Why nothing can be played, or null. */
+const refusal = (plans) =>
+  playable(plans).length < 2
+    ? "No plan here can be compared with the baseline. Set the current plan as baseline to go on from it."
+    : refusePlans(playable(plans).map(({ config }) => config));
 
 /** Two studies with the same code are about the same plans: the future on the screen does not count. */
 const codeOf = (plans) =>
@@ -122,7 +130,7 @@ function play(entry) {
 
 function start(fresh) {
   const plans = plansNow();
-  const refused = refusePlans(playable(plans).map(({ config }) => config));
+  const refused = refusal(plans);
   if (refused) {
     toast(refused);
     return;
@@ -157,12 +165,14 @@ function showProgress() {
 
 // ---- The sheet ----
 
+/** Never "-€0". */
+const signedMoney = (value) => (Math.round(value) < 0 ? "-" : "") + money(Math.abs(value));
 const MEASURES = [
   ["service", "On time", percent, (value) => oneDecimal(value) + " points"],
-  ["value", "Average stock value", money, (value) => (value < 0 ? "-" : "") + money(Math.abs(value))],
-  ["cost", "Total cost", money, (value) => (value < 0 ? "-" : "") + money(Math.abs(value))],
+  ["value", "Average stock value", money, signedMoney],
+  ["cost", "Total cost", money, signedMoney],
 ];
-const plus = (value, write) => (value > 0 ? "+" : "") + write(value);
+const plus = (value, write) => (/[1-9]/.test(write(value)) && value > 0 ? "+" : "") + write(value);
 const TONES = { [VERDICTS.better]: "ok", [VERDICTS.worse]: "bad" };
 
 /** The range as a line, with a mark at no difference. */
@@ -323,7 +333,7 @@ export function studySheet() {
     return "";
   }
   const plans = plansNow();
-  const refused = refusePlans(playable(plans).map(({ config }) => config));
+  const refused = refusal(plans);
   const isMine = asked?.code === codeOf(plans);
   const { running } = asked ?? {};
   const done = isMine && !running && asked.study.result();

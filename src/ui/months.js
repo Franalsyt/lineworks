@@ -74,10 +74,13 @@ function room(row) {
   if (full == null) {
     return "Month 1 does not fit, even with a fifth of this volume.";
   }
+  if (full > 2.99) {
+    return "There is room for three times this plan.";
+  }
   const { peak } = roughCheck(monthConfig(state.draft, scaleRow(row, full + 0.01)));
   return (
     (easy == null ? "Not comfortable at any volume" : `Comfortable up to ${limitText(easy)} this plan`) +
-    `, at most ${limitText(full)}. Then ${peak.what.toLowerCase()} is full in week ${peak.week + 1}.`
+    `, at most ${limitText(full)}. The limit then: ${peak.what.toLowerCase()} in week ${peak.week + 1}.`
   );
 }
 

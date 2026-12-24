@@ -460,4 +460,4 @@ dialog .segments:has(button:nth-child(5)) button{font-size:.8rem}
 dialog.wide.months{width:min(980px,96vw)}.months td,.months th{padding:7px 6px;text-align:right;font-size:.86rem}.months td:first-child{text-align:left;position:sticky;left:0;background:#fff;min-width:120px;z-index:1}.months td small{display:block;color:var(--faint);white-space:normal}.months input{width:88px;text-align:right}
 #study .plans :is(th,td):nth-child(2){white-space:normal;text-align:left}.playing .secondary,.playing .primary{white-space:nowrap}
 dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-space:normal}
-@media(max-width:480px){dialog.future :is(td,th){font-size:.84rem;padding:8px 5px}#study tr.first td{padding-left:8px;padding-right:8px}.months td:first-child{min-width:96px;white-space:normal}}
+@media(max-width:480px){dialog.future :is(td,th){font-size:.84rem;padding:8px 5px}.months td:first-child{min-width:96px;white-space:normal}}
