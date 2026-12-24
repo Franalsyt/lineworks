@@ -1,3 +1,4 @@
+import { flowView } from "./dataflow.js";
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { bufferZones } from "../engine/planning.js";
 import { orderStatus } from "../engine/prepare.js";
@@ -632,7 +633,7 @@ export function renderReport() {
   const scroll = reportEl.scrollTop;
   const offsets = [...reportEl.querySelectorAll(".scroll")].map((table) => table.scrollLeft);
   const open = [...reportEl.querySelectorAll("details[open]")].map(({ id }) => id);
-  const html = [null, scheduleView, ledgerView, compareView][state.view]();
+  const html = [null, scheduleView, ledgerView, compareView, flowView][state.view]();
   keepFocus(reportEl, () => (reportEl.innerHTML = html));
   open.forEach((id) => byId(id) && (byId(id).open = true));
   reportEl.scrollTop = scroll;

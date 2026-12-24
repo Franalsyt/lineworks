@@ -23,11 +23,11 @@ function delta(metric) {
 }
 
 export function renderHeader() {
-  const views = ["Factory floor", "Schedule", "Stock ledger", "Compare"]
+  const views = ["Factory floor", "Schedule", "Stock ledger", "Compare", "Data flow"]
     .map((name, view) =>
       button(
         "view:" + view,
-        ICONS[["Factory", "ChartGantt", "Layers3", "GitCompareArrows"][view]] + name,
+        ICONS[["Factory", "ChartGantt", "Layers3", "GitCompareArrows", "Waypoints"][view]] + name,
         view === state.view ? "selected" : "",
       ),
     )

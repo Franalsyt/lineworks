@@ -37,6 +37,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
 | `src/engine/review.js` | What became of a plan: opening plan against good packs, one cause for every late pack, and the short record of a run |
 | `src/engine/study.js` | Compares plans over many futures: which plans may be compared, the ranges, the verdicts and the sentences |
+| `src/engine/chain.js` | All orders that work for one customer order, by step of the recipe |
 | `src/engine/nearby.js` | Plays the choices of "Second truck or more storage" from 20 almost equal starts, because one run can name the wrong one |
 | `src/engine/months.js` | The month plan: six months checked against lines, people and power without a run |
 | `src/engine/worker.js` | The engine beside the page, so that a study does not freeze it. The build bundles it a second time |
@@ -55,6 +56,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/ui/dock.js` | What a run says about the dock at a moment: packs and trucks, places, moves, waits, stops. Only reads |
 | `src/ui/bill.js`, `src/ui/tables.js` | The costs in words, and the tables for the CSV files. Only read |
 | `src/ui/site.js`, `src/ui/costs.js`, `src/ui/sale.js` | The screens for them: "Dock and trucks", "What the 28 days cost", and a customer order |
+| `src/ui/dataflow.js` | "Data flow": from input to result at the clock, one customer order followed, and which data is not there |
 | `src/ui/wiki.js` | "SAP functions": what each function does, its SAP name, and a button that goes to its place in the game |
 | `src/ui/policies.js`, `src/ui/review.js`, `src/ui/months.js` | "Which plan is better?", "Plan against result" with "Why were packs late?", and "Month plan" |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files. `test/reference/` holds results of the built-in scenarios that must not change |
@@ -95,6 +97,7 @@ Known limits:
 - Changing the engine can make old checkpoints rebuild a different state. The app then refuses to restore them.
 - Opening stock and store capacities only change with a run from day 1. With a dock you can rent more places during a run.
 - One run says little in the scenarios with a dock. Ten packs more or fewer in stock on day 1 move the result by ten points or more. In "Missed pickup" one run puts more storage before the second truck (95.4% and 91.7%); over 20 almost equal starts the second truck is ahead (91.7% and 87.7% on average). "Second truck or more storage" can check this. The jumps stay when failed batches, rejects, returns, repairs and the power limit are switched off, one by one or together.
+- An order keeps only the demand links of the last plan that touched it. In "Plan the month", Data flow can then show two orders for the same packs after a replan, and says so.
 - The effect of missed trucks is measured by playing the game again, with all of them and with each alone. The single effects do not add up. More trucks do not always mean fewer late packs: with only the truck of D10 back, 101 packs are late; with both back, 296.
 - A forklift or a person who is there for a part of the opening hours is paid for the whole day.
 - In "Missed pickup" the trucks that stay away are part of the scenario data, not chance. You see them on the screens from the start.
