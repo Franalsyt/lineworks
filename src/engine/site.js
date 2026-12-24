@@ -7,6 +7,18 @@ const dayOf = (t) => Math.floor(t / DAY);
 const isWeekday = (day) => day % 7 < 5;
 
 /**
+ * The last due day a truck of day `d` takes: up to the day before the next truck, plus the days
+ * by which customers accept goods early.
+ */
+export function lastDue(d, early) {
+  let next = d + 1;
+  while (!isWeekday(next)) {
+    next++;
+  }
+  return next - 1 + early;
+}
+
+/**
  * The site around the lines. Customer trucks (pickups) come at fixed times and take pallets from the
  * dock. Trucks with deliveries or returned packs (vehicles) wait in the yard. One of them all stands
  * at the door, and forklifts move one pallet at a time: rack to dock, dock to truck, vehicle to store.
@@ -164,14 +176,6 @@ export function createSite(env) {
   }
 
   // ---- Packs for the customers ----
-  /** The last due day a truck takes: up to the day before the next one, plus what customers accept early. */
-  function lastDue({ d }) {
-    let next = d + 1;
-    while (!isWeekday(next)) {
-      next++;
-    }
-    return next - 1 + settings().delivery.early;
-  }
   /** From here on a truck also takes pallets that are not full: five moves before it leaves. */
   const lastCall = ({ leave }) => leave - 5 * settings().minutes * 60;
   /** Up to `most` packs for the customer orders due first. */
@@ -196,7 +200,7 @@ export function createSite(env) {
     if (!truck) {
       return null;
     }
-    const last = lastDue(truck);
+    const last = lastDue(truck.d, settings().delivery.early);
     const tried = [];
     for (const { m, d, left } of sales) {
       if (d > last) {

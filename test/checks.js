@@ -1,8 +1,9 @@
 // What must hold in every run, whatever the settings and decisions. Used by the random games.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { MATERIALS } from "../src/engine/catalog.js";
+import { LINE_NAMES, MATERIALS } from "../src/engine/catalog.js";
 import { costs } from "../src/engine/costs.js";
+import { whyStopped } from "../src/engine/queue.js";
 
 export const HOUR = 3600;
 export const DAY = 24 * HOUR;
@@ -548,6 +549,46 @@ function checkCosts(run) {
   );
 }
 
+/** The explanation of a blocked line names only what the records of that moment show. */
+function checkReasons(run) {
+  const { periods, pickups, moves, siteAt, limitAt } = run.des;
+  const { lanes, pickup } = run.config.site;
+  periods.forEach((list, line) => {
+    const stops = list.filter(({ state }) => state === "Blocked");
+    for (const { a, b } of stops.filter((_, k) => k % Math.ceil(stops.length / 6) === 0)) {
+      const t = (a + b) / 2;
+      const steps = whyStopped(run, line, t);
+      const text = steps.map((step) => step.text).join(" ");
+      const name = `line ${line} at ${t}: ${text}`;
+      assert.ok(steps.length > 1 && steps.length <= 8 && !/undefined|null|NaN|Infinity/.test(text), name);
+      assert.ok(steps[0].text.startsWith(LINE_NAMES[line] + " has been blocked since D"), name);
+      assert.doesNotMatch(steps.at(-1).text, /has been (blocked|full)/, name);
+      for (const { t: since, place, text: said } of steps) {
+        const truck = pickups.find(({ no }) => no === place);
+        assert.ok(since <= t || (truck?.come === since && /^The next truck/.test(said)), name);
+        const store = MATERIALS.findIndex(
+          ({ flavour, level }) =>
+            place === flavour + [" rack", " bottle rack", " tank"][level] && /full since/.test(said),
+        );
+        if (store >= 0) {
+          const inside = run.des.stockAt(store, t) + (run.des.at(t).quarantine[store] ?? 0);
+          assert.ok(inside > limitAt(store, t) - (MATERIALS[store].cycle ?? 1), name);
+        }
+        if (place === "Dock" && /full since/.test(said)) {
+          const coming = moves.filter((move) => move.to === "Dock" && move.a <= t && t < move.b);
+          assert.equal(siteAt(t).dock.length + coming.length, lanes, name);
+        }
+        if (/did not come/.test(said)) {
+          assert.ok(truck.state === "Missed" && truck.come <= t, name);
+          const later = pickups.filter(({ load, come }) => load.length && come > truck.come && come <= t);
+          assert.deepEqual(later, [], name);
+        }
+        assert.ok(!/was full/.test(said) || truck.load.length === pickup.room, name);
+      }
+    }
+  });
+}
+
 /** automatic: nothing waits for the player. */
 export function checkRun(run, configAt, automatic = false) {
   checkBatches(run, configAt, automatic);
@@ -557,6 +598,7 @@ export function checkRun(run, configAt, automatic = false) {
   if (configAt(0).site) {
     checkSite(run, configAt);
     checkCosts(run);
+    checkReasons(run);
   }
   for (const sale of run.sales) {
     assert.ok(sale.left > -1e-6 && sale.left <= sale.q + 1e-6, sale.id + " shipped more than ordered");
