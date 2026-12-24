@@ -231,6 +231,10 @@ function checkSite(run, configAt) {
         (visit) => visit.no === outside.no && visit.a <= a && a < (visit.b ?? Infinity),
       );
       assert.ok(there && ms(b) <= ms(there.b ?? Infinity), name + " is not while its truck is at the door");
+      const customer = trucks.find(
+        (visit) => visit.kind === "Outbound" && ms(visit.in) <= ms(a) && ms(a) < ms(visit.t),
+      );
+      assert.ok(!customer || customer === outside, name + " starts although " + customer?.no + " is waiting");
     }
     // Who else is under way when this one starts, itself included.
     const same = moves.filter((other) => ms(other.a) <= ms(a) && ms(a) < ms(other.b));

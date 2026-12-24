@@ -132,6 +132,7 @@ export function createSite(env) {
 
   // ---- The door ----
   const isMoving = (vehicle) => active.some((job) => job.vehicle === vehicle);
+  const customer = () => pickups.find(({ state }) => state === "Here");
   function setDoor(next) {
     if (door) {
       const last = doors.at(-1);
@@ -153,11 +154,10 @@ export function createSite(env) {
     if (door && (door.load || isMoving(door))) {
       return;
     }
-    const customer = pickups.find(({ state }) => state === "Here");
-    if (!customer && door && nextPiece(door)) {
+    if (!customer() && door && nextPiece(door)) {
       return;
     }
-    const next = customer ?? vehicles.find(nextPiece);
+    const next = customer() ?? vehicles.find(nextPiece);
     if (next) {
       setDoor(next);
     }
@@ -265,9 +265,12 @@ export function createSite(env) {
     const pallet = { no: moves.length + 1, m, q, parts };
     return begin({ pallet, m, q, from: "Store", to: "Dock", pno: pallet.no, sales: ordersOn(pallet) });
   }
-  /** Vehicle at the door to store. */
+  /**
+   * Vehicle at the door to store. Not while a customer truck waits: two forklifts that take turns would
+   * keep the door busy for good.
+   */
   function unload() {
-    const piece = door?.entries && nextPiece(door);
+    const piece = door?.entries && !customer() && nextPiece(door);
     if (!piece) {
       return false;
     }

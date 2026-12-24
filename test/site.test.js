@@ -480,6 +480,21 @@ test("the customer truck gets the door before a delivery, but not in the middle 
   ]);
 });
 
+test("two forklifts that take turns at a delivery do not keep the customer truck waiting", () => {
+  const opening = onlySales(40, [[0, 40]], ({ site, orders }) => {
+    site.pallet[BOTTLES] = 20;
+    orders.push({ type: 3, m: BOTTLES, d: 0, q: 2400, locked: true });
+  });
+  const config = structuredClone(opening);
+  config.site.forklifts = 2;
+  const t = at(1, 14) + 120; // two minutes after the first one began a move
+  const run = play(opening, { decisions: [{ t, type: "replan", config }] });
+  const starts = run.des.moves.filter(({ a }) => a > t && a < at(1, 15)).map(({ a }) => a % 360);
+  assert.deepEqual([...new Set(starts)], [0, 120]);
+  const visit = run.des.doors.find(({ no }) => no === "OUT-D01");
+  assert.ok(visit.a > at(1, 15) && visit.a <= at(1, 15) + 360 + 1e-6);
+});
+
 test("a pallet on a truck that is still here at midnight is not in the rack and not gone", () => {
   const late = ({ site }) => {
     site.hours = [6, 24];
@@ -801,6 +816,23 @@ test("places are given back only when they are empty, also of what a forklift is
     [at(3, 1), at(3, 5), at(4, 10)].map((t) => waits.des.limitAt(0, t)),
     [200, 160, 220],
   );
+});
+
+test("places are not given back under a pallet that a forklift is bringing from a delivery", () => {
+  const opening = onlySales(160, [], ({ orders }) =>
+    orders.push({ type: 3, m: 0, d: 1, q: 80, locked: true }),
+  );
+  const storage = (t, q) => ({ t, type: "storage", m: 0, q });
+  const during = at(2, 6) + 180; // the first of two pallets is on the forklift
+  const back = (q) => [storage(0, 80), storage(during, q)];
+  refuses(opening, back(39), "200 packs are stored there now\\. Ship them before you give places back\\.");
+  // The second pallet had no place of its own yet. It stays on the truck.
+  const run = play(opening, { decisions: back(40) });
+  assert.equal(run.des.stockAt(0, 27 * DAY), 200);
+  const [order] = run.orders;
+  assert.deepEqual([order.posted, order.finish], [40, null]);
+  assert.deepEqual(run.des.siteAt(27 * DAY).yard, ["IN-D02"]);
+  assert.equal(run.des.waits.at(-1).why, "No free place in the store");
 });
 
 test("extra storage is for finished packs, 0 to 400 places", () => {
