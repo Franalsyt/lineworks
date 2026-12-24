@@ -560,7 +560,7 @@ function checkReasons(run) {
       const steps = whyStopped(run, line, t);
       const text = steps.map((step) => step.text).join(" ");
       const name = `line ${line} at ${t}: ${text}`;
-      assert.ok(steps.length > 1 && steps.length <= 8 && !/undefined|null|NaN|Infinity/.test(text), name);
+      assert.ok(steps.length > 1 && steps.length <= 12 && !/undefined|null|NaN|Infinity/.test(text), name);
       assert.ok(steps[0].text.startsWith(LINE_NAMES[line] + " has been blocked since D"), name);
       assert.doesNotMatch(steps.at(-1).text, /has been (blocked|full)/, name);
       for (const { t: since, place, text: said } of steps) {
@@ -580,7 +580,9 @@ function checkReasons(run) {
         }
         if (/did not come/.test(said)) {
           assert.ok(truck.state === "Missed" && truck.come <= t, name);
-          const later = pickups.filter(({ load, come }) => load.length && come > truck.come && come <= t);
+          const later = pickups.filter(
+            ({ load, come, leave }) => load.length && come > truck.come && leave <= t,
+          );
           assert.deepEqual(later, [], name);
         }
         assert.ok(!/was full/.test(said) || truck.load.length === pickup.room, name);

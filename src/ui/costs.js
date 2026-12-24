@@ -110,13 +110,14 @@ export function costPane(order) {
   if (!bill) {
     return "";
   }
-  const { materials, people, energy, made, q, unit, standard } = bill;
+  const { materials, people, energy, made, q, unit, standard, dearer } = bill;
   const pieces = (n) => formatNumber(n) + " " + UNITS[order.m];
   const above = euroGap(bill.total, standard);
   const { more, free } = extras(state.run, order.id);
   const why = [
     isWhole(bill) ? "" : `Only ${pieces(made)} of ${pieces(q)} are made by the end of D28.`,
     more.length ? `Not in the standard: ${listed(more)}.` : "",
+    dearer >= 0.5 ? `${money(dearer)} of it is for materials from a dearer supplier.` : "",
     free ? "Some of its materials came with a stock transfer and have no price." : "",
   ];
   return (
@@ -134,6 +135,6 @@ export function costPane(order) {
         statRow("Total", money(bill.total)) +
         (unit == null ? "" : statRow("Per " + PIECE[UNITS[order.m]], cents(unit))) +
         statRow("Standard for " + pieces(q), money(standard)),
-    ) + note(why.filter(Boolean).join(" ") || "It cost what the recipe and the routing say.")
+    ) + note(why.filter(Boolean).join(" ") || (above ? "" : "It cost what the recipe and the routing say."))
   );
 }

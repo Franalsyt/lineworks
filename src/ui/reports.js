@@ -22,7 +22,7 @@ import {
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
 import { placesOn, rentedAt, stockMoves } from "./dock.js";
-import { siteSheet } from "./site.js";
+import { missButton, siteSheet } from "./site.js";
 import { saleLink } from "./sale.js";
 import { costSheet } from "./costs.js";
 import { moneyChange } from "./bill.js";
@@ -69,6 +69,7 @@ export function lateOrdersSheet() {
       }),
       site ? "All orders arrived on time." : "All sales shipped on time.",
     ),
+    late.length ? missButton() : "",
   )}</div>`;
 }
 

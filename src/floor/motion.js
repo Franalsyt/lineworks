@@ -425,6 +425,8 @@ function planOf(des, config) {
   return plans.get(des);
 }
 
+const PALLET = 16; // packs that have a place on the robot's pallet
+
 /** The moving things of the plant at a moment of a run. A run with a dock needs its `config`. */
 export function motionAt(des, time, config) {
   const plan = planOf(des, config);
@@ -446,14 +448,20 @@ export function motionAt(des, time, config) {
       : Math.max(booked, Math.min(des.limit[m], booked + waitingToGo(plan, m, time)));
     // A dock may have sold what still stands on the robot's pallet. It stays there until it is fetched.
     const out = dock ? mine : Math.min(stock, mine);
-    const away = out + (robot.holding?.m === m ? 1 : 0) + carried.filter((other) => other === m).length;
-    rack[m] = Math.max(0, stock - away);
+    // Packs for which the pallet has no place are shown in the rack, so that none is missing.
     let left = out;
+    const before = outfeed.length;
     placed.forEach((pick, k) => {
-      if (pick.m === m && left-- > 0) {
+      if (pick.m === m && left-- > 0 && k < PALLET) {
         outfeed.push({ m, slot: k });
       }
     });
+    const away =
+      outfeed.length -
+      before +
+      (robot.holding?.m === m ? 1 : 0) +
+      carried.filter((other) => other === m).length;
+    rack[m] = Math.max(0, stock - away);
   }
   return {
     robot,

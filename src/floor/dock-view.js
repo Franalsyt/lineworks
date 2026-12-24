@@ -132,7 +132,8 @@ export function dockTexts(run, time, { pallets, trucks }) {
   const { des, config } = run;
   const { lanes, pickup, hours } = config.site;
   const { dock, door, yard, lifts } = des.siteAt(time);
-  const full = dock.length + lifts.filter((move) => move?.to === "Dock").length >= lanes;
+  const coming = lifts.filter((move) => move?.to === "Dock").length;
+  const full = pallets.length >= lanes;
   const reason = (no) =>
     des.waits.findLast(({ what, a, b }) => what === no && a <= time && time < (b ?? Infinity))?.why;
   const clock = (t) =>
@@ -146,7 +147,10 @@ export function dockTexts(run, time, { pallets, trucks }) {
       return { title: "Truck " + door, text: loaded + " of " + pickup.room + " pallets", tone: "busy" };
     }
     if (missed) {
-      return { title: "No truck today", text: missed.no + " did not come", tone: "late" };
+      const day = Math.floor(time / DAY);
+      const other = des.pickups.some(({ d, state }) => d === day && state !== "Missed");
+      const title = other ? "Regular truck missed" : "No truck today";
+      return { title, text: missed.no + " did not come", tone: "late" };
     }
     if (door) {
       const isBusy = lifts.some((move) => move?.from === door); // also with goods that fit nowhere
@@ -169,7 +173,12 @@ export function dockTexts(run, time, { pallets, trucks }) {
   return {
     dock: {
       title: "Dock",
-      text: formatNumber(pallets.length) + " of " + lanes + (full ? " places · full" : " places"),
+      text:
+        formatNumber(pallets.length) +
+        " of " +
+        lanes +
+        " places" +
+        (full ? " · full" : coming ? ` · ${coming} coming` : ""),
       tone: full ? "late" : "planned",
     },
     gate: gate(),

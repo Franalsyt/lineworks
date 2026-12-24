@@ -552,10 +552,8 @@ export async function createFloorView(firstCanvas, onPick) {
       place(packOf(m), x, y, z, storePick(m));
     }
     for (const { m, slot: at } of motion.outfeed) {
-      if (at < 16) {
-        const { x, y, z } = slot(at);
-        place(packOf(m), OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, storePick(m));
-      }
+      const { x, y, z } = slot(at);
+      place(packOf(m), OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, storePick(m));
     }
     if (motion.dock) {
       motion.dock.lifts.forEach((one) => drawLift(place, models, one, config, packOf));

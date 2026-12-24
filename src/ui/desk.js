@@ -31,7 +31,7 @@ import {
   table,
   tableRow,
 } from "./parts.js";
-import { siteDecision } from "./dock.js";
+import { siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -520,7 +520,7 @@ export function linesTab() {
     .map(
       (store) =>
         '<div class="intrashift"><div class="row"><b>' +
-        STORE_NAMES[store] +
+        storeLabel(store, state.config.site) +
         "</b><small>Red · blocked</small></div>" +
         stockPlot(store) +
         "</div>",

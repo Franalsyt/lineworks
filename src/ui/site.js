@@ -8,6 +8,7 @@ import { button, byId } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
 import {
   bestWay,
+  missedTrucks,
   customerTruckAt,
   daysToBook,
   dockAt,
@@ -21,7 +22,9 @@ import {
   wearAt,
 } from "./dock.js";
 import { DAY, clock, money, oneDecimal, percent, shortTime, euroGap } from "./format.js";
-import { moneyChange } from "./bill.js";
+import { cents, listed, moneyChange } from "./bill.js";
+import { SERVICE_GOALS } from "./metrics.js";
+import { goToTime } from "./playback.js";
 import { note, sheet, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
 import { saleLink } from "./sale.js";
@@ -252,40 +255,96 @@ export function siteSheet() {
 }
 
 // ---- Why did it stop? ----
-const twins = new WeakMap(); // per run, the same game with one missed truck coming, by day
-function twinOf(run, day) {
+const MOST_MISSES = 3; // missed trucks that are measured at once
+const twins = new WeakMap(); // per run, the same game with missed trucks coming, by their days
+function twinOf(run, days) {
   if (!twins.has(run)) {
     twins.set(run, new Map());
   }
   const known = twins.get(run);
-  if (!known.has(day)) {
-    known.set(day, withoutMiss(currentGame(), day));
+  const key = days.join(",");
+  if (!known.has(key)) {
+    known.set(key, withoutMiss(currentGame(), ...days));
   }
-  return known.get(day);
+  return known.get(key);
 }
 
-/** What one missed truck did, measured: the game is played once more with it. */
-function measured(run, day) {
-  const { run: twin, refused } = twinOf(run, day);
+/** What missed trucks did, measured: the game is played once more with them. `days`: the earliest first. */
+function measured(run, days) {
+  const { run: twin, refused } = twinOf(run, days);
   if (!twin) {
-    return `<p>This decision was not possible with the truck: ${refused}</p>`;
+    return `<p>This decision was not possible with the ${days.length > 1 ? "trucks" : "truck"}: ${refused}</p>`;
   }
-  const { come } = run.des.pickups.find(({ d, extra }) => d === day && !extra);
+  const { come } = run.des.pickups.find(({ d, extra }) => d === days[0] && !extra);
+  const packsLate = `Late packs with ${days.length > 1 ? "all of them" : "it"}: ${formatNumber(twin.kpi.late)} instead of ${formatNumber(run.kpi.late)}.`;
   return (
-    `<p>${missEffect(run, twin, day).text}</p>` +
+    `<p><b>${packsLate}</b> ${missEffect(run, twin, ...days).text}</p>` +
     note(
-      `Blocked hours from ${shortTime(come)} to the end of ${dayCode(Math.min(27, day + 4))}. Late packs over the 28 days.`,
+      `Blocked hours from ${shortTime(come)} to the end of ${dayCode(Math.min(27, days.at(-1) + 4))}. Late packs over the 28 days.`,
     )
   );
 }
 
-/** The missed trucks an explanation names, and the others that may still be felt at `t`, latest first. */
+const dayList = (days) => listed([...days].sort((a, b) => a - b).map(dayCode));
+/** The games to measure for some missed trucks: all of them together first, then each alone. */
+const games = (days) => {
+  const sorted = [...days].sort((a, b) => a - b);
+  return [...(sorted.length > 1 ? [sorted] : []), ...sorted.map((day) => [day])];
+};
+const boxId = (days) => "miss" + days.join("-");
+/** One box per game. fillBoxes() writes the figures into them. */
+const missBoxes = (days) =>
+  `<h3>What the missed ${days.length > 1 ? "trucks" : "truck"} changed</h3>` +
+  note(
+    "Measured: the 28 days are played once more with the truck." +
+      (days.length > 1 ? " The figures for one truck alone do not add up to those for all of them." : ""),
+  ) +
+  games(days)
+    .map(
+      (list) =>
+        `<div class="pane"><h3>${list.length > 1 ? "Trucks" : "Truck"} of ${dayList(list)}${list.length > 1 ? " together" : days.length > 1 ? " alone" : ""}</h3><div id="${boxId(list)}"><p>Working …</p></div></div>`,
+    )
+    .join("");
+/** One game at a time, so that the dialog is on the screen first. */
+function fillBoxes(run, days) {
+  const next = ([list, ...later]) => {
+    const box = list && byId(boxId(list));
+    if (!box || state.run !== run) {
+      return;
+    }
+    box.innerHTML = measured(run, list);
+    setTimeout(next, 15, later);
+  };
+  setTimeout(next, 30, games(days));
+}
+
+/** From the late orders: what all the trucks that did not come changed. */
+export const missButton = () =>
+  state.config.site && missedTrucks(state.run).length
+    ? button("misses", "What did the missed trucks change?", "secondary")
+    : "";
+function missesDialog() {
+  const days = missedTrucks(state.run)
+    .slice(-MOST_MISSES)
+    .map(({ d }) => d);
+  openDialog(
+    "Missed trucks",
+    missBoxes(days) + dialogActions(button("ways", "What would help?", "secondary")),
+    "why",
+  );
+  fillBoxes(state.run, days);
+}
+
+/** The missed trucks an explanation names, and the others before `t`, latest first. */
 function missesFor(steps, t) {
   const missed = state.run.des.pickups.filter(({ state: how, come }) => how === "Missed" && come <= t);
   const isNamed = ({ no }) => steps.some(({ place }) => place === no);
   return {
     named: missed.filter(isNamed).reverse(),
-    others: missed.filter((truck) => !isNamed(truck) && t < (truck.d + 5) * DAY).reverse(),
+    others: missed
+      .filter((truck) => !isNamed(truck))
+      .slice(-MOST_MISSES)
+      .reverse(),
   };
 }
 
@@ -314,54 +373,33 @@ function whyDialog(line, t, asked = []) {
       '<ol class="chain">' +
       steps.map((step) => `<li>${step.text}</li>`).join("") +
       "</ol>" +
-      (days.length
-        ? `<h3>What the missed ${days.length > 1 ? "trucks" : "truck"} changed</h3>` +
-          note(
-            "Measured: the 28 days are played once more with the truck." +
-              (days.length > 1 ? " Each figure is for one truck alone. Do not add them up." : ""),
-          ) +
-          days
-            .map(
-              (d) =>
-                `<div class="pane"><h3>Truck of ${dayCode(d)}</h3><div id="miss${d}"><p>Working …</p></div></div>`,
-            )
-            .join("")
-        : "") +
-      rest
-        .map(({ d }) =>
-          button(
-            `why:${line}:${t}:${[...asked, d].join(",")}`,
-            `What did the missed truck of ${dayCode(d)} change?`,
+      (days.length ? missBoxes(days) : "") +
+      (rest.length
+        ? button(
+            `why:${line}:${t}:${rest.map(({ d }) => d).join(",")}`,
+            `What did the missed ${rest.length > 1 ? "trucks" : "truck"} of ${dayList(rest.map(({ d }) => d))} change?`,
             "link wide",
-          ),
-        )
-        .join("") +
+          )
+        : "") +
       dialogActions(
         (job ? button("order:" + run.orderNo(job), "Open order", "link") : "") +
           button("at:" + t, "Go to this moment", "link") +
-          (t <= state.time && named.length ? button("ways", "What would help?", "secondary") : ""),
+          (t <= state.time && named.length + others.length
+            ? button("ways", "What would help?", "secondary")
+            : ""),
       ),
     "why",
   );
-  // One run each, so that the explanation is on the screen first.
-  const next = (list) => {
-    const [day, ...later] = list;
-    const box = byId("miss" + day);
-    if (day == null || !box || state.run !== run) {
-      return;
-    }
-    box.innerHTML = measured(run, day);
-    setTimeout(next, 15, later);
-  };
-  setTimeout(next, 30, days);
+  fillBoxes(run, days);
 }
 
-/** From the clock position: the line of the Lines tab if it stands still, else the first that does. */
+/** From the clock position: a stop spreads upstream, so the last blocked line is the one to begin with. */
 function traceQueue() {
-  const { run, time, line } = state;
+  const { run, time } = state;
   const lines = stoppedLines(run, time);
   if (lines.length) {
-    whyDialog(lines.includes(line) ? line : lines[0], Math.floor(time));
+    const { stations } = run.des.at(time);
+    whyDialog(lines.findLast((line) => stations[line].state === "Blocked") ?? lines[0], time);
     return;
   }
   const next = nextStop(run, time);
@@ -386,7 +424,7 @@ const MORE = [
 ];
 let ways = null; // { t, before, rows: [{ name, done, decisions, run, refused }], later }
 
-const blockedHours = (run) => sum([1, 2], (line) => sum(run.snap, (snap) => snap.lines[line].blocked)); // filling and packing
+const MOST_PLACES = 400; // per rack
 
 /**
  * The four games, from the clock position, after the decisions that are `kept`. A truck comes on the next
@@ -396,25 +434,61 @@ function choices(kept) {
   const booked = kept.filter(({ type }) => type === "truck").map(({ d }) => d);
   const [day] = daysToBook(state.run, state.time, booked);
   const truck = day == null ? null : [{ type: "truck", d: day }];
-  const rent = MORE.map(([m, more]) => ({
-    type: "storage",
-    m,
-    q: rentedAt(state.run, m, state.time) + more,
-  }));
+  const more = MORE.map(([m, wanted]) => {
+    const rented = rentedAt(state.run, m, state.time);
+    return { m, rented, add: Math.min(wanted, MOST_PLACES - rented) };
+  }).filter(({ add }) => add > 0);
+  const rent = more.map(({ m, rented, add }) => ({ type: "storage", m, q: rented + add }));
   const name = day == null ? "Second truck" : "Second truck on " + dayCode(day);
-  const places = MORE.map(([m, more]) => `+${more} ${flavour(m).toLowerCase()}`).join(", ") + " places";
+  const places = more.length
+    ? more.map(({ m, add }) => `+${add} ${flavour(m).toLowerCase()}`).join(", ") + " places"
+    : "More places";
+  const allRented = more.length ? null : `All ${MOST_PLACES} places of both racks are rented already.`;
   const none = "No working day is left for a second truck.";
   return [
     { name: "As now", decisions: [] },
     { name, decisions: truck, done: name + " booked", refused: truck ? null : none },
-    { name: places, decisions: rent, done: "Places rented" },
+    { name: places, decisions: rent, done: "Places rented", refused: allRented },
     {
       name: "Both",
       decisions: truck && [...truck, ...rent],
       done: name + " booked and places rented",
-      refused: truck ? null : none,
+      refused: truck ? allRented : none,
     },
   ];
+}
+
+/** Five minutes after the first truck that does not come: the moment to decide. Null if they all come. */
+export const firstMiss = () => {
+  const [first] = missedTrucks(state.run);
+  return first ? first.come + 300 : null;
+};
+/** The same choices are worth more or less at another moment. This leads to the one after the first missed truck. */
+function wayBack(rows, t) {
+  const moment = firstMiss();
+  if (moment == null || Math.floor(t / 3600) === Math.floor(moment / 3600)) {
+    return "";
+  }
+  const goal = SERVICE_GOALS[state.scene];
+  const isShort = goal && !rows.some(({ run }) => run?.kpi.service >= goal);
+  const text =
+    t < moment
+      ? "No truck is missing yet. The result depends on the moment you decide."
+      : isShort
+        ? `No choice reaches ${goal}% from here.`
+        : "The result depends on the moment you decide.";
+  return `<p>${text} ${button("waysMiss", "Compare from " + shortTime(moment), "link")}</p>`;
+}
+
+/** What the second truck and the places cost, and why the total can fall all the same. */
+function wayPrices({ rows }) {
+  const { rates } = state.config.site;
+  const places = sum(rows[2].decisions, ({ m, q }) => q - rentedAt(state.run, m, state.time));
+  return (
+    `A second truck costs ${money(rates.extra)}.` +
+    (places ? ` ${places} more places cost ${cents(places * rates.room)} a day.` : "") +
+    " The total falls if fewer packs are late or missing because of that."
+  );
 }
 
 /** Draws the table if it is on the screen. */
@@ -424,6 +498,7 @@ function drawWays() {
   }
   const { rows, t, later } = ways;
   const left = rows.filter(({ run, refused }) => !run && !refused).length;
+  byId("wayBack").innerHTML = left ? "" : wayBack(rows, t);
   byId("wayNote").textContent = left
     ? `Playing the 28 days four times from ${shortTime(t)}. ${4 - left} of 4 done.`
     : bestWay(rows.flatMap(({ name, run }) => (run ? [{ name, kpi: run.kpi }] : []))) +
@@ -445,7 +520,7 @@ function drawWays() {
                 ? [
                     percent(run.kpi.service),
                     formatNumber(run.kpi.late),
-                    oneDecimal(blockedHours(run)) + " h",
+                    oneDecimal(run.kpi.blocked) + " h",
                     cost(run.kpi),
                   ]
                 : ["…", "", "", ""]),
@@ -469,10 +544,9 @@ function compareWays() {
   ways = mine;
   openDialog(
     "Second truck or more storage",
-    '<p id="wayNote"></p><div id="wayTable"></div>' +
-      note(
-        "Blocked: hours in which filling and packing could not put down what they made, over the 28 days.",
-      ) +
+    '<p id="wayNote"></p><div id="wayTable"></div><div id="wayBack"></div>' +
+      note(wayPrices(mine)) +
+      note("Blocked: hours in which a line could not put down what it made, all lines, over the 28 days.") +
       dialogActions(""),
     "wide ways",
   );
@@ -521,10 +595,15 @@ export function siteAction(action, first, rest) {
     preview([{ type: "service", line: +first }], what, what + " planned", "With this service");
   } else if (action === "why") {
     const asked = rest[1] ? rest[1].split(",").map(Number) : [];
-    whyDialog(+first, rest[0] == null ? Math.floor(state.time) : +rest[0], asked);
+    whyDialog(+first, rest[0] == null ? state.time : +rest[0], asked);
   } else if (action === "queue") {
     traceQueue();
+  } else if (action === "misses") {
+    missesDialog();
   } else if (action === "ways") {
+    compareWays();
+  } else if (action === "waysMiss") {
+    goToTime(firstMiss());
     compareWays();
   } else if (action === "useWay") {
     const { decisions, done } = ways.rows[+first];

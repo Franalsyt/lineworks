@@ -6,7 +6,10 @@ import { clone, dayCode, formatNumber, round6, sum } from "./util.js";
 const HOUR = 3600;
 const DAY = 24 * HOUR;
 const EPS = 1e-6;
-const MOST = 8; // steps of an explanation
+const MOST_TRUCKS = 3; // missed trucks an explanation names
+const WORKS = ["Cleaning", "Setup", "Running", "Indexing"];
+const NOT_THERE = " did not come.";
+const NO_MORE = "No more truck comes before the end of D28.";
 
 const dayOf = (t) => Math.floor(t / DAY);
 /** A moment to the minute, as in "D12 08:23". */
@@ -35,12 +38,19 @@ function doing(run, line, t) {
 }
 
 /** What the line does, in words, when it is not blocked: then this is the cause. */
-function cause(run, line, { state, since, m, job }, t) {
+function cause(run, line, { state, since, m, job }, t, full) {
   const name = LINE_NAMES[line];
   const from = " since " + when(since) + ".";
   if (state === "Starved") {
     const inTest = MATERIALS[m].level === 2 && run.des.at(t).quarantine?.[m] > EPS;
-    const why = inTest ? ". The batch in the tank is not released yet." : ".";
+    const batches = run.batches.filter((batch) => batch.m === m);
+    const states = batches.map(({ log }) => log.findLast((entry) => entry.t <= t)?.state);
+    const open = ["Filling", "Testing", "Rework"].some((one) => states.includes(one));
+    const why = !inTest
+      ? "."
+      : (states.includes("Failed") || states.includes("Held")) && !open
+        ? ". The batch in the tank failed its test or is on hold, and waits for your decision."
+        : ". The batch in the tank is not released yet.";
     return `${name} has been waiting for ${MATERIAL_NAMES[m]} since ${when(since)}${why}`;
   }
   const texts = {
@@ -54,7 +64,8 @@ function cause(run, line, { state, since, m, job }, t) {
     Idle: name + " has nothing to work on.",
   };
   const order = job && run.orders[job - 1];
-  return texts[state] ?? `${name} works on ${order.no}, ${MATERIAL_NAMES[order.m]}.`;
+  const so = full == null ? "" : `, so the ${storeName(full)} stays full`;
+  return texts[state] ?? `${name} works on ${order.no}, ${MATERIAL_NAMES[order.m]}${so}.`;
 }
 
 /** Since when a store has had no room, or null if it has some. A few free places do not count as room. */
@@ -89,8 +100,21 @@ function userOf(run, m, t) {
   const rests = ({ state }) => state === "Off shift" || state === "Idle";
   const user =
     states.find(({ state }) => state === "Blocked") ?? states.find((one) => !rests(one)) ?? states[0];
-  return { using, user };
+  // While one line works, another that stands still with work on this material explains more.
+  const halted = states.find(
+    ({ state, job, line }) =>
+      !WORKS.includes(state) &&
+      !rests({ state }) &&
+      (job ? run.orders[job - 1].bom : waitingBom(run, line, t)).some((item) => item.m === m),
+  );
+  return { using, user, halted: halted?.line ?? null };
 }
+
+/** The recipe of the job a line without `job` in its record turned to last. */
+const waitingBom = (run, line, t) => {
+  const last = run.des.periods[line].findLast(({ a, job }) => a <= t && job);
+  return last ? run.orders[last.job - 1].bom : [];
+};
 
 /** Quantity per day a line can do of what it works on. */
 const perDay = (run, { line, job, d, step }) => {
@@ -147,9 +171,15 @@ function whyDockStays(run, t) {
   }
   const past = pickups.filter(({ come }) => come <= t);
   const lastLoaded = past.findLastIndex(({ load }) => load.length);
-  const missed = past.slice(lastLoaded + 1).filter(({ state }) => state === "Missed");
+  // A missed truck counts only if pallets stood there for it when it was due.
+  const missed = past
+    .slice(lastLoaded + 1)
+    .filter(({ state, come }) => state === "Missed" && siteAt(come).dock.length);
   if (missed.length) {
-    return missed.reverse().map((truck) => step(truck, truck.come, truckName(truck) + " did not come."));
+    return missed
+      .slice(-MOST_TRUCKS)
+      .reverse()
+      .map((truck) => step(truck, truck.come, truckName(truck) + NOT_THERE));
   }
   const last = past[lastLoaded];
   if (last?.load.length >= room) {
@@ -158,12 +188,32 @@ function whyDockStays(run, t) {
   const next = pickups.find(({ state, come }) => state !== "Missed" && come > t);
   return next
     ? [step(next, next.come, `The next truck comes on ${dayCode(next.d)} at ${when(next.come).slice(-5)}.`)]
-    : [{ t, place: "Dock", text: "No more truck comes before the end of D28." }];
+    : [{ t, place: "Dock", text: NO_MORE }];
+}
+
+/**
+ * The truck that is taking pallets off a dock that was full when it came, if the rack was full by then too:
+ * { truck, full: since when }. A few minutes of loading do not explain a stop that began before.
+ */
+function emptiedBy(run, t, rackSince) {
+  const truck = run.des.pickups.find(
+    ({ state, come, leave }) => state !== "Missed" && come <= t && t < leave,
+  );
+  const full = truck && rackSince < truck.come ? dockFullSince(run, truck.come - 1e-3) : null;
+  return full == null ? null : { truck, full };
+}
+
+/** The trucks that did not come before the one that is here now, if the rack was full before it came. */
+function missedBefore(run, t, rackSince) {
+  const here = run.des.pickups.find(({ state, come, leave }) => state !== "Missed" && come <= t && t < leave);
+  return here && rackSince < here.come
+    ? whyDockStays(run, here.come - 1e-3).filter(({ text }) => text.endsWith(NOT_THERE))
+    : [];
 }
 
 /** Why packs stay in a full rack although the dock has room. */
 function whyNotPicked(run, m, t) {
-  const { des, config, capacity, sales } = run;
+  const { des, config, capacity } = run;
   const { hours, delivery, pallet } = config.site;
   const isOpenDay = (d) => d % 7 < 5 || capacity.some((days) => days[d] > 0);
   const [open, close] = hours.map((hour) => dayOf(t) * DAY + hour * HOUR);
@@ -184,15 +234,31 @@ function whyNotPicked(run, m, t) {
       text: `${who} busy until ${until}.`,
     };
   }
+  if (!des.pickups.some(({ state, leave }) => state !== "Missed" && leave > t)) {
+    return { t, place: "Dock", text: NO_MORE };
+  }
+  // The dock picks for the next truck of the timetable; it does not know yet that one will not come.
   const truck = des.pickups.find(({ state, come, leave }) => (state === "Missed" ? come : leave) > t);
-  const due = truck
-    ? sum(sales, (sale) => (sale.m === m && sale.d <= lastDue(truck.d, delivery.early) ? sale.q : 0))
-    : 0;
-  const picked = sum(des.moves, (move) => (move.m === m && move.to === "Dock" && move.a <= t ? move.q : 0));
+  const { orders } = run.rules.findLast((rule) => rule.t <= t).config; // later orders were not known then
+  const picked = (product) =>
+    sum(des.moves, (move) => (move.m === product && move.to === "Dock" && move.a <= t ? move.q : 0));
+  const wanting = (product) =>
+    sum(orders, ({ type, m: wanted, d, q }) =>
+      type === 0 && wanted === product && d <= lastDue(truck.d, delivery.early) ? q : 0,
+    ) - picked(product);
+  const others = MATERIALS.slice(0, config.mats.length).flatMap(({ finished }, other) =>
+    finished && other !== m && wanting(other) >= 1 && des.stockAt(other, t) < 1 ? [other] : [],
+  );
+  const behind = others.map(
+    (other) => ` ${capital(flavourOf(other))} orders are due, but the full rack holds up the lines.`,
+  );
+  const due = wanting(m);
   const text =
-    due - picked > EPS
-      ? `Orders due before the next truck need ${formatNumber(due - picked)} more packs, less than a pallet of ${pallet[m]}.`
-      : "No order is due before the next truck. These packs were made early.";
+    due >= pallet[m]
+      ? "The next pallet is about to go to the dock."
+      : due > EPS
+        ? `The rest due for the truck of ${dayCode(truck.d)}, ${formatNumber(due)} packs, is less than a pallet of ${pallet[m]}.`
+        : `No more ${flavourOf(m)} packs are due for the truck of ${dayCode(truck.d)}.${behind.join("")}`;
   return { t, place: "Dock", text };
 }
 
@@ -205,11 +271,12 @@ function whyNotPicked(run, m, t) {
 export function whyStopped(run, line, t) {
   const steps = [];
   const add = (since, place, text) => steps.push({ t: since, place, text });
+  let full = null; // the store this line should empty
   for (;;) {
     const now = { line, ...doing(run, line, t) };
     const name = LINE_NAMES[line];
     if (now.state !== "Blocked") {
-      add(now.since, name, cause(run, line, now, t));
+      add(now.since, name, cause(run, line, now, t, full));
       return steps;
     }
     add(now.since, name, `${name} has been blocked since ${when(now.since)}.`);
@@ -223,18 +290,28 @@ export function whyStopped(run, line, t) {
     add(since, store, `The ${storeName(m)} has been full since ${when(since)}.`);
     if (MATERIALS[m].level === 0) {
       const dock = dockFullSince(run, t);
-      if (dock == null) {
+      const loading = dock == null ? emptiedBy(run, t, since) : null;
+      if (dock == null && !loading) {
         return [...steps, whyNotPicked(run, m, t)];
       }
-      add(dock, "Dock", `The dock has been full since ${when(dock)}.`);
-      return [...steps, ...whyDockStays(run, t)].slice(0, MOST);
+      add(
+        dock ?? loading.full,
+        "Dock",
+        dock == null
+          ? `The dock had no free place from ${when(loading.full)} on. It is being emptied now.`
+          : `The dock has been full since ${when(dock)}.`,
+      );
+      return [...steps, ...whyDockStays(run, t), ...missedBefore(run, t, since)];
     }
-    const { using, user } = userOf(run, m, t);
+    const { using, user, halted } = userOf(run, m, t);
     if (using.length) {
       add(using[0].since, LINE_NAMES[using[0].line], rates(run, now, using, m));
-      return steps;
+      if (halted == null) {
+        return steps;
+      }
     }
-    line = user.line;
+    line = halted ?? user.line;
+    full = m;
   }
 }
 
@@ -249,13 +326,13 @@ function whyNoRoom(run, m, t) {
 }
 
 /**
- * The same game as if the regular truck of a day had come. Returns { run }, or { run: null, refused }
+ * The same game as if the regular trucks of these days had come. Returns { run }, or { run: null, refused }
  * with the reason if a decision of the player is no longer possible then.
  */
-export function withoutMiss({ opening, decisions }, day) {
+export function withoutMiss({ opening, decisions }, ...days) {
   const mend = (config) => {
     const next = clone(config);
-    next.site.pickup.missed = next.site.pickup.missed.filter((missed) => missed !== day);
+    next.site.pickup.missed = next.site.pickup.missed.filter((missed) => !days.includes(missed));
     return next;
   };
   try {
@@ -273,10 +350,13 @@ export function withoutMiss({ opening, decisions }, day) {
 
 const DAYS_AFTER = 5; // in which the lines are compared
 
-/** What a missed pickup did, from the run with it and the one without: { blocked: [h per line], late, text }. */
-export function missEffect(run, twin, day) {
-  const from = run.des.pickups.find(({ d, extra }) => d === day && !extra).come;
-  const to = Math.min(28, day + DAYS_AFTER) * DAY;
+/**
+ * What missed pickups did together, from the run with them and the one without:
+ * { blocked: [h per line], late, text }. The lines are compared from the first to some days after the last.
+ */
+export function missEffect(run, twin, ...days) {
+  const from = run.des.pickups.find(({ d, extra }) => d === Math.min(...days) && !extra).come;
+  const to = Math.min(28, Math.max(...days) + DAYS_AFTER) * DAY;
   const hours = ({ des }, line) =>
     sum(des.periods[line], ({ state, a, b }) =>
       state === "Blocked" ? Math.max(0, Math.min(b, to) - Math.max(a, from)) / HOUR : 0,
@@ -293,8 +373,15 @@ export function missEffect(run, twin, day) {
   if (late) {
     parts.push(`${formatNumber(Math.abs(late))} packs ${late > 0 ? "more" : "fewer"} late`);
   }
+  const waited = ({ snap }) => sum(snap, ({ backlog }) => backlog);
+  const longer = Math.round(waited(run) - waited(twin));
+  if (!late && longer) {
+    const change = Math.abs(longer) + (longer > 0 ? " more" : " fewer");
+    parts.push(`the same packs late, but ${change} days of waiting, counted per pack`);
+  }
+  const these = days.length > 1 ? "these missed pickups" : "this missed pickup";
   const text = parts.length
-    ? "Because of this missed pickup: " + parts.join(", ") + "."
-    : "This missed pickup changed nothing for the lines and the customers.";
+    ? `Because of ${these}: ${parts.join(", ")}.`
+    : `${these[0].toUpperCase() + these.slice(1)} changed nothing for the lines and the customers.`;
   return { blocked, late, text };
 }

@@ -70,7 +70,7 @@ import {
 import { packGames, unpackGames } from "./savefile.js";
 import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
-import { siteAction } from "./site.js";
+import { firstMiss, siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportCosts, exportEvents, exportMoves, exportOrders, exportReport } from "./exports.js";
 import { saleDialog } from "./sale.js";
@@ -351,6 +351,15 @@ export function handleAction(command) {
   }
   if (action === "watchPlant") {
     dialogEl.close();
+    if (!state.playing) {
+      togglePlayback();
+    }
+    return;
+  }
+  if (action === "watchMiss") {
+    dialogEl.close();
+    goToTime(firstMiss() - 1800);
+    state.speed = 600;
     if (!state.playing) {
       togglePlayback();
     }

@@ -40,7 +40,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/optimize.js` | Compares dispatching rules and searches for a better job sequence |
 | `src/engine/promises.js` | Finds the customer orders a decision moved, and why |
 | `src/engine/costs.js` | What a run with a dock costs, per kind, day and production order. Counted afterwards |
-| `src/engine/queue.js` | Why a line stands still, step by step to the dock and its trucks, and the same game with a missed truck |
+| `src/engine/queue.js` | Why a line stands still, step by step to the dock and its trucks, and the same game with missed trucks coming |
 | `src/engine/trace.js` | Follows a batch of blend to bottles, packs and customer orders |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for orange alone, eleven with lemon |
@@ -76,7 +76,8 @@ Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is b
 - Each decision runs the 28 days again. That takes about 0.3 s on the standard scenario and a few seconds on the heaviest plants.
 - Changing the engine can make old checkpoints rebuild a different state. The app then refuses to restore them.
 - Opening stock and store capacities only change with a run from day 1. With a dock you can rent more places during a run.
-- The effect of a missed truck is measured for one truck at a time. The effects of two trucks cannot be added up.
+- The effect of missed trucks is measured by playing the game again, with all of them and with each alone. The single effects do not add up. More trucks do not always mean fewer late packs: with only the truck of D10 back, 101 packs are late; with both back, 296.
+- A forklift or a person who is there for a part of the opening hours is paid for the whole day.
 - The trucks that stay away are part of the scenario data, not chance. You see them on the screens from the start.
 - The bill of a production order holds its materials, people and energy. It pays people only for the hours its lines work; paid hours without work, dock, trucks, power connection, stock and late packs belong to no order. An order that has not made its whole quantity is not compared with its standard.
 - Materials count in the total cost when they are used. "Purchase spend" is what was bought, so the two differ.

@@ -276,6 +276,14 @@ export function createRenderer(canvas, scenery) {
       .join(",");
     shadow.firstElementChild.style.clipPath = "polygon(" + outline + ")";
   }
+  const ids = new WeakMap(); // two models can have the same size, so each gets a number
+  let count = 0;
+  const idOf = (model) => {
+    if (!ids.has(model)) {
+      ids.set(model, count++);
+    }
+    return ids.get(model);
+  };
   const matrix = new Matrix4();
   function drawItem(item, target) {
     const { elements } = placement(matrix, item);
@@ -286,7 +294,9 @@ export function createRenderer(canvas, scenery) {
     if (!frame) {
       return;
     }
-    const key = stored.map(([model, x, y, z, pick]) => [model.p.length, x, y, z, pick]).join(";");
+    const key = stored
+      .map(([model, x, y, z, pick, stretch, turn]) => [idOf(model), x, y, z, pick, stretch, turn])
+      .join(";");
     if (layerKey !== key) {
       if (layer) {
         layer.data.set(background.data);

@@ -6,7 +6,6 @@ import {
   DAY,
   DAY_LABELS,
   HORIZON,
-  STORE_NAMES,
   clock,
   oneDecimal,
   pad2,
@@ -18,7 +17,7 @@ import {
 import { currentStore, lineNames, manualNow, secondsIntoDay, state } from "./state.js";
 import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
-import { customerTruckAt, isStop, missedTruckAt, repairAt, stopNote } from "./dock.js";
+import { customerTruckAt, isStop, missedTruckAt, repairAt, stopNote, storeLabel } from "./dock.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
 import { endDialog, goalStatus, toast } from "./dialogs.js";
@@ -86,7 +85,7 @@ export const lineStatus = (line) => {
   const message = stop
     ? `<p class="blocked-text">${stop}</p>`
     : station.state === "Blocked"
-      ? `<p class="blocked-text">${qty + inTest >= limit ? STORE_NAMES[store] + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
+      ? `<p class="blocked-text">${qty + inTest >= limit ? storeLabel(store, state.config.site) + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
       : station.state === "Starved"
         ? note(
             "Missing " +
@@ -141,7 +140,10 @@ export const lineStatus = (line) => {
       : "") +
     (limit != null
       ? '<div style="margin-top:12px">' +
-        statRow(STORE_NAMES[store], formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store]) +
+        statRow(
+          storeLabel(store, state.config.site),
+          formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store],
+        ) +
         (inTest ? statRow("Filling, in test or on hold", quantity(store, inTest)) : "") +
         '<div class="meter"><i style="background:' +
         (qty + inTest >= limit ? "#de6a4e" : "#27ad91") +
@@ -303,7 +305,7 @@ export function refreshLive(force = false) {
     const limit = state.run.des.limitAt(material, state.time);
     liveStock.innerHTML =
       "<span>" +
-      (STORE_NAMES[material] ??
+      (storeLabel(material, state.config.site) ??
         { 4: "Empty stock", 5: "Carton stock" }[material] ??
         MATERIAL_NAMES[material]) +
       "</span><b>" +
@@ -367,11 +369,14 @@ function alertText() {
     const inStore = state.now.stock[store] + (state.now.quarantine?.[store] ?? 0);
     const full = inStore >= state.run.des.limitAt(store, state.time);
     return blocked.length > 1
-      ? (full ? STORE_NAMES[store] : LINE_NAMES[line] + " conveyor") +
+      ? (full ? storeLabel(store, state.config.site) : LINE_NAMES[line] + " conveyor") +
           " full · " +
           blocked.length +
           " lines blocked"
-      : LINE_NAMES[line] + " blocked · " + (full ? STORE_NAMES[store] : "conveyor") + " full";
+      : LINE_NAMES[line] +
+          " blocked · " +
+          (full ? storeLabel(store, state.config.site) : "conveyor") +
+          " full";
   }
   if (truck) {
     return site ? truckText(truck) : truck.kind + " truck at dock";

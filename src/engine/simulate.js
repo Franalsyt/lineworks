@@ -470,7 +470,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         lateQty += open;
       }
       if (open <= EPS) {
-        sale.finished ??= today; // it all arrived, or the player cut the order to what had
+        // It all arrived, today or before the player cut the order to what had.
+        const last = trucks.findLast(
+          ({ items, arrive }) => arrive < now && items.some((item) => item.sale === sale.id),
+        );
+        sale.finished ??= Math.min(today, Math.floor((last?.arrive ?? now) / DAY));
       }
     }
     ({ onTime: onTimeQty, delivered } = site.totals);
@@ -594,6 +598,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       const { onFail } = qualityNow() ?? {};
       if (onFail === "Rework") {
         rework(batch);
+        if (batch.due <= now + EPS) {
+          release(batch); // a rework of 0 hours is over at once, not at the next event
+        }
       } else if (onFail === "Scrap") {
         scrap(batch);
       }

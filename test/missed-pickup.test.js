@@ -82,7 +82,7 @@ test("the queue leads from the filler over the racks and the dock to the trucks 
   }
   const blending = places(asItIs, 0, at(12, 10));
   assert.deepEqual(blending.slice(0, 3), ["Blending", "Lemon tank", "Filling"]);
-  assert.equal(blending.length, 8);
+  assert.deepEqual(blending.slice(-2), ["OUT-D11", "OUT-D10"]);
 });
 
 /** The run with other records, for what is rare: the explanation reads nothing else. */
@@ -96,7 +96,7 @@ test("only a truck that was missed is blamed", () => {
   const over = altered({ pickups: pickups.filter(({ d }) => d < 9) });
   assert.equal(texts(over, PACKING, t).at(-1), "No more truck comes before the end of D28.");
   const early = pickups.map((pickup) => (pickup.d === 11 ? { ...pickup, come: at(12, 9) } : pickup));
-  assert.equal(texts(altered({ pickups: early }), PACKING, t).at(-1), "The truck of D12 waits for the door.");
+  assert.equal(texts(altered({ pickups: early }), PACKING, t).at(-3), "The truck of D12 waits for the door.");
 });
 
 test("a place that is kept free is no room: for a pallet on the forklift, or for an earlier batch", () => {
@@ -142,7 +142,7 @@ test("with room on the dock the packs were made early, and no truck is blamed", 
     steps.map(({ place }) => place),
     ["Packing", "Lemon rack", "Dock"],
   );
-  assert.equal(steps[2].text, "No order is due before the next truck. These packs were made early.");
+  assert.equal(steps[2].text, "No more lemon packs are due for the truck of D19.");
 });
 
 test("a slow packing line is named with what both lines can do in a day", () => {
@@ -180,7 +180,8 @@ test("the other ends of the queue: full trucks, the next truck, the forklift, th
   assert.match(small, /^There is room again\. The belt is moving on\.$/m);
   const slow = ends(({ site }) => Object.assign(site, { lanes: 2, minutes: 30 }));
   assert.match(slow, /^The next truck comes on D\d\d at 15:00\.$/m);
-  assert.match(slow, /^The forklift is busy until D\d\d \d\d:\d\d\.$/m);
+  const busy = ends(({ site }) => (site.minutes = 15));
+  assert.match(busy, /^The forklift is busy until D\d\d \d\d:\d\d\.$/m);
   const late = ends((config) => {
     config.shifts.forEach((shift) => (shift.hours = 18));
     config.site.hours = [8, 17];
@@ -229,4 +230,73 @@ test("replans keep the truck too, and a decision that no longer fits is named", 
   const { run: none, refused } = withoutMiss({ opening, decisions: [close] }, 9);
   assert.equal(none, null);
   assert.equal(refused, `Order ${late.no} has made nothing yet, or is already finished.`);
+});
+
+test("a line under repair is named, also while another line works on the same material", () => {
+  const run = play([truck]);
+  assert.equal(run.des.at(at(24, 9, 20)).stations[PACKING].state, "Repair");
+  assert.deepEqual(texts(run, FILLING, at(24, 9, 20)).slice(-2), [
+    "Hand packing can take 600 bottles a day. Filling can make 1,800.",
+    "Packing has been under repair since D24 08:05.",
+  ]);
+});
+
+test("the cause of a stop stays the same when the next truck begins to empty the dock", () => {
+  const [before, after] = [at(12, 14), at(12, 15, 7)].map((t) => places(asItIs, FILLING, t));
+  assert.deepEqual(before.slice(-2), ["OUT-D11", "OUT-D10"]);
+  assert.deepEqual(after.slice(-3), ["OUT-D12", "OUT-D11", "OUT-D10"]);
+  assert.match(texts(asItIs, FILLING, at(12, 15, 7)).join(" "), /The truck of D12 is being loaded\./);
+});
+
+test("a missed truck for which nothing stood on the dock is not blamed", () => {
+  const run = play([], ({ site }) => (site.pickup.missed = [18, 21]));
+  assert.equal(run.des.siteAt(at(19, 15)).dock.length, 0);
+  assert.deepEqual(places(run, PACKING, at(23, 14, 28)).slice(-2), ["Dock", "OUT-D22"]);
+});
+
+test("a full rack beside a free dock: what is due, for which truck, and what it holds up", () => {
+  assert.equal(
+    texts(asItIs, PACKING, at(25, 10)).at(-1),
+    "No more lemon packs are due for the truck of D25. Orange orders are due, but the full rack holds up the lines.",
+  );
+  const long = play([], ({ shifts }) => shifts.forEach((shift) => (shift.hours = 14)));
+  assert.equal(texts(long, PACKING, at(26, 17)).at(-1), "No more truck comes before the end of D28.");
+});
+
+test("orders that came later do not change why a line stood still before", () => {
+  const t = at(19, 12);
+  const config = siteOpening(({ orders }) => orders.push({ type: 0, m: 6, d: 18, q: 90, locked: true }));
+  const later = runFactory(siteOpening(), { decisions: [{ t: at(19, 13), type: "replan", config }] });
+  assert.ok(later.sales.length > asItIs.sales.length);
+  assert.deepEqual(whyStopped(later, PACKING, t), whyStopped(asItIs, PACKING, t));
+});
+
+test("two missed trucks are measured together, and a longer wait of the same late packs counts", () => {
+  const { run } = withoutMiss({ opening: siteOpening(), decisions: [] }, 9, 10);
+  assert.equal(past(run, 28 * DAY), past(play([], bothCome), 28 * DAY));
+  const both = missEffect(asItIs, run, 9, 10);
+  assert.equal(both.late, asItIs.kpi.late - run.kpi.late);
+  assert.match(both.text, /^Because of these missed pickups: .*619 packs more late\.$/);
+  const opening = siteOpening(({ site }) => (site.pickup.missed = [24]));
+  const alone = missEffect(runFactory(opening), withoutMiss({ opening, decisions: [] }, 24).run, 24);
+  assert.match(alone.text, /the same packs late, but 3 more days of waiting/);
+});
+
+test("a rework of 0 hours is over at once, so looking at the factory changes nothing", () => {
+  const opening = siteOpening(({ quality }) => Object.assign(quality, { reworkHours: 0, failEvery: 2 }));
+  const run = runFactory(opening);
+  const reworked = run.batches.flatMap(({ log }) =>
+    log.flatMap(({ state, t }, k) => (state === "Rework" ? [log[k + 1].t - t] : [])),
+  );
+  assert.ok(reworked.length > 3 && reworked.every((wait) => wait === 0), String(reworked));
+});
+
+test("a line that waits for a failed batch says that the player must decide", () => {
+  const run = play([], ({ quality }) => Object.assign(quality, { onFail: "Ask", failEvery: 2 }));
+  const all = [1, 2].flatMap((line) =>
+    run.des.periods[line]
+      .filter(({ state }) => state === "Starved")
+      .map(({ a, b }) => texts(run, line, (a + b) / 2).at(-1)),
+  );
+  assert.ok(all.some((text) => /failed its test or is on hold, and waits for your decision\.$/.test(text)));
 });

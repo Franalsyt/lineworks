@@ -644,7 +644,7 @@ test("an order cannot be cut below what is picked, nor added once the truck has 
   const more = replan(at(1, 16), add);
   assert.deepEqual([more.sales[1].q, more.sales[1].finished], [30, 0]);
   assert.throws(() => replan(at(1, 16.5), add), /is due on D01, which is over/);
-  // Cut to what the customer already has, an order is complete.
+  // Cut to what the customer already has, an order was complete when the last pack arrived.
   const long = onlySales(40, [[9, 100]], (config) => {
     config.manual = { buy: true, make: true };
     config.site.delivery.early = 7;
@@ -652,7 +652,7 @@ test("an order cannot be cut below what is picked, nor added once the truck has 
   const config = structuredClone(long);
   config.orders[0].q = 40;
   const cut = play(long, { decisions: [{ t: at(5, 10), type: "replan", config }] });
-  assert.deepEqual([cut.sales[0].arrived, cut.sales[0].late, cut.sales[0].finished], [40, 0, 4]);
+  assert.deepEqual([cut.sales[0].arrived, cut.sales[0].late, cut.sales[0].finished], [40, 0, 2]);
 });
 
 /** Lines that stop often: each one after seven running hours. */

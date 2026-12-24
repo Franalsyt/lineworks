@@ -16,7 +16,6 @@ import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import {
   DAY,
   DAY_LABELS,
-  STORE_NAMES,
   clock,
   duration,
   money,
@@ -35,6 +34,7 @@ import {
   rentedAt,
   saleAt,
   stockMoves,
+  storeLabel,
   vehiclesAt,
   waitText,
 } from "./dock.js";
@@ -219,9 +219,12 @@ export function goalDialog(reached = false) {
       ) +
       note("Keep all original sales orders. You can edit other settings freely.") +
       dialogActions(
-        state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
-          ? button("late", "See late orders", "secondary")
-          : "",
+        state.config.site?.pickup.missed.length
+          ? button("watchMiss", "Watch the missed trucks", "secondary") +
+              button("waysMiss", "Compare the choices", "secondary")
+          : state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
+            ? button("late", "See late orders", "secondary")
+            : "",
       ),
   );
 }
@@ -268,7 +271,7 @@ export function welcomeDialog() {
 }
 
 const SITE_HELP = `
- <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
+ <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Second truck or more storage plays the choices side by side from the clock position; decide soon after the first truck is missing. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
 
 const SITE_RULES =
   "Forklifts move one pallet at a time, and only while the dock is open. Trucks come and leave at fixed hours and take the orders due first. A delivery stays on its truck in the yard until its store has room. Some lines stop for repair after a number of running hours; a planned service starts the count again. A line without enough power waits. Trucks, dock, power and prices are set on the Lines tab.";
@@ -810,7 +813,7 @@ export function storeDialog(store) {
     "<h3>Last movements</h3>" +
     movementList(movements.slice(Math.max(1, count - 5), count).reverse());
   openDialog(
-    STORE_NAMES[store] || MATERIAL_NAMES[store],
+    storeLabel(store, state.config.site) || MATERIAL_NAMES[store],
     html +
       dialogActions(
         button("choose:" + store, "Edit settings", "secondary") +
@@ -1010,7 +1013,9 @@ export function eventsDialog(tab = 0, page = 0) {
               " · " +
               timestamp(stop.a) +
               "<small>" +
-              (tab === 0 ? STORE_NAMES[stop.m] + " full" : "Needs " + MATERIAL_NAMES[stop.m]) +
+              (tab === 0
+                ? storeLabel(stop.m, state.config.site) + " full"
+                : "Needs " + MATERIAL_NAMES[stop.m]) +
               " · " +
               duration(stop.b - stop.a) +
               "</small></div>",

@@ -36,7 +36,7 @@ const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
  * run: a finished result of runFactory with a site. Returns { lines, days, orders, rest, total, purchases }:
  *   lines: [{ key, name, amount }] and days, one amount per day, both add up to total
  *   orders: per production order that has begun { id, no, m, q, made, materials, people, energy, total,
- *     unit, standard }. unit: per good piece, null before the first one. standard: what its whole
+ *     unit, standard, dearer }. dearer: what its materials cost above the first supplier's price. unit: per good piece, null before the first one. standard: what its whole
  *     quantity should cost, from the recipe at the first supplier's price and the hours of the routing.
  *     The order for packs does not contain its bottles: those are on their own orders.
  *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
@@ -49,7 +49,7 @@ export function costs(run) {
   const perOrder = new Map();
   const costOf = (id) => {
     if (!perOrder.has(id)) {
-      perOrder.set(id, { materials: 0, people: 0, energy: 0 });
+      perOrder.set(id, { materials: 0, people: 0, energy: 0, dearer: 0 });
     }
     return perOrder.get(id);
   };
@@ -70,14 +70,29 @@ export function costs(run) {
     const { crew, needs } = inForce(run.rules, t).config.plant;
     return Math.min(needs[line], crew) * rates.wage;
   };
+  const openHours = (day) => Math.max(...run.capacity.map((days) => days[day]));
+  /** The most of something that was here while the site was open: it is paid for the whole day. */
+  const mostOf = (key, day) => {
+    const opened = openHours(day);
+    const begin = Math.min(6, 24 - opened);
+    const dock = inForce(run.rules, (day + 1) * DAY - 1).config.site.hours;
+    const from = day * DAY + Math.min(begin, dock[0]) * HOUR;
+    const to = day * DAY + Math.max(begin + opened, dock[1]) * HOUR;
+    const hired = run.staff.filter(({ t }) => t > from && t < to);
+    return Math.max(...[inForce(run.staff, from), ...hired].map((entry) => entry[key]));
+  };
   const energy = (line) => Math.min(power.needs[line], power.limit) * rates.kwh;
 
-  for (const { why, d, m, lot, q, inputs } of run.des.events) {
+  for (const { why, d, t, m, lot, q, inputs } of run.des.events) {
     if (LEAVES.includes(why)) {
       const amount = sum(inputs, (input) => input.q * priceOf(input.m, input.lot));
       add("materials", d, amount);
       if (why === "Component issue") {
         costOf(lot).materials += amount;
+        costOf(lot).dearer += sum(
+          inputs,
+          (input) => input.q * Math.max(0, priceOf(input.m, input.lot) - listPrice(input.m, t)),
+        );
       }
     } else if (why === "Returned") {
       add("returned", d, q * rates.returned);
@@ -95,12 +110,11 @@ export function costs(run) {
     }
   });
   run.snap.forEach(({ stock, dock, backlog }, day) => {
-    const staff = inForce(run.staff, day * DAY + 6 * HOUR);
-    const hours = Math.max(...run.capacity.map((days) => days[day]));
-    add("people", day, hours * staff.crew * rates.wage); // paid, worked or not
+    const hours = openHours(day);
+    add("people", day, hours * mostOf("crew", day) * rates.wage); // paid, worked or not
     if (day % 7 < 5 || hours > 0) {
       add("power", day, power.limit * rates.kw);
-      add("staff", day, staff.forklifts * rates.forklift + staff.teams * rates.team);
+      add("staff", day, mostOf("forklifts", day) * rates.forklift + mostOf("teams", day) * rates.team);
     }
     MATERIALS.slice(0, stock.length).forEach(({ finished }, m) => {
       if (finished) {

@@ -7,8 +7,11 @@ import { runFactory, simulate } from "../src/engine/simulate.js";
 import { boardsAt } from "../src/floor/boards.js";
 import { GOODS, dockPlace, goodsSpot, loadSize } from "../src/floor/dock.js";
 import { quietUntil } from "../src/ui/night.js";
-import { dockTexts } from "../src/floor/dock-view.js";
+import { drawStanding, dockTexts } from "../src/floor/dock-view.js";
 import { loadSpot, motionAt } from "../src/floor/motion.js";
+import { SITE_FIT } from "../src/floor/camera.js";
+import { buildPlant } from "../src/floor/plant.js";
+import { createRenderer } from "../src/floor/raster.js";
 import { DOOR } from "../src/floor/yard.js";
 import { DAY, HOUR } from "./checks.js";
 import { siteOpening } from "./helpers.js";
@@ -95,6 +98,10 @@ test("rack, robot, its pallet and the forklift hold the stock, and what is sold 
           (robot.holding?.m === m ? 1 : 0) +
           carried;
         const booked = des.stockAt(m, t) + unpicked.reduce((sum, { q }) => sum + q, 0);
+        assert.ok(
+          outfeed.every(({ slot }) => slot < 16),
+          `${name}: a pack without a place on the pallet at ${t}`,
+        );
         assert.ok(shown >= booked - 1e-6, `${name}: ${shown} of ${booked} at ${t}`);
         assert.ok(rack[m] === 0 || Math.abs(shown - booked) < 1e-6, `${name}: ${shown}, ${booked} at ${t}`);
       }
@@ -298,6 +305,9 @@ test("the labels of the dock say what goes on", () => {
   });
   assert.equal(texts(9 * DAY + 12 * HOUR).gate.text, "15:00", "nobody knows it before");
   assert.equal(texts(9 * DAY + 19 * HOUR).gate.title, "Next truck");
+  // The second truck of the day came, so "No truck today" would be wrong.
+  const booked = runFactory(siteOpening(), { decisions: [{ t: 9 * DAY + 54300, type: "truck", d: 10 }] });
+  assert.equal(texts(10 * DAY + 15.5 * HOUR, booked).gate.title, "Regular truck missed");
   assert.equal(texts(11 * DAY + 10 * HOUR).dock.tone, "late");
   assert.equal(texts(11 * DAY + 15.5 * HOUR).gate.title, "Truck OUT-D12");
   // The last goods that fit are still on the forklift; for the rest there is no place.
@@ -347,4 +357,42 @@ test("nights are skipped, also with a truck at the door, but nothing that drives
 test("a plant without a dock has nothing of all this", () => {
   const { des } = simulate(createScenario(4));
   assert.equal(motionAt(des, 3 * DAY).dock, undefined);
+});
+
+test("the picture without a graphics card shows the truck that is there after a jump in time", () => {
+  const models = buildPlant();
+  let picture;
+  const context = {
+    createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
+    putImageData: ({ data }) => (picture = data.slice()),
+  };
+  const canvas = {
+    clientWidth: 350,
+    clientHeight: 200,
+    parentElement: { querySelector: () => ({ firstElementChild: { style: {} } }) },
+    getContext: () => context,
+  };
+  const draw = (...steps) => {
+    const scenery = models.site.scenery();
+    const renderer = createRenderer(canvas, scenery);
+    renderer.setScenery(scenery, SITE_FIT);
+    renderer.render();
+    steps.forEach((items) => renderer.animate([], items));
+    return picture;
+  };
+  const standing = (t) => {
+    const motion = at(plain, t);
+    const items = [];
+    const numbers = [...motion.dock.pallets, ...motion.dock.trucks].map(({ no }, k) => [no, 100 + k]);
+    drawStanding((...item) => items.push(item), models, {
+      motion,
+      config: plain.config,
+      picks: new Map(numbers),
+      stock: plain.des.at(t).stock,
+    });
+    return items;
+  };
+  const [customer, delivery] = [standing(DAY + 15.17 * HOUR), standing(2 * DAY + 6.08 * HOUR)];
+  assert.notDeepEqual(draw(customer), draw(delivery));
+  assert.deepEqual(draw(customer, delivery), draw(delivery));
 });

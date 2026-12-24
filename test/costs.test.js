@@ -202,8 +202,8 @@ test("a replan with other people and prices leaves the costs of the days before 
   checkRun(replanned, (time) => (time < t ? replanned.rules[0].config : config));
   const [before, after] = [costs(standard), costs(replanned)];
   assert.deepEqual(after.days.slice(0, 10), before.days.slice(0, 10));
-  // Who is there at 06:00 is paid for the day: the second forklift from D12 on, 11 working days.
-  near(billOf(replanned).staff - bill.staff, 11 * 120, "forklifts");
+  // Who is there for a part of the day is paid for all of it: the second forklift from D11 on, 12 working days.
+  near(billOf(replanned).staff - bill.staff, 12 * 120, "forklifts");
   near(billOf(replanned).people - bill.people, -11 * 10 * 2 * 28, "two people fewer");
   const done = before.orders.filter(({ id }) => standard.orders[id - 1].finishAt < t);
   assert.ok(done.length > 15);
@@ -276,4 +276,24 @@ test("packs that came back count as stock again, not as sold", () => {
     back += trace.returned;
   }
   assert.ok(back > 100, back + " packs of a traced batch came back");
+});
+
+test("a forklift hired in the morning and sent away in the evening is paid for the day", () => {
+  const more = (forklifts, t) => ({
+    t,
+    type: "replan",
+    config: siteOpening(({ site }) => (site.forklifts = forklifts)),
+  });
+  const staffWith = (decisions) => billOf(runFactory(siteOpening(), { decisions })).staff;
+  const day = 10 * DAY;
+  near(staffWith([more(2, day + 6.02 * HOUR), more(1, day + 23 * HOUR)]) - bill.staff, 120, "one day");
+  near(staffWith([more(2, day + 22 * HOUR), more(1, day + 23 * HOUR)]) - bill.staff, 0, "after hours");
+});
+
+test("materials from a dearer supplier are told apart from the standard", () => {
+  assert.ok(costs(standard).orders.every(({ dearer }) => dearer === 0));
+  const run = play(({ mats }) => [3, 4, 5, 9, 10].forEach((m) => (mats[m].allocation = "B")));
+  const { orders } = costs(run);
+  assert.ok(orders.filter(({ dearer }) => dearer > 1).length > 20);
+  assert.ok(orders.every(({ dearer, materials }) => dearer >= 0 && dearer <= materials));
 });

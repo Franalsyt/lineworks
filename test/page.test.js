@@ -442,13 +442,18 @@ for (const width of [1440, 390]) {
     await app.press("queue");
     const text = await app.dialog();
     assert.match(text, /Why did it stop\?/);
+    assert.match(text, /acking at D12/, "the end of the queue comes first");
     assert.match(text, /the trucks of D11 and D10 did not come/);
     assert.match(text, /The dock has been full since D11 09:20/);
     await app.page.waitForFunction(() => {
       const list = [...document.querySelectorAll('dialog[open] [id^="miss"]')];
-      return list.length === 2 && list.every((box) => /packs more late/.test(box.innerText));
+      return list.length === 3 && list.every((box) => /packs more late/.test(box.innerText));
     });
-    assert.match(await app.dialog(), /for one truck alone\. Do not add them up/);
+    assert.match(
+      await app.dialog(),
+      /Trucks of D10 and D11 together\s+Late packs with all of them: 296 instead of 915/,
+    );
+    assert.match(await app.dialog(), /one truck alone do not add up/);
     assert.deepEqual(await cutOff(app.page, DIALOG_BOXES), []);
     await app.press("why:2:" + (11 * 86400 + 36000));
     assert.match(await app.dialog(), /Packing at D12/);
@@ -538,6 +543,37 @@ test("the four games leave out what was decided after the clock position", async
   assert.match(text, /Decisions you made after this moment are left out/);
   assert.match(text, /As now\s+74\.5%/);
   assert.match(text, /Second truck on D11/, "the day is free again");
+  assert.match(text, /A second truck costs €260\. 240 more places cost €28\.80 a day/);
+  assert.match(text, /Compare from D10 · 15:05/);
+  // Too late: no choice reaches the goal, and the dialog leads back to the moment at which one does.
+  await app.close();
+  await app.press("view:0");
+  await app.press("tab:3");
+  await app.press("undo");
+  await app.page.waitForFunction(
+    () => !JSON.parse(localStorage.getItem("lineworks.5")).game.decisions.length,
+  );
+  await app.clock(11, 36000);
+  await app.press("ways");
+  await app.page.waitForFunction(() => /./.test(document.querySelector("#wayBack").textContent));
+  assert.match(await app.dialog(), /No choice reaches 90% from here/);
+  await app.press("waysMiss");
+  await app.page.waitForFunction(() => /^Most on time/.test(document.querySelector("#wayNote").textContent));
+  assert.match(await app.dialog(), /Both\s+100%/);
+  assert.equal(await app.page.evaluate(() => document.querySelector("#wayBack").textContent), "");
+  await app.close();
+  // The brief and the late orders lead there too.
+  await app.press("view:1");
+  await app.press("misses");
+  await app.page.waitForFunction(() =>
+    /296 instead of 915/.test(document.querySelector("dialog[open]").innerText),
+  );
+  await app.close();
+  await app.press("goal");
+  await app.press("watchMiss");
+  await app.page.waitForFunction(() =>
+    /D10/.test(document.querySelector("dialog[open]") ? "" : document.body.innerText),
+  );
 });
 
 test("the corner of the plant names the cause, and the desk leads to it", async (t) => {
@@ -547,7 +583,7 @@ test("the corner of the plant names the cause, and the desk leads to it", async 
   for (const [day, seconds, text] of [
     [9, 54300, "The truck of D10 did not come"],
     [10, 29000, "Filling under repair until D11 · 10:06"], // blending is blocked behind it
-    [11, 36000, "Pack warehouse full · 4 lines blocked"],
+    [11, 36000, "Orange rack full · 4 lines blocked"],
     [14, 46000, "Delivery IN-D15 at the door"],
   ]) {
     await app.clock(day, seconds);
