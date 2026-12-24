@@ -66,3 +66,6 @@ export const quantity = (material, qty) =>
       : UNITS[material]);
 
 export const DAY_LABELS = Array.from({ length: 28 }, (_, day) => WEEKDAYS[day % 7] + " · Day " + (day + 1));
+
+/** Money that can be below zero. Never "-€0". */
+export const signedMoney = (value) => (Math.round(value) < 0 ? "-" : "") + money(Math.abs(value));

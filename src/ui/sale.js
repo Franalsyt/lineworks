@@ -3,6 +3,7 @@ import { MATERIAL_NAMES } from "../engine/catalog.js";
 import { dayCode, formatNumber, openQty } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { customerTruckAt, saleAt } from "./dock.js";
+import { customerName } from "./customers.js";
 import { button } from "./dom.js";
 import { DAY, shortTime } from "./format.js";
 import { lateReason, makerOf } from "./late.js";
@@ -53,7 +54,7 @@ export function saleDialog(ids, chosen = ids[0]) {
         ids.map((id) => button(`sale:${ids.join(",")}:${id}`, id, id === chosen ? "selected" : "")).join("") +
         "</div>"
       : "") +
-      `<p>${MATERIAL_NAMES[sale.m]} · ${formatNumber(sale.q)} packs · due ${dayCode(sale.d)}</p>` +
+      `<p>${MATERIAL_NAMES[sale.m]} · ${formatNumber(sale.q)} packs · due ${dayCode(sale.d)}${state.config.customers ? " · for " + customerName(sale) : ""}</p>` +
       `<p>${ending(sale)}</p>` +
       pane(
         `<h3>Packs at ${shortTime(time)}</h3>` +

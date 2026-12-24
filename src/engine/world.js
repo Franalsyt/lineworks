@@ -18,6 +18,7 @@ const DAY = 24 * HOUR;
  *   notice   days before the due day on which an order comes in, from and to
  *   gapOf    materials whose suppliers can stop; gapChance percent per week for supplier A and B;
  *            gapDays from and to; gapFrom the first week with gaps
+ *   customers  only with config.customers: the share of the orders of each one, in percent
  *   stops    number of breakdowns, `missed` number of customer trucks that stay away
  *
  * Returns { world: { seed, dial, sales, gaps, stops }, missed }:
@@ -51,23 +52,31 @@ function row(seed, key) {
   };
 }
 
-function drawSales({ demand, swing, level, notice }, seed) {
+function drawSales({ demand, swing, level, notice, customers }, seed) {
   const sales = [];
   MATERIALS.forEach(({ finished }, product) => {
     if (!finished) {
       return;
     }
     const { whole, around } = row(seed, "sales" + product);
+    const buyer = row(seed, "customers" + product);
     const lift = 1 + (level / 100) * around();
     for (const [m, d, mean] of demand.filter(([m]) => m === product)) {
       const q = Math.max(1, Math.round(mean * lift * (1 + (swing / 100) * around())));
       const t = Math.max(0, (d - whole(...notice)) * DAY + 8 * HOUR);
-      sales.push({ t, m, d, q });
+      sales.push({ t, m, d, q, ...(customers && { c: pick(customers, buyer.next()) }) });
     }
   });
   return sales
     .sort((a, b) => a.t - b.t || a.d - b.d || a.m - b.m)
     .map((sale, k) => ({ id: "SO-W" + (k + 1), ...sale }));
+}
+
+/** The place in a list of shares in percent that a number from 0 to 1 falls on. */
+function pick(shares, at) {
+  let left = at * 100;
+  const place = shares.findIndex((share) => (left -= share) < 0);
+  return place < 0 ? shares.length - 1 : place;
 }
 
 function drawGaps({ gapOf, gapChance, gapDays, gapFrom }, seed) {

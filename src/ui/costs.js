@@ -13,7 +13,7 @@ import {
   orderBill,
 } from "./bill.js";
 import { button } from "./dom.js";
-import { money, percent, euroGap } from "./format.js";
+import { money, percent, euroGap, signedMoney } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -31,6 +31,18 @@ const total = (name, ...amounts) =>
     "total",
   );
 
+/** With customers: what the packs that arrived were sold for, less the bill. */
+function marginPart() {
+  const { revenue, margin, siteCost } = state.run.kpi;
+  return revenue === undefined
+    ? ""
+    : pane(
+        statRow("Sales, packs that arrived", money(revenue)) +
+          statRow("Total cost", money(siteCost)) +
+          statRow("Margin", signedMoney(margin)),
+      );
+}
+
 function lineTable(base) {
   const bill = billOf(state.run);
   const before = base && billOf(base);
@@ -46,6 +58,7 @@ function lineTable(base) {
         total("Total", money(bill.total), last(bill.total, before?.total)),
       ],
     ) +
+    marginPart() +
     note(
       `Bought in the 28 days: ${money(bill.purchases)}. This is not in the total, because materials count when they are used. Amounts are rounded to whole euros.`,
     )

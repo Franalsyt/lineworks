@@ -138,7 +138,10 @@ export function createScenario(scene = 0) {
   if (scene >= 7) {
     addSite(config);
   }
-  return scene === 8 ? addWorld(config, addOrder) : config;
+  if (scene === 9) {
+    addCustomers(config);
+  }
+  return scene >= 8 ? addWorld(config, addOrder) : config;
 }
 
 /**
@@ -303,6 +306,20 @@ function addSite(config) {
 }
 
 /**
+ * Who buys: a price per pack, and what a late pack costs per day and an undelivered one at the end. These
+ * replace the two rates of the site. `site.rank` says who gets packs first; at first nobody goes before
+ * another, so the oldest due day decides.
+ */
+function addCustomers(config) {
+  config.customers = [
+    { price: { 0: 24, 6: 19 }, late: 4, missing: 16 }, // the supermarket fines every late pack
+    { price: { 0: 31, 6: 25 }, late: 0.5, missing: 4 }, // cafés pay well and wait
+    { price: { 0: 25, 6: 20 }, late: 1, missing: 8 },
+  ];
+  config.site.rank = [1, 1, 1];
+}
+
+/**
  * Stage 6: the customers, suppliers and breakdowns of a month nobody knows beforehand. The plan has only a
  * forecast, which is right on average; the real orders come in a few days ahead. Lines no longer stop after
  * so many running hours: the breakdown is drawn too, so that every plan meets the same one.
@@ -339,6 +356,7 @@ function addWorld(config, addOrder) {
     gapFrom: 1, // the first week is calm
     stops: 1,
     missed: 1,
+    ...(config.customers && { customers: [45, 25, 30] }), // percent of the orders
   };
   return withWorld(config, drawWorld(dial, 1));
 }

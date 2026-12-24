@@ -3,6 +3,7 @@ import { chainOf } from "../engine/chain.js";
 import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
+import { customerName } from "./customers.js";
 import { button, iconButton } from "./dom.js";
 import { DAY, money, percent, timestamp } from "./format.js";
 import { daySelect, note, pageHeading, sheet, table, tableRow } from "./parts.js";
@@ -183,7 +184,7 @@ function chainSheet() {
           `<option value="${id}"${id === sale.id ? " selected" : ""}>${id} · ${formatNumber(q)} ${UNITS[m]} · ${dayCode(d)}</option>`,
       )
       .join("")}</select></div>` +
-      `<div class="path chain"><section><h4>Customer</h4><div><div class="node"><span>${sale.id}</span><b>${formatNumber(sale.q)} ${unit}</b><small>${MATERIAL_NAMES[sale.m]}</small><small>due ${dayCode(sale.d)}</small></div></div></section>` +
+      `<div class="path chain"><section><h4>${state.config.customers ? customerName(sale) : "Customer"}</h4><div><div class="node"><span>${sale.id}</span><b>${formatNumber(sale.q)} ${unit}</b><small>${MATERIAL_NAMES[sale.m]}</small><small>due ${dayCode(sale.d)}</small></div></div></section>` +
       steps
         .map(
           ({ name, list }) =>
@@ -206,15 +207,19 @@ function chainSheet() {
 
 /** What stands in the game and what a real SAP system also holds. */
 const DATA = [
-  ["Material", "Planning rules, stock, lot size, store size", "Weights, shelf life, sales price"],
+  ["Material", "Planning rules, stock, lot size, store size", "Weights, shelf life"],
   ["Recipe and work steps", "Quantities, line, rate, setup, two versions", "Tools, texts, change history"],
   ["Lines", "Hours, weekends, days out", "Holidays, single machines, shift teams"],
   ["Suppliers", "Two per bought material: price, lead time, dates, share", "Names, contracts, addresses"],
-  ["Customers", "Orders with quantity and due date", "Names, addresses, priorities, invoices"],
+  [
+    "Customers",
+    "Orders with quantity and due date; in Who comes first also price, fees and turn",
+    "Addresses, contracts, credit, invoices",
+  ],
   ["Orders", "Number, dates, status, the demand it is for", "Papers, confirmations by hand"],
   ["Stock movements", "Every one, with time and order", "Storage bins, booking documents"],
   ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
-  ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers, margins"],
+  ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers"],
   ["People", "How many are there", "Names, skills, holidays"],
 ];
 

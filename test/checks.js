@@ -606,7 +606,7 @@ function checkWorld(run, { sales, gaps, stops }) {
   const byId = (list) => new Map(list.map((sale) => [sale.id, sale]));
   const heard = run.sales.filter(({ id }) => id.startsWith("SO-W"));
   assert.deepEqual(
-    byId(heard.map(({ id, known: t, m, d, q }) => ({ id, t, m, d, q }))),
+    byId(heard.map(({ id, known: t, m, d, q, c }) => ({ id, t, m, d, q, ...(c !== undefined && { c }) }))),
     byId(sales),
     "other customer orders than the world has",
   );

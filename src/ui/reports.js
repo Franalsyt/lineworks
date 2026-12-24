@@ -31,6 +31,7 @@ import { studySheet } from "./policies.js";
 import { causesPart, resultSheet } from "./review.js";
 import { saleLink } from "./sale.js";
 import { costSheet } from "./costs.js";
+import { customerName, customerSheet } from "./customers.js";
 import { moneyChange } from "./bill.js";
 import { boardSheets } from "./board.js";
 import { daysText } from "./progress.js";
@@ -42,12 +43,13 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
   const mixed = state.config.mats.length > 6;
-  const { site } = state.config;
+  const { site, customers } = state.config;
   return `<div id="lateOrders"${mixed ? ' class="mixed"' : ""}>${sheet(
     "Late customer orders",
     table(
       [
         "Customer order",
+        ...(customers ? ["Customer"] : []),
         "Due",
         ...(mixed ? ["Product"] : []),
         "Ordered",
@@ -60,6 +62,7 @@ export function lateOrdersSheet() {
         const order = makerOf(sale, state.run);
         return tableRow([
           "<b>" + saleLink(sale.id) + "</b>",
+          ...(customers ? [customerName(sale)] : []),
           button("jump:" + sale.d, dayCode(sale.d), "link", "Go to " + dayCode(sale.d)),
           ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
@@ -240,7 +243,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + costSheet();
+  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + customerSheet() + costSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -540,13 +543,14 @@ export function compareView() {
     measures.splice(1, 0, ...products);
   }
   const { site } = state.config;
+  const isMoney = (key) => ["siteCost", "cost", "revenue", "margin"].includes(key);
   if (site) {
     // The money comes right after the promises, not at the end of a long list.
-    const [cost] = measures.splice(
+    const cost = measures.splice(
       measures.findIndex(([, key]) => key === "siteCost"),
-      1,
+      3, // with the sales and the margin, if there are any
     );
-    measures.splice(measures.findLastIndex(([, key]) => key.startsWith("service")) + 1, 0, cost);
+    measures.splice(measures.findLastIndex(([, key]) => key.startsWith("service")) + 1, 0, ...cost);
   }
   let html = pageHeading(
     "Compare runs",
@@ -561,7 +565,7 @@ export function compareView() {
         // With a dock the change is that of the figures as they read.
         const read = (value) => (site ? Math.round(value * 10) / 10 : value);
         const change =
-          site && ["siteCost", "cost"].includes(key)
+          site && isMoney(key)
             ? euroGap(current[key], baseline[key])
             : read(read(current[key]) - read(baseline[key]));
         const share = key.startsWith("service");
@@ -569,14 +573,21 @@ export function compareView() {
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : key === "siteCost"
+            : site && key !== "cost" && isMoney(key)
               ? moneyChange(change)
               : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
         return tableRow([
           name,
           baseline[key] === undefined ? "—" : format(baseline[key]),
           "<b>" + format(current[key]) + "</b>",
-          chip(text, !change || neutral ? "" : change > 0 == share ? "ok" : "warn"),
+          chip(
+            text,
+            !change || neutral
+              ? ""
+              : change > 0 == (share || ["revenue", "margin"].includes(key))
+                ? "ok"
+                : "warn",
+          ),
         ]);
       }),
     ),

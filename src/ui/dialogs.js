@@ -3,6 +3,7 @@ import { costPane } from "./costs.js";
 import { saleDialog, saleLink } from "./sale.js";
 import { orderStatus } from "../engine/prepare.js";
 import {
+  CUSTOMER_NAMES,
   ELEMENT_NAMES,
   LINE_NAMES,
   MATERIALS,
@@ -22,6 +23,7 @@ import {
   percent,
   quantity,
   shortTime,
+  signedMoney,
   stateWords,
   timestamp,
 } from "./format.js";
@@ -174,6 +176,12 @@ function goalReachedDialog() {
       tableRow(["Total cost", money(before.siteCost), `<b class="${tone}">${money(now.siteCost)}</b>`]),
     );
   }
+  if (now.margin != null && before.margin != null) {
+    const tone = now.margin > before.margin ? "good" : "bad";
+    rows.push(
+      tableRow(["Margin", signedMoney(before.margin), `<b class="${tone}">${signedMoney(now.margin)}</b>`]),
+    );
+  }
   const next = state.scene + 1 < SCENARIO_NAMES.length;
   openDialog(
     "Goal reached",
@@ -210,6 +218,7 @@ export function goalDialog(reached = false) {
     "Every batch of blend waits for a test in its tank, and one in five fails. One bottle in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
     "On D10 and D11 the customer truck does not come. Find out what stops next, and what helps more: a second truck or more storage?",
     "Customers order a few days ahead, and the supplier of empty bottles stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
+    "The month of the last scenario, now with three customers. The supermarket fines every late pack, cafés pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Watch the margin, and check whether the order of customers matters more than having enough bottles.",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -349,6 +358,10 @@ export function elementDialog(index = -1) {
       "",
       choices.map(String),
     );
+  }
+  if (type === 0 && state.draft.customers) {
+    state.editing.c ??= 0;
+    html += selectField("Customer", "edit.c", CUSTOMER_NAMES);
   }
   html +=
     selectField(type === 2 ? "Issue date" : "Due date", "edit.d", DAY_LABELS) +

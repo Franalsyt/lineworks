@@ -7,7 +7,7 @@ import { clone, formatNumber } from "../engine/util.js";
 import { drawWorld, withWorld } from "../engine/world.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
-import { DAY, DAY_LABELS, money } from "./format.js";
+import { DAY, DAY_LABELS, money, signedMoney } from "./format.js";
 import {
   adoptGame,
   currentGame,
@@ -132,7 +132,7 @@ function startBuffer(mat) {
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
-    if (path === "edit.m") {
+    if (["edit.m", "edit.c"].includes(path)) {
       value = Number(value);
     }
     writePath({ edit: state.editing }, path, value);
@@ -143,7 +143,7 @@ export function applyField(path, value) {
       elementDialog(-2);
     }
   } else {
-    if (path.endsWith(".out")) {
+    if (path.endsWith(".out") || path.startsWith("site.rank.")) {
       value = Number(value);
     }
     writeDraft(path, value);
@@ -433,7 +433,12 @@ export function handleAction(command) {
     openDialog(
       title,
       pane(statRow("28-day run", format(kpi[key])) + statRow("Baseline", format(state.baseRun.kpi[key]))) +
-        (isPurchases ? pane(statRow("Total cost of the run", money(kpi.siteCost))) : "") +
+        (isPurchases
+          ? pane(
+              statRow("Total cost of the run", money(kpi.siteCost)) +
+                (kpi.margin === undefined ? "" : statRow("Margin", signedMoney(kpi.margin))),
+            )
+          : "") +
         "<p>" +
         [
           formatNumber(kpi.ontime) +
@@ -515,6 +520,9 @@ export function handleAction(command) {
       return;
     }
     const before = state.draft.orders[position];
+    if (order.type !== 0) {
+      delete order.c; // only a customer order has a customer
+    }
     if (before && order.m !== before.m) {
       delete order.vendor;
       delete order.price;

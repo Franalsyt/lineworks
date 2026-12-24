@@ -129,6 +129,9 @@ export const ELEMENT_NAMES = [
   "Process order",
 ];
 
+/** Who buys, by their place in config.customers. An order without a customer belongs to the first. */
+export const CUSTOMER_NAMES = ["Supermarket", "Cafés", "Wholesaler"];
+
 export const SCENARIO_NAMES = [
   "Sandbox",
   "Rush order",
@@ -139,4 +142,5 @@ export const SCENARIO_NAMES = [
   "Batch and quality",
   "Missed pickup",
   "Plan the month",
+  "Who comes first",
 ];

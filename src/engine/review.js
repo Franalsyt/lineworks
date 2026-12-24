@@ -1,5 +1,5 @@
 import { MATERIALS } from "./catalog.js";
-import { costs } from "./costs.js";
+import { costs, customerBill } from "./costs.js";
 import { arrivalAfter } from "./site.js";
 import { hashText, minus, round6, sum } from "./util.js";
 
@@ -171,6 +171,11 @@ export function scorecard(run) {
       people: round6(kpi.noCrew ?? 0),
       blocked: round6(kpi.blocked),
     },
+    ...(kpi.revenue !== undefined && {
+      revenue: kpi.revenue,
+      margin: round6(kpi.revenue - sum(Object.values(lines), (amount) => amount)),
+      customers: customerBill(run).map(({ late, revenue, fees }) => ({ late, revenue, fees })),
+    }),
     world: worldCode(run.config),
   };
 }

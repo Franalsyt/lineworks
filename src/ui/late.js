@@ -1,5 +1,5 @@
 // Why a customer order is late: which job was to fill it, and what held up that job's line.
-import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
+import { CUSTOMER_NAMES, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { arrivalAfter } from "../engine/site.js";
 import { dayCode, sum } from "../engine/util.js";
 import { truckName } from "./dock.js";
@@ -35,6 +35,26 @@ const LOST = {
 const lastChance = (sale, { config, des }) =>
   des.pickups.findLast(({ leave }) => arrivalAfter(leave, config.site.delivery) < (sale.d + 1) * DAY) ?? null;
 
+/** The customer who got most of the packs instead, because its turn is earlier though its order is due later. */
+function servedFirst(sale, truck, { config, des, rules, sales }) {
+  const { rank } = rules.findLast(({ t }) => t <= truck.leave).config.site;
+  if (!config.customers || !rank) {
+    return null;
+  }
+  const buyer = new Map(sales.map((other) => [other.id, other]));
+  const got = config.customers.map(() => 0);
+  for (const { kind, t, items } of des.trucks) {
+    for (const { m, q, sale: id } of kind === "Outbound" && t <= truck.leave ? items : []) {
+      const { c = 0, d } = buyer.get(id) ?? sale;
+      if (m === sale.m && d >= sale.d && rank[c] < rank[sale.c ?? 0]) {
+        got[c] += q;
+      }
+    }
+  }
+  const most = got.indexOf(Math.max(...got));
+  return sum(got, (q) => q) >= sale.late / 2 ? "The packs went to " + CUSTOMER_NAMES[most] + " first" : null;
+}
+
 /** What that truck did wrong, if most of the late packs were on the site when it left; else null. */
 function leftBehind(sale, truck, run) {
   const { des, sales } = run;
@@ -65,7 +85,7 @@ function leftBehind(sale, truck, run) {
  */
 export function lateReason(sale, order, run) {
   const truck = run.config.site ? lastChance(sale, run) : null;
-  const left = truck && leftBehind(sale, truck, run);
+  const left = truck && (servedFirst(sale, truck, run) ?? leftBehind(sale, truck, run));
   if (left) {
     return left;
   }

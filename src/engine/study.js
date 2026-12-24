@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS } from "./catalog.js";
+import { CUSTOMER_NAMES, ELEMENT_NAMES, LINE_NAMES, MATERIALS, UNITS } from "./catalog.js";
 import { runFactory } from "./simulate.js";
 import { clone, formatNumber, hashText, sum, times } from "./util.js";
 import { drawWorld, withWorld } from "./world.js";
@@ -72,7 +72,7 @@ function otherPlant(base, plan) {
   };
   const siteOf = ({ site }) =>
     site && {
-      ...without(site, "forklifts"),
+      ...without(without(site, "forklifts"), "rank"),
       repair: without(site.repair, "teams"),
       pickup: without(site.pickup, "missed"),
     };
@@ -86,6 +86,7 @@ function otherPlant(base, plan) {
     ) ??
     (differ(({ plant }) => without(plant, "crew")) ? "cleaning or the people per line differ" : null) ??
     (differ(({ quality }) => without(quality, "most", "least")) ? "the rules for quality differ" : null) ??
+    (differ(({ customers }) => customers) ? "the prices and fees of the customers differ" : null) ??
     (differ(siteOf) ? "the dock, the trucks or the prices differ" : null) ??
     (differ(({ world }) => world?.dial) ? "the customers and suppliers they are drawn from differ" : null)
   );
@@ -171,6 +172,7 @@ export function describePlan(base, plan) {
     ["Smallest batch:", ({ quality }) => quality?.least],
     ["Forklifts:", ({ site }) => site?.forklifts],
     ["Technicians:", ({ site }) => site?.repair.teams],
+    ...CUSTOMER_NAMES.map((who, c) => [`${who}: turn`, ({ site }) => site?.rank?.[c]]),
   ];
   counted.forEach(([what, read]) => compare(what, read(plan), read(base)));
   return texts;
@@ -318,11 +320,12 @@ export function paired(differences, good = 1) {
   };
 }
 
-/** Only these three get a verdict. `small`: a true difference below it does not matter. */
+/** Only these get a verdict, `margin` where customers have prices. `small`: a true difference below it does not matter. */
 export const MEASURES = {
   service: { good: 1, small: () => 1 }, // points
   value: { good: -1, small: (mean) => 0.02 * mean },
   cost: { good: -1, small: (mean) => 0.01 * mean },
+  margin: { good: 1, small: (mean) => 0.01 * Math.abs(mean) },
 };
 
 export const VERDICTS = {
@@ -388,11 +391,16 @@ function results(plans) {
   };
 }
 
+/** The measures that these cards hold. */
+export const measuresOf = ([card]) =>
+  Object.keys(MEASURES).filter((measure) => measure !== "margin" || card?.margin !== undefined);
+
 /** Per measure the paired differences of two lists of cards from the same futures, and the verdict. */
 export function against(before, now) {
   const mean = average(before);
   return Object.fromEntries(
-    Object.entries(MEASURES).map(([measure, { good }]) => {
+    measuresOf(before).map((measure) => {
+      const { good } = MEASURES[measure];
       const pair = paired(
         now.map((card, k) => card[measure] - before[k][measure]),
         good,
@@ -464,7 +472,7 @@ function range({ mean, low, high, n }, write) {
  * each a text, `why` empty when nothing changed. base and plan: { name, cards }.
  */
 export function explain(base, plan) {
-  const { service, value, cost } = against(base.cards, plan.cards);
+  const { service, value, cost, margin } = against(base.cards, plan.cards);
   if (service.n < LEAST) {
     const few = VERDICTS.few + ".";
     return { service: few, why: "", value: few, cost: few };
@@ -475,6 +483,7 @@ export function explain(base, plan) {
     why: whyText(before, now, service.low > 0 || service.high < 0),
     value: valueText(value, before, now),
     cost: costText(cost, before, now),
+    ...(margin && { margin: marginText(margin, before, now) }),
   };
 }
 
@@ -525,6 +534,18 @@ function valueText(pair, before, now) {
     ? ` The largest change: ${euro(group.by)} ${group.by < 0 ? "less" : "more"} in ${GROUPS[group.key]}.`
     : "";
   return `${start} ${range(pair, euro)}${isOpen(pair) ? "." : ""}${most}`;
+}
+
+/** Sales less all costs, and the customer whose late packs changed most. */
+function marginText(pair, before, now) {
+  const { mean } = pair;
+  const start =
+    `The margin is ${euro(mean)} ${mean < 0 ? "lower" : "higher"}: ` +
+    `${euro(now.margin)} instead of ${euro(before.margin)}. ${range(pair, euro)}${isOpen(pair) ? "." : ""}`;
+  const late = ({ customers }) => customers.map((customer) => customer.late);
+  const [first, second] = changes(late(before), late(now));
+  const packs = ({ key, by }) => `${CUSTOMER_NAMES[key]} ${whole(by)} ${by < 0 ? "fewer" : "more"}`;
+  return first ? `${start} Late packs: ${packs(first)}${second ? ", " + packs(second) : ""}.` : start;
 }
 
 function costText(pair, before, now) {
