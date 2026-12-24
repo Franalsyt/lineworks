@@ -463,3 +463,5 @@ dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-spa
 @media(max-width:480px){dialog.future :is(td,th){font-size:.84rem;padding:8px 5px}.months td:first-child{min-width:96px;white-space:normal}}
 #nearby h3{margin:18px 0 8px}#nearby :is(th,td){padding:9px 8px}#nearby td:first-child{white-space:normal}
 @media(max-width:480px){#nearby :is(th,td){padding:8px 4px;font-size:.78rem;white-space:normal}}
+.wiki .area{margin-top:18px}.wiki .area h3{margin:0 0 4px}.wiki .entry{padding:0}.wiki .entry summary{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;cursor:pointer;list-style:none}.wiki .entry summary b{font-weight:600}.wiki .entry summary small{display:block;color:var(--faint);margin-top:2px}.wiki .entry p{margin:0 0 8px}.wiki .entry .row{gap:12px;flex-wrap:wrap;justify-content:flex-start;margin:4px 0 14px}.wiki .entry a{color:var(--green);font-size:.87rem}.wiki [hidden]{display:none}
+.spot{outline:3px solid var(--green);outline-offset:4px;border-radius:9px}

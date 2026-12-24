@@ -1238,3 +1238,57 @@ test("the choices after a missed truck can be checked from almost equal starts",
   assert.match(text, /Best on average: Both/);
   await app.healthy("nearby starts");
 });
+
+test("every function in the list leads to its place, from the scenario it needs", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.press("wiki");
+    const ids = await app.page.evaluate(() =>
+      [...document.querySelectorAll('[data-action^="wikiShow:"]')].map(({ dataset }) => dataset.action),
+    );
+    assert.ok(ids.length >= 30);
+    for (const id of ids) {
+      await app.page.evaluate(() =>
+        document.querySelectorAll(".spot").forEach((e) => e.classList.remove("spot")),
+      );
+      await app.press("wiki");
+      await app.press(id);
+      const spot = await app.page.evaluate(() => {
+        const element = document.querySelector(".spot");
+        const box = element?.getBoundingClientRect();
+        const dialog = document.querySelector("dialog[open]");
+        const seen = box && box.width > 0 && box.bottom > 0 && box.top < innerHeight;
+        return { seen, covered: !!dialog && !dialog.contains(element) };
+      });
+      assert.deepEqual(spot, { seen: true, covered: false }, `${id} at ${width}`);
+      await app.close();
+    }
+    await app.healthy("all functions at " + width);
+  }
+});
+
+test("the list of functions can be searched, and asks before a changed game is left", async (t) => {
+  const app = await open(t);
+  await app.close();
+  await app.press("wiki");
+  await app.page.fill("#wikiFind", "md04");
+  const names = await app.page.locator(".entry:visible summary b").allInnerTexts();
+  assert.deepEqual(names, ["Stock ledger", "Which demand an order is for"]);
+  await app.page.fill("#wikiFind", "zzz");
+  assert.ok(await app.page.locator("#wikiNone").isVisible());
+  await app.close();
+  await app.press("materials");
+  await app.press("choose:1");
+  await app.press("pick:mats.1.lot:FX");
+  await app.press("wiki");
+  await app.press("wikiShow:dock");
+  assert.match(await app.dialog(), /Leave Sandbox\?[^]*in Missed pickup/);
+  await app.press("wikiGo:dock");
+  assert.equal(await app.page.locator("#site.spot").count(), 1);
+  await app.scene(8);
+  await app.press("wiki");
+  await app.press("wikiShow:firm"); // also where the plan drops the order on a later day
+  assert.equal(await app.page.locator('dialog [data-action^="firm:"].spot').count(), 1);
+  await app.healthy("a function in another scenario");
+});

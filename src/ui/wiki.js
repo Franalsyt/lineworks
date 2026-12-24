@@ -1,0 +1,614 @@
+import { SCENARIO_NAMES } from "../engine/catalog.js";
+import { ICONS } from "./icons.js";
+import { button, byId, dialogEl } from "./dom.js";
+import { confirmDialog, dialogActions, openDialog, toast } from "./dialogs.js";
+import { note } from "./parts.js";
+import { state } from "./state.js";
+
+/** The SAP courses on page 8 of the plan. */
+const LEARNING = "https://learning.sap.com/courses/";
+const COURSES = {
+  processes: [
+    "S42010 Production planning processes",
+    "exploring-business-processes-in-sap-s-4hana-production-planning",
+  ],
+  discrete: [
+    "S42020 Discrete shop floor control",
+    "exploring-business-processes-in-sap-s4-hana-discrete-shopfloor-control",
+  ],
+  process: [
+    "S42025 Process shop floor control",
+    "exploring-business-processes-in-sap-s4-hana-process-shopfloor-control",
+  ],
+  data: [
+    "S42100 Manufacturing master data",
+    "exploring-basic-data-for-manufacturing-and-product-management-in-sap-s-4hana",
+  ],
+  planning: ["S42220 Production planning", "exploring-production-planning-in-sap-s-4hana"],
+  ppds: [
+    "S42240 Advanced planning with PP/DS",
+    "exploring-advanced-production-planning-with-sap-s-4hana-pp-ds",
+  ],
+  capacity: ["S42300 Capacity planning", "exploring-the-capacity-planning-in-sap-s-4hana"],
+  orders: ["Manage production orders", "manage-production-orders-in-sap-s-4hana-manufacturing"],
+};
+
+const field = (path) => `[data-key="${path}"]`;
+const pick = (path) => `[data-action^="pick:${path}:"]`;
+const firstOrder = { click: '#proposals [data-action^="order:"]' };
+
+/** What a function needs, and the first scenario that has it. */
+const NEEDS = {
+  cleaning: [5, ({ cleaning }) => cleaning],
+  quality: [6, ({ quality }) => quality],
+  site: [7, ({ site }) => site],
+  world: [8, ({ world }) => world],
+};
+
+/**
+ * Every function: its name in the game and in SAP, the classic transaction, what it does here and what to try.
+ * `go` are the presses that lead to it and `at` the places to light up, the first one that is there. A place is
+ * a selector, or "=" and the beginning of a heading.
+ */
+export const AREAS = [
+  [
+    "Master data",
+    [
+      {
+        id: "bom",
+        name: "Recipe and work steps",
+        sap: "Bill of material and routing",
+        code: "CS03, CA03",
+        text: "What goes into one bottle or pack, which line makes it and how fast.",
+        play: "Halve the rate of the filler, run MRP and see how many packs become late.",
+        course: "data",
+        go: ["recipe:1"],
+        at: ["#recipe"],
+      },
+      {
+        id: "version",
+        name: "Production version",
+        sap: "Production version",
+        code: "C223",
+        text: "One valid pair of recipe and work steps, with its dates and lot sizes.",
+        play: "Let the version end on day 10. Orders after that date find no valid version.",
+        course: "data",
+        go: ["recipe:1"],
+        at: [field("mats.1.version"), "#recipe"],
+      },
+      {
+        id: "workcenter",
+        name: "Line hours",
+        sap: "Work center and available capacity",
+        code: "CR03",
+        text: "The hours each line is open per day, weekend work and days out of service.",
+        play: "Take one hour after another from the filler. Little happens at first, then most packs are late.",
+        course: "capacity",
+        go: ["tab:2", "line:1"],
+        at: [field("shifts.1.hours")],
+      },
+    ],
+  ],
+  [
+    "Demand",
+    [
+      {
+        id: "demand",
+        name: "Customer orders, forecast and reservations",
+        sap: "Sales orders, planned independent requirements, reservations",
+        code: "VA01, MD61, MB21",
+        text: "Everything the plant has to deliver or set aside, day by day.",
+        play: "Add an order of 200 packs for tomorrow, then replan.",
+        course: "planning",
+        go: ["tab:1", "otype:0"],
+        at: ['[data-action="new"]'],
+      },
+      {
+        id: "consumption",
+        name: "Orders use up the forecast",
+        sap: "Forecast consumption",
+        code: "MM02, view MRP 3",
+        text: "A customer order takes the place of forecast near its date, so the same need is not planned twice.",
+        play: "Set both to 3 days and run MRP: the plan buys less, and as many packs are on time.",
+        course: "planning",
+        go: ["choose:0"],
+        at: [field("mats.0.back"), pick("mats.0.mrp")],
+      },
+    ],
+  ],
+  [
+    "Material planning",
+    [
+      {
+        id: "mrp",
+        name: "Run MRP",
+        sap: "Material requirements planning",
+        code: "MD01N",
+        text: "Turns demand and stock into proposals: what to buy or make, how much and when.",
+        play: "Change any input and press it. The whole plan and the 28 days are worked out again.",
+        course: "processes",
+        go: [],
+        at: ["#run"],
+      },
+      {
+        id: "type",
+        name: "By demand or by reorder point",
+        sap: "MRP types PD and VB",
+        code: "MM02, view MRP 1",
+        text: "PD plans for each need. VB orders when stock falls to a level you set.",
+        play: "Switch Empty bottle to VB and compare its stock.",
+        course: "planning",
+        go: ["choose:4"],
+        at: [pick("mats.4.mrp")],
+      },
+      {
+        id: "master",
+        name: "Weekly master plan",
+        sap: "Master production scheduling",
+        code: "MD43",
+        text: "You set how much is made each week. A week that has begun is frozen.",
+        play: "Choose M0 · Weekly for the orange pack, then Same every week.",
+        course: "planning",
+        go: ["choose:0"],
+        at: [pick("mats.0.mrp")],
+      },
+      {
+        id: "buffer",
+        name: "Buffer with three zones",
+        sap: "Demand-driven replenishment",
+        code: "",
+        text: "Orders whenever stock, plus what is on order, minus needs, falls into the yellow zone. The code DD is the game's own.",
+        play: "Choose DD · Buffer for Empty bottle and compare it over 10 futures.",
+        needs: "world",
+        go: ["choose:4"],
+        at: [pick("mats.4.mrp")],
+      },
+      {
+        id: "lot",
+        name: "Lot size",
+        sap: "Lot-sizing procedures EX and FX",
+        code: "MM02, view MRP 1",
+        text: "Make exactly what is needed, or always the same quantity.",
+        play: "Fill bottles in lots of 1,440 and watch the rack behind the filler.",
+        course: "planning",
+        go: ["choose:1"],
+        at: [pick("mats.1.lot")],
+      },
+      {
+        id: "safety",
+        name: "Safety stock",
+        sap: "Safety stock",
+        code: "MM02, view MRP 2",
+        text: "Stock the plan keeps back for surprises.",
+        play: "Set it to 2,000 in the Sandbox: the plan buys more, but no more packs are on time. Stock only pays if surprises come.",
+        course: "planning",
+        go: ["choose:1"],
+        at: [field("mats.1.ss"), pick("mats.1.mrp")],
+      },
+      {
+        id: "ledger",
+        name: "Stock ledger",
+        sap: "Stock/requirements list",
+        code: "MD04",
+        text: "For one material: every need and every receipt by date, and what is left.",
+        play: "Find the day with the least stock, and the receipt that ends it.",
+        course: "processes",
+        go: ["ledger:1"],
+        at: ["#report .sheet"],
+      },
+    ],
+  ],
+  [
+    "Buying",
+    [
+      {
+        id: "source",
+        name: "Suppliers, prices and lead times",
+        sap: "Source list and purchasing info record",
+        code: "ME01, ME11",
+        text: "Who may deliver, from when to when, at what price and how fast.",
+        play: "Give supplier A a delay of 5 days that the plan does not know about.",
+        course: "processes",
+        go: ["choose:4"],
+        at: ["#source"],
+      },
+      {
+        id: "quota",
+        name: "Split between suppliers",
+        sap: "Quota arrangement",
+        code: "MEQ1",
+        text: "Shares every purchase between the suppliers.",
+        play: "Choose Split and compare the purchase spend: supplier B is dearer.",
+        course: "processes",
+        go: ["choose:4"],
+        at: [field("mats.4.allocation"), "#source"],
+      },
+      {
+        id: "makebuy",
+        name: "Make or buy",
+        sap: "Procurement types E, F and X",
+        code: "MM02, view MRP 2",
+        text: "Make it yourself, buy it, or allow both.",
+        play: "Set Filled bottle to X and prefer buying. Blocked time falls and the purchase spend nearly doubles.",
+        course: "processes",
+        go: ["choose:1"],
+        at: [field("mats.1.source")],
+      },
+    ],
+  ],
+  [
+    "Orders",
+    [
+      {
+        id: "release",
+        name: "Place and release by hand",
+        sap: "Convert planned orders and release production orders",
+        code: "CO40, CO02",
+        text: "By hand, no purchase arrives and no job runs until you say so.",
+        play: "Set production orders to By hand, run MRP and release only what you want.",
+        course: "orders",
+        go: ["tab:3"],
+        at: ['[data-action^="manual:make"]'],
+      },
+      {
+        id: "firm",
+        name: "Fix an order",
+        sap: "Firming",
+        code: "MD12",
+        text: "Fix receipt keeps the quantity and the date of an order when you plan again.",
+        play: "Fix the order shown here, change demand and run MRP. The order stays.",
+        course: "planning",
+        go: ["tab:3", { ...firstOrder, until: 'dialog [data-action^="firm:"]' }],
+        at: ['dialog [data-action^="firm:"]', "dialog .heading"],
+      },
+      {
+        id: "pegging",
+        name: "Which demand an order is for",
+        sap: "Pegging",
+        code: "MD04, order report",
+        text: "Follows each supply to the customer orders and forecasts it covers.",
+        play: "Open an order and see which customer waits if it is late.",
+        course: "ppds",
+        go: ["tab:3", firstOrder],
+        at: ["=For which demand", "dialog .pane"],
+      },
+      {
+        id: "replan",
+        name: "Replan during the run",
+        sap: "MRP with firm orders and work in progress",
+        code: "MD01N",
+        text: "Plans again from the clock. What has happened stays as it was.",
+        play: "Stop the clock on day 5 at 10:00, add an urgent order and replan.",
+        course: "ppds",
+        go: [],
+        at: ["#replan"],
+      },
+    ],
+  ],
+  [
+    "Scheduling",
+    [
+      {
+        id: "board",
+        name: "Schedule board",
+        sap: "Planning board",
+        code: "CM25",
+        text: "What each line does, hour by hour. Move a job and see which customers gain or lose.",
+        play: "Move the second job of the filler to the front.",
+        course: "ppds",
+        go: ["view:1"],
+        at: ["=Schedule board"],
+      },
+      {
+        id: "rule",
+        name: "Which job goes first",
+        sap: "Dispatching and sequencing rules",
+        code: "CM25",
+        text: "The rule that puts waiting jobs in order.",
+        play: "Change the rule and read who gets their packs earlier.",
+        course: "ppds",
+        go: ["view:1"],
+        at: ["select[data-rule]"],
+      },
+      {
+        id: "optimize",
+        name: "Compare plans",
+        sap: "Scheduling heuristics, a small version",
+        code: "",
+        text: "Plays several rules and a short search, and lists the results.",
+        play: "Press it. These are single runs, so a small lead can be luck.",
+        course: "ppds",
+        go: ["view:1"],
+        at: ['[data-action="comparePlans"]'],
+      },
+      {
+        id: "load",
+        name: "Load against hours",
+        sap: "Capacity evaluation",
+        code: "CM01",
+        text: "Hours planned against hours open, per line and day.",
+        play: "Find the busiest line and its busiest day.",
+        course: "capacity",
+        go: ["view:1"],
+        at: ["=Capacity"],
+      },
+      {
+        id: "cleaning",
+        name: "Cleaning between flavours",
+        sap: "Sequence-dependent setup",
+        code: "",
+        text: "Changing from orange to lemon costs more or less time, depending on the order of jobs.",
+        play: "Change the rule to Same flavour first: cleaning takes about a third of the time.",
+        course: "ppds",
+        needs: "cleaning",
+        go: ["view:1"],
+        at: ["select[data-rule]"],
+      },
+    ],
+  ],
+  [
+    "Batches and quality",
+    [
+      {
+        id: "batch",
+        name: "Test, hold or release a batch",
+        sap: "Inspection lot and usage decision",
+        code: "QA32, QA11",
+        text: "Each batch of blend waits for its test. A held batch is not used.",
+        play: "Hold the next batch and watch the filler run dry.",
+        course: "process",
+        needs: "quality",
+        go: ["view:1"],
+        at: ["=Batches of blend"],
+      },
+      {
+        id: "trace",
+        name: "Where a batch went",
+        sap: "Batch where-used list",
+        code: "MB56",
+        text: "From one batch of blend to the bottles, packs and customer orders that hold it.",
+        play: "Let the plant run to day 6, then press Where it went.",
+        course: "process",
+        needs: "quality",
+        go: ["view:1"],
+        at: ['#report [data-action^="trace:"]', "=Batches of blend"],
+      },
+      {
+        id: "qstock",
+        name: "Stock in quality",
+        sap: "Quality inspection stock",
+        code: "MMBE",
+        text: "It is in the building, but production may not use it before its release.",
+        play: "Move all empty bottles to In quality and keep them on hold: the plan buys new ones.",
+        course: "data",
+        go: ["choose:4"],
+        at: ["#stock"],
+      },
+    ],
+  ],
+  [
+    "Costs",
+    [
+      {
+        id: "costing",
+        name: "Cost of an order",
+        sap: "Order costing and variances",
+        code: "CO03, cost analysis",
+        text: "What each production order really cost against its standard.",
+        play: "Open the order furthest above standard and find the reason.",
+        course: "orders",
+        needs: "site",
+        go: ["view:1"],
+        at: ["#costs"],
+      },
+    ],
+  ],
+  [
+    "Logistics and maintenance",
+    [
+      {
+        id: "dock",
+        name: "Dock, trucks and rented storage",
+        sap: "Shipping and warehouse basics",
+        code: "VL10A",
+        text: "Pallets need a place on the dock, a forklift and a truck before they leave.",
+        play: "Go to day 10, when the truck stays away, and compare what would help.",
+        needs: "site",
+        go: ["view:1"],
+        at: ["#site"],
+      },
+      {
+        id: "service",
+        name: "Planned service of a line",
+        sap: "Preventive maintenance",
+        code: "IP10, IW31",
+        text: "A line stops for repair after a number of hours. A service in time starts the count again.",
+        play: "Stop the clock in a quiet hour and press Service now. You see the effect before you apply it.",
+        needs: "site",
+        go: ["view:1"],
+        at: ['#site [data-action^="service:"]', "=Repairs"],
+      },
+    ],
+  ],
+  [
+    "Month planning",
+    [
+      {
+        id: "months",
+        name: "Six months ahead",
+        sap: "Sales and operations planning, rough-cut capacity",
+        code: "MC81, or SAP IBP",
+        text: "Checks six months against lines, people and power, without a run.",
+        play: "Raise month 3 until something becomes the limit.",
+        course: "capacity",
+        needs: "world",
+        go: ["tab:1", "months"],
+        at: ["dialog .scroll"],
+      },
+    ],
+  ],
+  [
+    "Only in the game",
+    [
+      {
+        id: "futures",
+        name: "Which plan is better?",
+        text: "Plays your plans in the same 10, 20 or 30 futures and says if the difference is clear.",
+        play: "Keep a plan, change one rule, run MRP and press Play.",
+        needs: "world",
+        go: ["view:3"],
+        at: ["#study"],
+      },
+      {
+        id: "checkpoint",
+        name: "Checkpoints",
+        text: "Saves the exact state of the plant, so you can try two decisions from the same moment.",
+        play: "Save one, decide, look at the result, restore it and decide otherwise.",
+        go: ["tab:3"],
+        at: ["#points", '[data-action="savePoint"]'],
+      },
+    ],
+  ],
+];
+
+/** Common production functions of SAP that the game does not have. */
+const MISSING =
+  "Not in the game: availability check (ATP), make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products and phantom assemblies.";
+
+const all = () => AREAS.flatMap(([, list]) => list);
+const lacks = ({ needs }) => (needs && !NEEDS[needs][1](state.config) ? NEEDS[needs][0] : null);
+
+function entryHtml(entry) {
+  const { id, name, sap, code, text, play, course } = entry;
+  const scene = lacks(entry);
+  const words = [name, sap, code, text].join(" ").toLowerCase();
+  const [title, page] = COURSES[course] ?? [];
+  return (
+    `<details class="entry" data-words="${words}"><summary><span><b>${name}</b>${sap ? `<small>${sap}</small>` : ""}</span>${ICONS.ChevronDown}</summary>` +
+    `<p>${text}</p><p><b>Try it:</b> ${play}</p>` +
+    (code ? note("In SAP: " + code) : "") +
+    '<div class="row">' +
+    button("wikiShow:" + id, scene ? "Show me in " + SCENARIO_NAMES[scene] : "Show me", "secondary") +
+    (page ? `<a href="${LEARNING}${page}" target="_blank" rel="noopener">${title}</a>` : "") +
+    "</div></details>"
+  );
+}
+
+let last = null; // the function shown last, open again on the way back
+
+export function wikiDialog() {
+  openDialog(
+    "SAP functions in Lineworks",
+    `<p>${all().length} functions. Open one to read what it does, then let the game show you where it is.</p>` +
+      '<div class="field"><input id="wikiFind" type="search" placeholder="Search, for example MD04 or safety stock" aria-label="Search the functions"></div>' +
+      AREAS.map(
+        ([title, list]) => `<section class="area"><h3>${title}</h3>${list.map(entryHtml).join("")}</section>`,
+      ).join("") +
+      '<p id="wikiNone" hidden>Nothing found.</p>' +
+      note(MISSING) +
+      note(
+        "This is the logic of SAP in a small model, not its screens. The codes are the classic transactions; your system may use Fiori apps.",
+      ) +
+      dialogActions(""),
+    "wide wiki",
+  );
+  byId("wikiFind").addEventListener("input", (event) => filter(event.target.value));
+  const open = last && dialogEl.querySelector(`[data-action="wikiShow:${last}"]`)?.closest("details");
+  if (open) {
+    open.open = true;
+    open.scrollIntoView({ block: "center" });
+  }
+}
+
+function filter(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  let found = 0;
+  for (const area of dialogEl.querySelectorAll(".area")) {
+    const hits = [...area.querySelectorAll(".entry")].filter((entry) => {
+      entry.hidden = !words.every((word) => entry.dataset.words.includes(word));
+      return !entry.hidden;
+    });
+    area.hidden = !hits.length;
+    found += hits.length;
+  }
+  byId("wikiNone").hidden = found > 0;
+}
+
+function placeOf(at) {
+  for (const place of at) {
+    const heading =
+      place[0] === "=" &&
+      [...document.querySelectorAll("h3")].find((h3) => h3.textContent.trim().startsWith(place.slice(1)));
+    const element = place[0] === "=" ? heading?.closest(".sheet") || heading : document.querySelector(place);
+    if (element) {
+      return element.closest(".field") ?? element;
+    }
+  }
+  return null;
+}
+
+/** Opens the first entry of a list, or the first whose dialog holds `until`. */
+function openOne({ click, until }) {
+  for (const { dataset } of [...document.querySelectorAll(click)].slice(0, 20)) {
+    document.querySelector(`[data-action="${dataset.action}"]`)?.click();
+    if (!until || document.querySelector(until)) {
+      return;
+    }
+  }
+}
+
+/** Goes to the place of a function and lights it up for a moment. */
+function show(entry, act) {
+  last = entry.id;
+  dialogEl.close();
+  for (const step of entry.go) {
+    if (step.click) {
+      openOne(step);
+    } else {
+      act(step);
+    }
+  }
+  const place = placeOf(entry.at);
+  if (place) {
+    if (place.tagName === "DETAILS") {
+      place.open = true;
+    }
+    const folded = place.parentElement.closest("details");
+    if (folded) {
+      folded.open = true;
+    }
+    place.scrollIntoView({ block: place.offsetHeight > innerHeight / 2 ? "start" : "center" });
+    place.classList.add("spot");
+    setTimeout(() => place.classList.remove("spot"), 4000);
+  }
+  toast(entry.name, { wiki: "Back to the functions" });
+}
+
+/** True if the action belonged to the list of functions. act() presses a button by its action. */
+export function wikiAction(action, id, act, hasChanges) {
+  const entry = all().find((one) => one.id === id);
+  if (action === "wiki") {
+    wikiDialog();
+  } else if (action === "wikiShow") {
+    const scene = lacks(entry);
+    if (scene == null) {
+      show(entry, act);
+    } else if (hasChanges()) {
+      confirmDialog(
+        "Leave " + SCENARIO_NAMES[state.scene] + "?",
+        `This function is in ${SCENARIO_NAMES[scene]}. Your changes will be lost.`,
+        "wikiGo:" + id,
+        "Leave",
+        button("backup", "Save first", "link"),
+      );
+    } else {
+      wikiAction("wikiGo", id, act, hasChanges);
+    }
+  } else if (action === "wikiGo") {
+    act("sceneNow:" + lacks(entry));
+    show(entry, act);
+  } else {
+    return false;
+  }
+  return true;
+}

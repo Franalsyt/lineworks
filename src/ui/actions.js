@@ -80,6 +80,7 @@ import { firstMiss, siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
 import { download, exportCosts, exportEvents, exportMoves, exportOrders, exportReport } from "./exports.js";
 import { saleDialog } from "./sale.js";
+import { wikiAction } from "./wiki.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
 function isFull() {
@@ -416,6 +417,9 @@ export function handleAction(command) {
     if (!state.playing) {
       togglePlayback();
     }
+    return;
+  }
+  if (wikiAction(action, first, handleAction, hasChanges)) {
     return;
   }
   if (action === "help") {
