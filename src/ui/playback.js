@@ -1,7 +1,7 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS, WEEKDAYS } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
-import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
+import { button, byId, chip, dialogEl, iconButton, keepFocus } from "./dom.js";
 import {
   DAY,
   DAY_LABELS,
@@ -14,19 +14,31 @@ import {
   stateTone,
   timestamp,
 } from "./format.js";
-import { currentStore, manualNow, secondsIntoDay, state } from "./state.js";
+import { currentStore, lineNames, manualNow, secondsIntoDay, state } from "./state.js";
+import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
 import { proposalList, renderDesk } from "./desk.js";
 import { renderReport, showView } from "./reports.js";
-import { goalStatus, toast } from "./dialogs.js";
+import { endDialog, goalStatus, toast } from "./dialogs.js";
 
-export const SPEEDS = [1, 10, 30, 60, 180, 360, 900, 3600, 14400];
+/** Plant seconds per second, and how that reads on a wide and on a narrow screen. */
+export const SPEEDS = [
+  [1, "Real time", "Real time"],
+  [10, "10 s per second", "10 s/s"],
+  [60, "1 min per second", "1 min/s"],
+  [180, "3 min per second", "3 min/s"],
+  [600, "10 min per second", "10 min/s"],
+  [3600, "1 h per second", "1 h/s"],
+  [14400, "4 h per second", "4 h/s"],
+];
 
 let lastFrame = 0;
 
 let frameRequest = null;
 
 let lastRefresh = -1;
+
+let skipping = 0; // real seconds since the clock began to run through a quiet night
 
 export function beltCells(belt) {
   const slots = state.run.des.slots[belt];
@@ -158,8 +170,7 @@ export function renderTimeline() {
     state.time = state.day * DAY + (state.time % DAY);
   }
   state.now = state.run.des.at(state.time);
-  byId("timeline").innerHTML =
-    `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map((speed) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + speed + "×</option>").join("")}</select></div>
+  const timeline = `<div class="transport"><div class="quick">${iconButton("event:-1", "StepBack", "Previous stock movement")}${button("play", ICONS[state.playing ? "Pause" : "Play"], "play", state.playing ? "Pause simulation" : "Play simulation")}${iconButton("event:1", "StepForward", "Next stock movement")}<select id="speed" aria-label="Playback speed">${state.replay ? "<option selected disabled>Auto</option>" : ""}${SPEEDS.map(([speed, long, short]) => '<option value="' + speed + '" ' + (!state.replay && speed === state.speed ? "selected" : "") + ">" + (innerWidth <= 800 ? short : long) + "</option>").join("")}</select></div>
  <div class="date"><b>${WEEKDAYS[state.day % 7]} · D${pad2(state.day + 1)}</b><small id="clock">${clock(state.time)}</small></div>
  <div class="scrub" aria-label="Daily utilization">${state.run.snap
    .map((snap, day) => {
@@ -177,10 +188,11 @@ export function renderTimeline() {
    })
    .join(
      "",
-   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="${state.run.des.periods.length * 10 - 2}" width="1600"></canvas><input id="seek" aria-label="Time of day in seconds" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+   )}</div></div><div class="seekline"><small>00:00</small><div class="track"><canvas id="rail" height="${state.run.des.periods.length * 10 - 2}" width="1600"></canvas><input id="seek" aria-label="Time of day" type="range" min="0" max="86399" value="${Math.floor(secondsIntoDay())}"></div><small>24:00</small></div>`;
+  keepFocus(byId("timeline"), () => (byId("timeline").innerHTML = timeline));
   drawRail();
   const issueCount = state.run.issues.length;
-  byId("notice").innerHTML =
+  const notice =
     (state.replay
       ? button("cancelReplay", ICONS.Pause + " Stop replay", "secondary")
       : button(
@@ -195,6 +207,7 @@ export function renderTimeline() {
       : state.scene
         ? button("goal", ICONS.Trophy + goalStatus(), "link")
         : "");
+  keepFocus(byId("notice"), () => (byId("notice").innerHTML = notice));
   refreshLive(true);
 }
 
@@ -212,6 +225,9 @@ export function drawRail() {
             Starved: "#e9ae42",
             Idle: "#d5e0dc",
             Indexing: "#b2c6c6",
+            Cleaning: "#6fb4e0", // as on the schedule board
+            "No crew": "#c9a0dc",
+            "No cleaner": "#c9a0dc",
           }[period.state] || "#eaf0ef";
         context.fillRect(
           ((period.a - state.day * DAY) / DAY) * rail.width,
@@ -222,7 +238,10 @@ export function drawRail() {
       }
     }
   }
-  rail.title = "Blend, fill, pack · Green running · Red blocked · Gold starved";
+  rail.title =
+    lineNames().join(", ") +
+    " · Green running · Red blocked · Gold waiting for stock" +
+    (state.config.plant ? " · Blue cleaning · Purple no crew or no cleaning unit" : "");
 }
 
 export function refreshLive(force = false) {
@@ -283,29 +302,55 @@ export function refreshLive(force = false) {
       unit +
       "</b>";
   }
-  const stateText = byId("stateText");
-  if (stateText) {
-    const blocked = state.now.stations.find((station) => station.state === "Blocked");
-    const starved = state.now.stations.find((station) => station.state === "Starved");
-    let message = state.replay
-      ? "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a)
-      : blocked
-        ? LINE_NAMES[blocked.l] + " blocked · " + STORE_NAMES[blocked.m] + " full"
-        : state.now.truck
-          ? state.now.truck.kind + " truck at dock"
-          : starved
-            ? LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m]
-            : "";
-    const inStore = blocked && state.now.stock[blocked.m] + (state.now.quarantine?.[blocked.m] ?? 0);
-    if (blocked && !state.replay && inStore < state.run.des.limit[blocked.m]) {
-      message = LINE_NAMES[blocked.l] + " blocked · conveyor full";
-    }
-    if (!message && state.now.stations.every((station) => station.state === "Off shift")) {
-      message = "Off shift · Play skips overnight gaps";
-    }
-    stateText.textContent = message;
-    stateText.className = blocked ? "jammed" : "";
+  showAlert();
+}
+
+/** What stands in the corner of the plant: the replay, what stops the lines, a truck, or the night. */
+function alertText() {
+  const { stations, truck } = state.now;
+  if (state.replay) {
+    return "Replaying · " + LINE_NAMES[state.replay.l] + " blocks at " + clock(state.replay.a);
   }
+  const blocked = stations.filter((station) => station.state === "Blocked");
+  if (blocked.length) {
+    const { l: line, m: store } = blocked.at(-1); // a stop spreads upstream, so the last line has the cause
+    const inStore = state.now.stock[store] + (state.now.quarantine?.[store] ?? 0);
+    const full = inStore >= state.run.des.limit[store];
+    return blocked.length > 1
+      ? (full ? STORE_NAMES[store] : LINE_NAMES[line] + " conveyor") +
+          " full · " +
+          blocked.length +
+          " lines blocked"
+      : LINE_NAMES[line] + " blocked · " + (full ? STORE_NAMES[store] : "conveyor") + " full";
+  }
+  if (truck) {
+    return truck.kind + " truck at dock";
+  }
+  const starved = stations.find((station) => station.state === "Starved");
+  if (starved) {
+    return LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m];
+  }
+  if (state.time > HORIZON - 2) {
+    return "End of the 28 days";
+  }
+  return stations.every((station) => station.state === "Off shift")
+    ? "Off shift · Play skips overnight gaps"
+    : "";
+}
+
+let alertSince = 0;
+
+/** While playing, an alert stays long enough to be read. */
+function showAlert() {
+  const box = byId("stateText");
+  const text = alertText();
+  if (box.textContent === text || (state.playing && performance.now() - alertSince < 700)) {
+    return;
+  }
+  alertSince = performance.now();
+  box.textContent = text;
+  const tone = !state.replay && state.now.stations.some((station) => station.state === "Blocked");
+  box.className = tone ? "jammed" : "";
 }
 
 export function stopPlayback() {
@@ -325,6 +370,7 @@ export function togglePlayback() {
     state.day = 0;
   }
   state.playing = true;
+  skipping = 0;
   lastFrame = performance.now();
   renderTimeline();
   frameRequest = requestAnimationFrame(tick);
@@ -352,19 +398,15 @@ export function tick(timestamp) {
       renderDesk();
       return;
     }
-  } else if (
-    state.now.stations.every((station) => station.state === "Off shift") &&
-    state.speed >= 60 &&
-    !state.now.truck &&
-    !state.now.conveyors.some((belt) => belt.length)
-  ) {
-    const nextActivity = Math.min(
-      ...state.now.stations.map((station) => station.b),
-      state.run.events[state.now.index]?.t ?? HORIZON,
-      state.run.des.trucks.find((truck) => truck.in > state.time)?.in ?? HORIZON,
-    );
-    if (nextActivity - state.time > 1800) {
-      target = Math.min(nextActivity, state.time + Math.max(1, elapsed * 90000));
+  } else {
+    const quiet = state.speed >= 60 ? quietUntil(state.run, state.now) : null;
+    if (quiet == null) {
+      skipping = 0;
+    } else if (walkingHome(state.run, state.now)) {
+      target = Math.min(quiet, state.time + elapsed * walkRate(state.speed));
+    } else {
+      skipping += elapsed;
+      target = Math.min(quiet, state.time + elapsed * skipRate(state.speed, skipping));
     }
   }
   state.time = Math.min(HORIZON - 1e-4, target);
@@ -372,6 +414,7 @@ export function tick(timestamp) {
     stopPlayback();
     state.day = 27;
     renderTimeline();
+    endDialog();
     return;
   }
   if (Math.floor(state.time / DAY) !== state.day) {
@@ -386,6 +429,14 @@ export function tick(timestamp) {
   frameRequest = requestAnimationFrame(tick);
 }
 
+/** On a phone the plant is at the top of the page, often out of sight. */
+export function showPlant() {
+  if (innerWidth <= 800) {
+    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
+  }
+}
+
 export function goToTime(time, keepPlace = true) {
   stopPlayback();
   state.time = Math.max(0, Math.min(HORIZON - 1e-4, time));
@@ -398,6 +449,7 @@ export function goToTime(time, keepPlace = true) {
   if (state.tab === 2) {
     renderDesk(keepPlace);
   }
+  showPlant();
 }
 
 export function goToDay(day) {
@@ -430,6 +482,7 @@ export function replayBlock(block) {
   state.replay = block;
   renderDesk();
   togglePlayback();
+  showPlant();
 }
 
 export function watchNextBlock() {

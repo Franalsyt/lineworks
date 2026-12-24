@@ -2,15 +2,23 @@ import { decisionsUntil, prepareConfig } from "../engine/prepare.js";
 import { clone } from "../engine/util.js";
 import { createScenario } from "../engine/scenarios.js";
 import { dialogEl } from "./dom.js";
-import { oneDecimal, percent, timestamp } from "./format.js";
+import { timestamp } from "./format.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
 import { beforeLast, lastMoved } from "./board.js";
-import { SERVICE_GOALS } from "./metrics.js";
-import { renderHeader } from "./header.js";
+import { SERVICE_GOALS, resultText } from "./metrics.js";
+import { renderHeader, showChange } from "./header.js";
 import { renderDesk } from "./desk.js";
-import { goToTime, renderTimeline, replayBlock, stopPlayback } from "./playback.js";
+import { goToTime, renderTimeline, replayBlock, showPlant, stopPlayback } from "./playback.js";
 import { renderReport } from "./reports.js";
-import { confirmDialog, dialogActions, goalDialog, issuesDialog, openDialog, toast } from "./dialogs.js";
+import {
+  confirmDialog,
+  dialogActions,
+  goalDialog,
+  hideToast,
+  issuesDialog,
+  openDialog,
+  toast,
+} from "./dialogs.js";
 
 export function startLotExperiment() {
   if (!sameData(state.draft, state.config)) {
@@ -41,6 +49,7 @@ export function runLotExperiment(confirmed = false) {
 
 export function refreshAll(keepPlace = true) {
   stopPlayback();
+  hideToast(); // it tells about the run before, and so does its Undo
   renderHeader();
   renderTimeline();
   renderDesk(keepPlace);
@@ -64,8 +73,8 @@ export function keepSession() {
 }
 
 /** Edits without the receipts the player unlocked: the plan makes its own supply for those. */
-function readyDraft() {
-  const config = clone(state.draft);
+function readyDraft(draft = state.draft) {
+  const config = clone(draft);
   config.orders = config.orders.filter((order) => order.type < 3 || order.locked);
   return prepareConfig(config);
 }
@@ -81,6 +90,19 @@ function eraseCheck(count, message, action) {
   return false;
 }
 
+/** True if the run on the screen meets the goal with all the sales the scenario came with. */
+function meetsGoal() {
+  const { service, total } = state.run.kpi;
+  return (
+    state.scene > 0 &&
+    service >= SERVICE_GOALS[state.scene] &&
+    total >=
+      createScenario(state.scene)
+        .orders.filter((order) => order.type === 0)
+        .reduce((qty, order) => qty + order.q, 0)
+  );
+}
+
 /** Runs the 28 days again from the start with the edited data. */
 export function runMrp(replay = false, confirmed = false) {
   const erased = confirmed ? 0 : state.decisions.length;
@@ -89,10 +111,13 @@ export function runMrp(replay = false, confirmed = false) {
   }
   dialogEl.close();
   try {
-    const game = { opening: readyDraft(), decisions: [] };
-    const run = runGame(game);
-    const change = run.kpi.service - state.run.kpi.service;
+    const opening = readyDraft();
+    const same = !state.decisions.length && sameData(opening, readyDraft(state.config));
+    const game = same ? currentGame() : { opening, decisions: [] };
+    const run = same ? state.run : runGame(game);
+    const { kpi } = state.run;
     adoptGame(game, run);
+    showChange(kpi);
     const { buy, make } = game.opening.manual;
     if (buy || make) {
       // The player decides now, so nothing is due before the clock starts.
@@ -101,15 +126,7 @@ export function runMrp(replay = false, confirmed = false) {
       state.tab = 3;
     }
     refreshAll();
-    let message =
-      "MRP complete · " +
-      run.plan.filter((order) => !order.fixed).length +
-      " proposals · " +
-      percent(run.kpi.service) +
-      " on time";
-    if (Math.abs(change) > 0.05) {
-      message += " (" + (change > 0 ? "+" : "") + oneDecimal(change) + " pp)";
-    }
+    let message = same ? "Nothing changed, so the result is the same." : resultText(kpi, run.kpi);
     if (buy || make) {
       message = "Planned. Nothing you took over moves until you place or release it.";
     }
@@ -117,27 +134,19 @@ export function runMrp(replay = false, confirmed = false) {
       const block = run.des.blocks.find((candidate) => candidate.l === 1 && candidate.b - candidate.a >= 5);
       if (block) {
         replayBlock(block);
-        if (innerWidth <= 800) {
-          window.scrollTo({ top: 0, behavior: "smooth" });
-        }
+        toast(message);
         return;
       }
-      message = "No filler blockage with the current settings.";
+      message = "No filler blockage with these settings. " + message;
     }
-    toast(message);
     if (run.issues.length) {
+      toast(message);
       issuesDialog();
-    } else if (
-      state.scene &&
-      state.run.kpi.service >= SERVICE_GOALS[state.scene] &&
-      state.run.kpi.total >=
-        createScenario(state.scene)
-          .orders.filter((order) => order.type === 0)
-          .reduce((total, order) => total + order.q, 0)
-    ) {
-      goalDialog();
-    } else if (innerWidth <= 800) {
-      window.scrollTo({ top: 0, behavior: "smooth" });
+    } else if (meetsGoal() && !same) {
+      goalDialog(true);
+    } else {
+      toast(message);
+      showPlant();
     }
   } catch (error) {
     openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
@@ -174,10 +183,20 @@ export function decide(decision, message, confirmed = false) {
       decisions: [...clone(kept), ...grouped(kept, decision).map((entry) => ({ t, ...entry }))],
     };
     const edited = !sameData(state.config, state.draft);
+    const { kpi } = state.run;
+    const met = meetsGoal();
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
+    showChange(kpi);
     refreshAll();
+    if (!met && meetsGoal() && !state.run.issues.length) {
+      goalDialog(true);
+      return;
+    }
     const later = lastMoved().list.filter((entry) => entry.later).length;
-    toast(message + (later ? ` · ${later} ${later === 1 ? "promise" : "promises"} later, see Schedule` : ""));
+    toast(message + ". " + resultText(kpi, state.run.kpi), {
+      undo: "Undo",
+      ...(later && { promises: `See ${later} later ${later === 1 ? "promise" : "promises"}` }),
+    });
     if (decision.type === "replan" && state.run.issues.length) {
       issuesDialog();
     }
@@ -187,7 +206,7 @@ export function decide(decision, message, confirmed = false) {
 }
 
 export const replanNow = () =>
-  decide({ type: "replan", config: readyDraft() }, "Replanned from " + timestamp(state.time));
+  decide({ type: "replan", config: readyDraft() }, "Replanned from " + timestamp(state.time).slice(0, -3));
 
 export function undoDecision() {
   const game = currentGame();
@@ -195,12 +214,14 @@ export function undoDecision() {
   if (last) {
     game.decisions = beforeLast(game.decisions);
     const edited = !sameData(state.config, state.draft);
+    const { kpi } = state.run;
     adoptGame(game, runGame(game), edited);
+    showChange(kpi);
     if (last.config && !edited) {
       state.draft = last.config; // the edits that were replanned are pending again
     }
     refreshAll();
-    toast("Undone · " + timestamp(last.t));
+    toast("Undone. " + resultText(kpi, state.run.kpi));
   }
 }
 

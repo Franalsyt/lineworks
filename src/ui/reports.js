@@ -1,7 +1,7 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
-import { button, byId, chip, options, reportEl } from "./dom.js";
+import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
 import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
@@ -22,6 +22,8 @@ import {
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
 import { boardSheets } from "./board.js";
+import { daysText } from "./progress.js";
+import { lateReason, makerOf } from "./late.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
@@ -29,23 +31,35 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
   const mixed = state.config.mats.length > 6;
-  return sheet(
+  return `<div id="lateOrders"${mixed ? ' class="mixed"' : ""}>${sheet(
     "Late customer orders",
     table(
-      ["Due", ...(mixed ? ["Product"] : []), "Ordered", "Late packs", "Last shipment", "Backlog"],
-      late.map((sale) =>
-        tableRow([
-          button("jump:" + sale.d, dayCode(sale.d), "link"),
+      [
+        "Customer order",
+        "Due",
+        ...(mixed ? ["Product"] : []),
+        "Ordered",
+        "Late packs",
+        "Last shipment",
+        "Made by",
+        "Main reason",
+      ],
+      late.map((sale) => {
+        const order = makerOf(sale, state.run);
+        return tableRow([
+          "<b>" + sale.id + "</b>",
+          button("jump:" + sale.d, dayCode(sale.d), "link", "Go to " + dayCode(sale.d)),
           ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
           formatNumber(sale.late),
           sale.finished == null ? "Pending" : dayCode(sale.finished),
-          formatNumber(sale.left),
-        ]),
-      ),
+          order ? button("order:" + order.no, order.no, "link") : "—",
+          lateReason(sale, order, state.run),
+        ]);
+      }),
       "All sales shipped on time.",
     ),
-  );
+  )}</div>`;
 }
 
 export function delaySheet() {
@@ -94,6 +108,13 @@ export function delaySheet() {
   );
 }
 
+/** A cell filled from the bottom: hours used in green, blocked in red, the rest pale. */
+function dayFill({ used, blocked, cap }) {
+  const share = (hours) => Math.min(100, (100 * hours) / Math.max(cap, 0.01)).toFixed(1) + "%";
+  const [green, red] = [share(used), share(used + blocked)];
+  return `linear-gradient(to top,#84d2bd ${green},#f4a48c ${green} ${red},#eff4f1 ${red})`;
+}
+
 export function scheduleView() {
   let grid =
     '<div class="scroll"><div class="strip"><span>Day</span>' +
@@ -104,27 +125,32 @@ export function scheduleView() {
       const stats = state.run.snap[day].lines[line];
       const hours = state.scheduleMode ? state.run.load[line][day] : stats.used;
       const ratio = stats.cap ? hours / stats.cap : 0;
-      const color =
-        !state.scheduleMode && stats.blocked > 1e-4
-          ? "#f7b19c"
-          : ratio > 1.00001
-            ? "#f7b578"
-            : !state.scheduleMode && stats.wait.length && !stats.used
-              ? "#fbd99d"
-              : ratio
-                ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
-                : "#eff4f1";
-      grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${oneDecimal(hours)} / ${stats.cap} h">${hours > 0 ? (hours < 0.5 ? "&lt;1" : Math.round(hours)) : ""}</button>`;
+      const color = state.scheduleMode
+        ? ratio > 1.00001
+          ? "#f7b578"
+          : ratio
+            ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
+            : "#eff4f1"
+        : stats.wait.length && !hours && !stats.blocked
+          ? "#fbd99d"
+          : dayFill(stats);
+      const title = state.scheduleMode
+        ? `${oneDecimal(hours)} / ${stats.cap} h`
+        : `${oneDecimal(hours)} h used · ${oneDecimal(stats.blocked)} h blocked of ${stats.cap} h`;
+      const stuck = !state.scheduleMode && stats.cap && stats.blocked > 1e-4;
+      const number = hours < 0.05 ? (stuck ? "0" : "") : hours < 0.5 ? "&lt;1" : Math.round(hours);
+      grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${title}">${number}</button>`;
     });
   });
   grid +=
     '</div></div><div class="helper">' +
     legend([
-      [state.scheduleMode ? "Planned hours" : "Hours used", "#80cbb7"],
+      [state.scheduleMode ? "Planned hours" : "Hours used", "#84d2bd"],
       [state.scheduleMode ? "Above capacity" : "Waiting for stock", "#f8c685"],
       ["Closed", "#dfe7e4"],
-      ...(state.scheduleMode ? [] : [["Blocked", "#f7b19c"]]),
+      ...(state.scheduleMode ? [] : [["Blocked", "#f4a48c"]]),
     ]) +
+    (state.scheduleMode ? "" : note("Number = hours used")) +
     "</div>";
   const rows = state.run.snap[state.day].lines.map((stats, line) => {
     const shortage = stats.wait[0];
@@ -165,7 +191,7 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + batchSheet();
+  html += boardSheets() + lateOrdersSheet() + batchSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
@@ -179,13 +205,13 @@ export function scheduleView() {
       ["Baseline", state.baseRun.snap.map((snap) => snap.backlog), BASELINE_COLOR, true],
     ]),
   );
-  html += lateOrdersSheet();
   html += sheet(
     "Production orders",
-    receiptsTable(
-      state.run.plan.filter((order) => order.ops || order.invalid),
-      true,
-    ),
+    '<div class="helper">Late here means after the planned date. Late customer orders are listed above.</div>' +
+      receiptsTable(
+        state.run.plan.filter((order) => order.ops || order.invalid),
+        true,
+      ),
   );
   return html;
 }
@@ -201,9 +227,9 @@ export function receiptsTable(receipts, showMaterial) {
           : receipt.placed == null
             ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
             : receipt.finish == null
-              ? chip("Open", "warn")
+              ? chip("Open")
               : receipt.finish > receipt.d
-                ? chip("Late", "warn")
+                ? chip(daysText(receipt.finish - receipt.d) + " late", "bad")
                 : chip("On time", "ok");
         return tableRow(
           [
@@ -404,7 +430,7 @@ export function compareView() {
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " pp" : format(change));
+            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
         return tableRow([
           name,
           format(baseline[key]),
@@ -459,15 +485,24 @@ export function renderReport() {
   }
   const scroll = reportEl.scrollTop;
   const offsets = [...reportEl.querySelectorAll(".scroll")].map((table) => table.scrollLeft);
-  reportEl.innerHTML = [null, scheduleView, ledgerView, compareView][state.view]();
+  const html = [null, scheduleView, ledgerView, compareView][state.view]();
+  keepFocus(reportEl, () => (reportEl.innerHTML = html));
   reportEl.scrollTop = scroll;
   reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
 }
 
+let places = []; // how far each view was scrolled when the player left it
+
+export const forgetPlaces = () => (places = []);
+
+/** What scrolls: the report itself, or the whole page on a phone. */
+const scroller = () => (innerWidth <= 800 ? document.scrollingElement : reportEl);
+
 export function showView(view) {
-  if (state.view !== view) {
+  const moved = state.view !== view;
+  if (moved) {
     stopPlayback();
-    reportEl.scrollTop = 0;
+    places[state.view] = scroller().scrollTop;
   }
   state.view = view;
   byId("world").hidden = !!view;
@@ -478,4 +513,7 @@ export function showView(view) {
     state.floorView.show(view === 0);
   }
   renderReport();
+  if (moved) {
+    scroller().scrollTop = places[view] ?? 0;
+  }
 }

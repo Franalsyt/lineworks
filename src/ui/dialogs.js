@@ -27,40 +27,84 @@ import {
   segments,
   selectField,
   statRow,
+  table,
+  tableRow,
 } from "./parts.js";
-import { SERVICE_GOALS } from "./metrics.js";
+import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
+import { lateText, madeSoFar } from "./progress.js";
 import { renderDesk } from "./desk.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 
 let toastTimer;
 
-export function toast(message) {
-  clearTimeout(toastTimer);
-  byId("toast").textContent = message;
-  byId("toast").className = "toast show";
-  toastTimer = setTimeout(() => (byId("toast").className = "toast"), 3400);
+/** Takes the message away: any, or only one that offers the action `offer`. */
+export function hideToast(offer) {
+  const box = byId("toast");
+  if (!offer || box.querySelector(`[data-action="${offer}"]`)) {
+    box.className = "toast";
+  }
 }
 
-export function openDialog(title, content) {
+/** A short message. `actions` offers buttons in it: { action: label }. */
+export function toast(message, actions = {}) {
+  const box = byId("toast");
+  clearTimeout(toastTimer);
+  const text = document.createElement("span");
+  text.textContent = message; // it can hold imported names
+  const buttons = Object.entries(actions).map(([action, label]) => {
+    const link = document.createElement("button");
+    link.dataset.action = action;
+    link.textContent = label;
+    link.onclick = () => hideToast();
+    return link;
+  });
+  box.replaceChildren(text, ...buttons);
+  box.className = "toast show";
+  toastTimer = setTimeout(hideToast, buttons.length ? 8000 : 5000);
+}
+
+export function openDialog(title, content, className = "") {
   if (state.playing) {
     stopPlayback();
     renderTimeline();
   }
+  const field =
+    dialogEl.open && dialogEl.contains(document.activeElement) && document.activeElement.dataset.key;
   dialogEl.innerHTML = `<div class="heading"><h2>${title}</h2>${iconButton("close", "X", "Close")}</div>${content}`;
+  dialogEl.className = className;
   if (!dialogEl.open) {
     dialogEl.showModal();
   }
+  focusFirst(field);
   dialogEl.scrollTop = 0;
+}
+
+/** Where typing or Enter goes: the field in use before a redraw, a new quantity, or the main button. */
+function focusFirst(field) {
+  const held = field && dialogEl.querySelector(`[data-key="${field}"]`);
+  const quantity = dialogEl.querySelector('[data-key="edit.q"]');
+  const main = dialogEl.querySelector(".actions .primary");
+  if (held) {
+    held.focus({ preventScroll: true });
+  } else if (quantity && main?.dataset.action === "applyOrder" && !matchMedia("(pointer: coarse)").matches) {
+    quantity.focus({ preventScroll: true });
+    quantity.select();
+  } else {
+    main?.focus({ preventScroll: true });
+  }
 }
 
 export const dialogActions = (extra, action = "close", label = "Done") =>
   `<div class="actions">${extra}${button(action, label, "primary")}</div>`;
 
-export const confirmDialog = (title, message, action, label) =>
+/** A question before work is lost, so Enter does the safe thing. */
+export function confirmDialog(title, message, action, label, extra = "") {
   openDialog(
     title,
-    "<p>" + message + "</p>" + dialogActions(button("close", "Cancel", "secondary"), action, label),
+    "<p>" + message + "</p>" + dialogActions(extra + button("close", "Cancel", "secondary"), action, label),
   );
+  dialogEl.querySelector('.actions [data-action="close"]').focus();
+}
 
 export function goalStatus() {
   return state.run.kpi.service >= SERVICE_GOALS[state.scene] && state.run.kpi.total >= state.baseRun.kpi.total
@@ -72,7 +116,54 @@ export function goalStatus() {
 const isClosed = ({ no }) =>
   state.decisions.some((entry) => entry.type === "close" && entry.order === no && entry.t <= state.time);
 
-export function goalDialog() {
+/** Counts a figure up on the screen, or shows it at once where motion is not wanted. */
+function countUp(element, from, to) {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    return;
+  }
+  const began = performance.now();
+  const step = () => {
+    const share = Math.min(1, (performance.now() - began) / 600);
+    element.textContent = percent(from + (to - from) * (1 - (1 - share) ** 3));
+    if (share < 1 && element.isConnected) {
+      requestAnimationFrame(step);
+    }
+  };
+  step();
+}
+
+function goalReachedDialog() {
+  const [before, now] = [state.baseRun.kpi, state.run.kpi];
+  const rows = METRICS.map((metric) => {
+    const [, title, key, format, unit] = metric;
+    const better = changeOf(metric, before, now)?.better;
+    const show = (kpi) => format(kpi[key]) + (unit ? " " + unit : "");
+    const tone = better == null ? "" : better ? "good" : "bad";
+    return tableRow([title, show(before), `<b class="${tone}">${show(now)}</b>`]);
+  });
+  const next = state.scene + 1 < SCENARIO_NAMES.length;
+  openDialog(
+    "Goal reached",
+    `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
+      table(["", "Before", "Now"], rows) +
+      (next
+        ? dialogActions(
+            button("close", "Keep improving", "secondary"),
+            "scene:" + (state.scene + 1), // asks before the winning plan is lost
+            "Next scenario",
+          )
+        : dialogActions("", "close", "Keep improving")),
+    "goal",
+  );
+  countUp(byId("goalCount"), before.service, now.service);
+}
+
+/** The brief of the scenario, or what was gained once a run reaches its goal. */
+export function goalDialog(reached = false) {
+  if (reached) {
+    goalReachedDialog();
+    return;
+  }
   const briefs = [
     "Explore all planning rules with four weeks of customer demand.",
     "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
@@ -94,14 +185,30 @@ export function goalDialog() {
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
       note("Keep all original sales orders. You can edit other settings freely.") +
-      dialogActions(""),
+      dialogActions(
+        state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
+          ? button("late", "See late orders", "secondary")
+          : "",
+      ),
+  );
+}
+
+/** The clock has played to the end of the plan. */
+export function endDialog() {
+  const { service, late } = state.run.kpi;
+  const target = state.scene ? ", target " + SERVICE_GOALS[state.scene] + "%" : "";
+  const packs = formatNumber(late) + (late === 1 ? " pack was" : " packs were") + " late.";
+  openDialog(
+    "Day 28 is done",
+    `<p><b>${percent(service)} on time</b>${target}. ${late ? packs : "No pack was late."}</p>` +
+      dialogActions(late ? button("late", "See late orders", "secondary") : "", "watchPlant", "Watch again"),
   );
 }
 
 export function scenarioDialog() {
   openDialog(
     "Choose a scenario",
-    note("Each scenario starts with its own baseline. Switching replaces your current run and edits.") +
+    note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
@@ -117,13 +224,23 @@ export function scenarioDialog() {
   );
 }
 
+export function welcomeDialog() {
+  openDialog(
+    "Welcome to Lineworks",
+    "<p>You plan a bottling plant for 28 days. Ship orders on time, without buying or storing too much.</p>" +
+      "<p>The plan is already calculated. Play shows it happening.</p>" +
+      `<div class="actions first">${button("help", "How it works", "link")}${button("demo", "Try a first experiment", "secondary")}${button("watchPlant", ICONS.Play + " Watch the plant", "primary")}</div>`,
+    "welcome",
+  );
+}
+
 export function helpDialog() {
   openDialog(
     "Playing Lineworks",
     `<p>You run a citrus bottling plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
- <h3>Try a first experiment</h3><p>On Filled bottle, select Try a 1,440-bottle lot. Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>
- <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing. Green means running, red blocked, yellow starved and blue setup. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
- <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is being made or unloaded, and red is late. Click a card to open its order.</p>
+ <h3>Try a first experiment</h3><p>${state.scene ? "In the Sandbox, on Filled bottle, select Try a 1,440-bottle lot." : "Fill bottles in lots of 1,440."} Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>${state.scene ? "" : button("demo", ICONS.CirclePlay + " Try a first experiment", "secondary")}
+ <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing, and hand packing where there is one. Green means running, red blocked, gold waiting for stock, grey blue setup, blue cleaning, and purple no crew or no cleaning unit. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
+ <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is in progress, and red ones arrive late. Click a card to open its order.</p>
  <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
@@ -238,6 +355,26 @@ function demandPane(order) {
   );
 }
 
+/** The status of an order in the words of the floor, with what holds it up. */
+function statusText(order, status) {
+  if (!status) {
+    return order.dropped != null ? order.reason : "Not planned yet";
+  }
+  if (status === "Received" && order.ops) {
+    return "Finished";
+  }
+  if (status !== "Running") {
+    return status;
+  }
+  const station = state.now.stations.find(({ job }) => job === order.id);
+  return (
+    "In progress" +
+    (station && !["Running", "Indexing"].includes(station.state)
+      ? " · " + LINE_NAMES[station.l] + " " + station.state.toLowerCase()
+      : "")
+  );
+}
+
 export function orderDialog(no) {
   const order = findOrder(no);
   if (!order) {
@@ -246,39 +383,50 @@ export function orderDialog(no) {
   const status = orderStatus(order, state.time);
   const isOpen = status === "Proposal" || status === "Fixed proposal";
   const verb = order.ops ? "Release" : "Place";
-  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + " " + UNITS[order.m] + "</p>";
+  const unit = " " + UNITS[order.m];
+  const { time } = state;
+  const minute = (t) => timestamp(t).slice(0, -3);
+  const late = lateText(order, time);
+  const placed = order.placed != null && order.placed <= time;
+  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
+  html += late ? '<p class="blocked-text">' + late + "</p>" : "";
   html += pane(
-    statRow(
-      "Status at " + timestamp(state.time),
-      status ?? (order.dropped != null ? order.reason : "Not planned yet"),
-    ) +
-      (order.placed != null
+    "<h3>Now · " +
+      minute(time) +
+      "</h3>" +
+      statRow("Status", statusText(order, status)) +
+      (placed
         ? statRow(
-            order.ops ? "Released" : "Placed",
-            timestamp(order.placed) + (order.byHand ? " · by you" : ""),
-          )
+            order.ops ? "Made so far" : "Arrived so far",
+            formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(order.q) + unit,
+          ) +
+          statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
+        : ""),
+  );
+  const done = order.finishAt != null && order.finishAt <= time;
+  const started = order.startAt != null && order.startAt <= time;
+  const end = order.ops
+    ? [done ? "Finished" : "Expected finish", "Not by day 28"]
+    : [done ? "Arrived" : "Expected arrival", order.arrival == null ? "—" : dayCode(order.arrival)];
+  html += pane(
+    "<h3>Plan</h3>" +
+      statRow("Due", dayCode(order.d)) +
+      (placed ? "" : statRow("Release", order.release == null ? "Fixed" : dayCode(order.release))) +
+      (order.ops && order.startAt != null
+        ? statRow(started ? "Started" : "Starts", minute(order.startAt))
         : "") +
-      statRow("Required", dayCode(order.d)) +
-      statRow("Release", order.release == null ? "Fixed" : dayCode(order.release)) +
-      statRow("Actual receipt", order.finish == null ? "Unfulfilled" : dayCode(order.finish)) +
+      statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt)) +
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
   html += demandPane(order) + batchPane(order);
   if (order.vendor != null) {
     html += pane(
-      statRow("Supplier", order.vendor ? "B" : "A") +
-        statRow("Expected arrival", dayCode(order.arrival)) +
-        statRow("Unit price", "€" + formatNumber(order.price)),
+      statRow("Supplier", order.vendor ? "B" : "A") + statRow("Unit price", "€" + formatNumber(order.price)),
     );
   }
   if (order.ops) {
     html +=
-      pane(
-        statRow("Transferred to stock", formatNumber(order.posted || 0) + " / " + formatNumber(order.q)) +
-          statRow("First setup", order.startAt == null ? "Pending" : timestamp(order.startAt)) +
-          statRow("Last receipt", order.finishAt == null ? "Pending" : timestamp(order.finishAt)),
-      ) +
       DIVIDER +
       "<h3>Bill of materials</h3>" +
       order.bom
@@ -610,10 +758,6 @@ export function storeDialog(store) {
 }
 
 export function onFloorPick(hit) {
-  if (state.playing) {
-    stopPlayback();
-    renderTimeline();
-  }
   if (hit.order) {
     return orderDialog(hit.order);
   }
@@ -621,13 +765,17 @@ export function onFloorPick(hit) {
     if (hit.board === 4) {
       return eventsDialog(2);
     }
+    if (state.playing) {
+      stopPlayback();
+      renderTimeline();
+    }
     state.tab = 3;
     return renderDesk();
   }
   if (typeof hit == "object") {
     return unitDialog(hit);
   }
-  if (hit >= 1 && hit <= 3) {
+  if (hit >= 1 && hit <= state.now.stations.length) {
     return selectLine(hit - 1);
   }
   const store = pickedStore(hit);

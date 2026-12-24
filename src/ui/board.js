@@ -1,14 +1,15 @@
 // The schedule board: what each line does, in which order, and what a change would do to customers.
-import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
+import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, WEEKDAYS } from "../engine/catalog.js";
 import { comparePlans } from "../engine/optimize.js";
 import { decisionsUntil, orderStatus } from "../engine/prepare.js";
 import { movedPromises } from "../engine/promises.js";
 import { clone, dayCode, formatNumber } from "../engine/util.js";
-import { button, byId, chip, dialogEl } from "./dom.js";
+import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
 import { DAY, percent, timestamp } from "./format.js";
-import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
+import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { timeAxis } from "./shifts.js";
 import { currentGame, lineNames, runGame, state } from "./state.js";
 
 const DAYS = 3; // shown at once
@@ -94,18 +95,33 @@ function sequencesNow() {
   return { lists, rule };
 }
 
+const pad = (value) => String(value).padStart(2, "0");
+/** "06-14", or "06:30-14" when a shift does not start on the hour. */
+const hoursOf = ({ a, b }) =>
+  [a % DAY, b % DAY || DAY]
+    .map((time) => {
+      const minutes = Math.round(time / 60);
+      return pad(Math.floor(minutes / 60)) + (minutes % 60 ? ":" + pad(minutes % 60) : "");
+    })
+    .join("-");
+
+const boardAxis = () => timeAxis(state.run.des.periods, state.day, DAYS);
+
 function chart() {
-  const from = Math.min(state.day, 28 - DAYS) * DAY;
-  const to = from + DAYS * DAY;
-  const place = (a, b) =>
-    `left:${((100 * (Math.max(a, from) - from)) / (to - from)).toFixed(3)}%;width:${((100 * (Math.min(b, to) - Math.max(a, from))) / (to - from)).toFixed(3)}%`;
+  const { spans, at, from, to } = boardAxis();
+  const place = (a, b) => `left:${at(a).toFixed(3)}%;width:${(at(b) - at(a)).toFixed(3)}%`;
   const row = (name, content) => `<b>${name}</b><div class="lane">${content}</div>`;
   const bar = ({ kind, job, a, b }) => {
     const order = job && state.run.orders[job - 1];
     const title = `${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
     const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? flavourOf(order));
+    // The style sheet shows the whole number, the day in it, or nothing, by the width of the bar.
+    const text =
+      order && !TONES[kind]
+        ? `<span class="whole">${order.no}</span><span class="short">${order.no.match(/D\d+/)?.[0] ?? ""}</span>`
+        : "";
     return order
-      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}">${b - a > 9000 && !TONES[kind] ? order.no : ""}</button>`
+      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}" aria-label="${title}">${text}</button>`
       : `<i class="${tone}" style="${place(a, b)}" title="${title}"></i>`;
   };
   const { plant } = state.config;
@@ -129,9 +145,14 @@ function chart() {
   }
   const now =
     state.time >= from && state.time < to
-      ? `<u style="left:${(100 * (state.time - from)) / (to - from)}%"></u>`
+      ? `<u style="left:${at(state.time).toFixed(3)}%;height:${20 + 36 * (state.run.des.periods.length + (plant ? 1 : 0))}px"></u>`
       : "";
-  const days = Array.from({ length: DAYS }, (_, k) => `<span>${dayCode(from / DAY + k)}</span>`).join("");
+  const days = spans
+    .map(
+      (span) =>
+        `<span style="left:${span.from.toFixed(3)}%;width:${(span.to - span.from).toFixed(3)}%">${WEEKDAYS[span.day % 7]} ${dayCode(span.day)} · ${hoursOf(span)}</span>`,
+    )
+    .join("");
   return (
     `<div class="scroll"><div class="gantt"><b></b><div class="lane days">${days}${now}</div>${html}</div></div>` +
     '<div class="helper ganttkey">' +
@@ -164,12 +185,21 @@ function queues() {
           return (
             `<li draggable="true" data-no="${order.no}" data-line="${line}" class="${flavourOf(order)}">` +
             button("order:" + order.no, order.no, "link") +
-            `<small>${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
-            (k ? button(`shift:${line}:${order.no}:${k - 1}`, "Earlier", "link") : "") +
-            (k < queue.length - 1 ? button(`shift:${line}:${order.no}:${k + 1}`, "Later", "link") : "") +
+            `<small>${MATERIAL_NAMES[order.m]} · ${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
+            (k
+              ? button(`shift:${line}:${order.no}:${k - 1}`, "Earlier", "link", `Move ${order.no} earlier`)
+              : "") +
+            (k < queue.length - 1
+              ? button(`shift:${line}:${order.no}:${k + 1}`, "Later", "link", `Move ${order.no} later`)
+              : "") +
             others
               .map((other) =>
-                button(`shift:${other}:${order.no}:0`, "To " + LINE_NAMES[other].toLowerCase(), "link"),
+                button(
+                  `shift:${other}:${order.no}:0`,
+                  "To " + LINE_NAMES[other].toLowerCase(),
+                  "link",
+                  `Move ${order.no} to ${LINE_NAMES[other].toLowerCase()}`,
+                ),
               )
               .join("") +
             "</div></li>"
@@ -233,7 +263,15 @@ export function boardSheets() {
   const { plant } = state.config;
   const moved = lastMoved();
   return (
-    sheet("Schedule board · from day " + (Math.min(state.day, 28 - DAYS) + 1), chart()) +
+    sheet(
+      "Schedule board",
+      chart(),
+      '<div class="dayskip">' +
+        iconButton("prev", "ChevronLeft", "Previous day") +
+        daySelect() +
+        iconButton("next", "ChevronRight", "Next day") +
+        "</div>",
+    ) +
     sheet(
       "Next jobs at " + timestamp(state.time),
       `<div class="helper">Drag a job, or use its buttons. You see what changes for customers before anything moves. A job whose components are missing is passed over until they arrive.${
@@ -249,14 +287,17 @@ export function boardSheets() {
         button("comparePlans", "Compare plans", "secondary") +
         "</div>",
     ) +
-    (moved ? sheet("Promises moved by your decision of " + timestamp(moved.t), promiseList(moved.list)) : "")
+    (moved
+      ? `<div id="promises">${sheet("Promises moved by your decision of " + timestamp(moved.t), promiseList(moved.list))}</div>`
+      : "")
   );
 }
 
 let plan = null; // the change being previewed
-let plans = [];
+let plans = []; // those being compared, "Now" first; dropped when the dialog closes
+let search = null; // { t, tried, done }: how far the comparison is
 
-function preview(decisions, title) {
+function preview(decisions, title, done) {
   const t = state.time;
   const { opening, decisions: all } = currentGame();
   const kept = decisionsUntil(all, t);
@@ -268,11 +309,12 @@ function preview(decisions, title) {
     return;
   }
   const before = kept.length === all.length ? state.run : runGame({ opening, decisions: kept });
-  showPreview(before, run, decisions, title);
+  showPreview(before, run, decisions, title, done);
 }
 
-function showPreview(before, run, decisions, title) {
-  plan = { decisions, title };
+/** `done` says what happened once the player applies it. A plan from the list leads back to the list. */
+function showPreview(before, run, decisions, title, done, listed = false) {
+  plan = { decisions, done };
   const change = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
   const hours = (value) => formatNumber(Math.round(value * 10) / 10) + " h";
   openDialog(
@@ -284,7 +326,11 @@ function showPreview(before, run, decisions, title) {
         (state.config.plant ? change("Cleaning", "clean", hours) : ""),
     ) +
       promiseList(movedPromises(before, run, state.time)) +
-      dialogActions(button("closeDialog", "Cancel", "link"), "applyPlan", "Apply"),
+      dialogActions(
+        listed ? button("backToPlans", "Back to plans", "link") : button("closeDialog", "Cancel", "link"),
+        "applyPlan",
+        "Apply",
+      ),
   );
 }
 
@@ -300,10 +346,58 @@ function shiftJob(line, no, place) {
   preview(
     [{ type: "sequence", line, orders: numbers.slice(0, last + 1) }],
     `Move ${no} on ${LINE_NAMES[line].toLowerCase()}`,
+    no + " moved",
   );
 }
 
-/** Plays every plan one by one; the page stays usable in between. */
+function openPlans() {
+  openDialog(
+    "Compare plans",
+    '<div id="planList"><p class="small" id="planNote"></p><div id="planTable"></div></div>',
+    "wide",
+  );
+  drawPlans();
+}
+
+/** Draws the list if it is on the screen. What did not change stays, so that a click is never lost. */
+function drawPlans() {
+  if (!byId("planList")) {
+    return;
+  }
+  const { plant } = state.config;
+  const fewest = Math.min(...plans.map(({ run }) => run.kpi.late));
+  const best = plans.findIndex(({ run }) => run.kpi.late === fewest);
+  const look = (k, className) =>
+    button("usePlan:" + k, "Look", (k === best ? "primary " : "link ") + className);
+  byId("planNote").textContent =
+    `Each plan is played by the simulator from ${timestamp(search.t).slice(0, -3)}. ` +
+    (search.done
+      ? "Finished. The search result is a good plan, not a proven best one."
+      : "Working · " + search.tried);
+  const html = table(
+    ["Plan", "On time", "Late", ...(plant ? ["Cleaning"] : []), ""],
+    plans.map(({ name, run, decisions }, k) =>
+      tableRow(
+        [
+          (name === "Search" ? "Search: best rule plus moved jobs" : name) +
+            (decisions ? look(k, "below") : ""),
+          percent(run.kpi.service),
+          formatNumber(run.kpi.late) + (run.kpi.late === fewest ? " " + chip("Fewest", "ok") : ""),
+          ...(plant ? [Math.round(run.kpi.clean) + " h"] : []),
+          decisions ? look(k, "beside") : "",
+        ],
+        decisions ? "usePlan:" + k : "",
+        k === best ? "active" : "",
+      ),
+    ),
+  );
+  if (byId("planTable").shown !== html) {
+    byId("planTable").innerHTML = html;
+    byId("planTable").shown = html;
+  }
+}
+
+/** Plays every plan one by one, also while one of them is looked at; the page stays usable in between. */
 function comparing() {
   const t = state.time;
   const { opening, decisions } = currentGame();
@@ -311,41 +405,34 @@ function comparing() {
   const before = runGame({ opening, decisions: kept });
   const steps = comparePlans({ opening, decisions: kept }, t);
   plans = [{ name: "Now", run: before, decisions: null }];
+  search = { t, tried: 0, done: false };
   const session = plans;
-  openDialog("Compare plans", '<div id="planList"></div>');
+  const progress = search;
+  openPlans();
   const started = Date.now();
-  let tried = 0;
   const next = () => {
-    if (!dialogEl.open || !byId("planList") || plans !== session) {
+    if (plans !== session) {
       return;
     }
     const { value, done } = Date.now() - started < 30000 ? steps.next() : { done: true };
-    tried++;
+    progress.tried++;
+    progress.done = done;
     if (value) {
       plans.push(value);
     }
-    const best = Math.min(...plans.map(({ run }) => run.kpi.late));
-    byId("planList").innerHTML =
-      note(
-        `Each plan is played by the simulator from ${timestamp(t)}. ${done ? "Finished. The search result is a good plan, not a proven best one." : "Working · " + tried}`,
-      ) +
-      table(
-        ["Plan", "On time", "Late", ...(opening.plant ? ["Cleaning"] : []), ""],
-        plans.map(({ name, run, decisions: extra }, k) =>
-          tableRow([
-            name === "Search" ? "Search: best rule plus moved jobs" : name,
-            percent(run.kpi.service),
-            formatNumber(run.kpi.late) + (run.kpi.late === best ? " " + chip("Fewest", "ok") : ""),
-            ...(opening.plant ? [Math.round(run.kpi.clean) + " h"] : []),
-            extra ? button("usePlan:" + k, "Look", "link") : "",
-          ]),
-        ),
-      );
+    drawPlans();
     if (!done) {
       setTimeout(next, 15);
     }
   };
   setTimeout(next, 15);
+}
+
+/** Once the dialog is closed the clock can move and the plant can change, so its plans are over. */
+export function dropPlans() {
+  if (!dialogEl.open) {
+    plans = [];
+  }
 }
 
 /** True if the action belonged to the board. */
@@ -359,6 +446,7 @@ export function boardAction(action, first, rest) {
         .filter(([, orders]) => orders.length)
         .map(([line]) => ({ type: "sequence", line, orders: [] })),
       "Clear my sequence",
+      "Sequence cleared",
     );
   } else if (action === "comparePlans") {
     comparing();
@@ -369,9 +457,13 @@ export function boardAction(action, first, rest) {
       run,
       decisions.map(({ t, ...entry }) => entry),
       name,
+      "Plan applied",
+      true,
     );
+  } else if (action === "backToPlans") {
+    openPlans();
   } else if (action === "applyPlan") {
-    decide(clone(plan.decisions), plan.title + " · done");
+    decide(clone(plan.decisions), plan.done);
   } else if (action === "closeDialog") {
     dialogEl.close();
   } else {
@@ -382,7 +474,7 @@ export function boardAction(action, first, rest) {
 
 export function boardChange(field) {
   if (field.dataset.rule != null) {
-    preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value]);
+    preview([{ type: "dispatch", rule: field.value }], DISPATCH_RULES[field.value], "Rule changed");
     field.value = sequencesNow().rule; // until it is applied
   }
 }
