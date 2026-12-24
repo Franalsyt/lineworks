@@ -146,10 +146,13 @@ function randomDecision(run, config, t, random) {
   ];
   const byHand = config.manual.buy || config.manual.make;
   const { site } = config;
-  if (site && chance(0.5)) {
+  if (site && chance(0.6)) {
+    const rent = run.rents.at(-1);
     return pick(
       { type: "truck", d: whole(today, Math.min(27, today + 4)) },
-      { type: "storage", m: pick(0, 0, 6, 6, 1), q: pick(0, 0, 40, 200, 400, 500) },
+      rent?.q
+        ? { type: "storage", m: rent.m, q: pick(0, Math.floor(rent.q / 2)) } // give places back
+        : { type: "storage", m: pick(0, 0, 6, 6, 1), q: pick(0, 40, 200, 400, 500) },
       { type: "service", line: whole(0, 3) },
     );
   }
@@ -229,7 +232,7 @@ function play(number) {
   };
   check();
   let t = 0;
-  for (let k = random.whole(2, 4); k > 0; k--) {
+  for (let k = random.whole(2, opening.site ? 6 : 4); k > 0; k--) {
     t = Math.round(t + random.share() * random.share() * 12 * DAY);
     if (random.chance(0.6)) {
       t = Math.max(t, Math.floor(t / DAY) * DAY + random.whole(7, 13) * HOUR); // while the lines are open

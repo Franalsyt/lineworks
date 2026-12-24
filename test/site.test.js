@@ -170,6 +170,20 @@ test("goods without a place stay on their truck, with the reason, and come in la
   assert.ok(run.des.waits.length < 60, "only changes are recorded");
 });
 
+test("when the first goods are in, the truck waits for the next ones", () => {
+  const run = play(
+    siteOpening(({ orders, limits, mats }) => {
+      limits[10] = mats[10].stock = 640;
+      orders.push(
+        { type: 3, m: 3, d: 1, q: 800, locked: true },
+        { type: 3, m: 10, d: 1, q: 640, locked: true },
+      );
+    }),
+  );
+  const goods = run.des.waits.filter(({ what, why }) => what === "IN-D02" && why.includes("No free place"));
+  assert.ok(new Set(goods.map(({ m }) => m)).size > 1);
+});
+
 test("a place that comes free at the same moment is no wait", () => {
   const run = play(
     oneDelivery(0, 600, ({ mats, orders, limits }) => {
@@ -412,6 +426,21 @@ test("what does not fit on a truck goes with the next one, oldest due day first"
     run.sales.map(({ finished }) => finished),
     [1, 2, 3],
   );
+});
+
+test("a full truck says per product what it left on the dock", () => {
+  const run = play(
+    onlySales(80, [[0, 80]], ({ site, mats, orders }) => {
+      mats[6].stock = 80;
+      orders.push({ type: 0, m: 6, d: 0, q: 80, locked: true });
+      site.pickup.room = 1;
+    }),
+  );
+  const left = run.des.waits.filter(({ what }) => what === "OUT-D01").map(({ m, q, why }) => [m, q, why]);
+  assert.deepEqual(left, [
+    [0, 40, "The truck was full"],
+    [6, 80, "The truck was full"],
+  ]);
 });
 
 test("a truck that leaves too early says so, and a truck that does not come too", () => {

@@ -362,10 +362,9 @@ export function createSite(env) {
         back.push({ at: day * DAY + hours[0] * HOUR, pallet });
       }
     }
-    if (dock.length) {
-      const full = load.length >= pickup.room;
-      const left = { m: dock[0].m, q: sum(dock, ({ q }) => q) };
-      noteOnce(no, full ? "The truck was full" : "The truck left before it was loaded", left);
+    const why = load.length >= pickup.room ? "The truck was full" : "The truck left before it was loaded";
+    for (const m of new Set(dock.map((pallet) => pallet.m))) {
+      noteOnce(no, why, { m, q: sum(dock, (pallet) => (pallet.m === m ? pallet.q : 0)) });
     }
   }
   function runPickups() {
@@ -400,7 +399,7 @@ export function createSite(env) {
   /** Records why something waits, only when that changes. Without a reason the wait is over. */
   function note(what, why, { m, q } = {}) {
     const last = waiting.get(what);
-    if (last?.why === why) {
+    if (last?.why === why && last?.m === m) {
       return;
     }
     if (last) {

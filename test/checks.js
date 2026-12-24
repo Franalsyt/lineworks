@@ -247,11 +247,16 @@ function checkSite(run, configAt) {
   checkPallets(run, moves, visits, site);
   checkCustomers(run, moves, trucks);
   const open = new Map();
-  for (const { a, b, what, why } of waits) {
+  for (const { a, b, what, m, why } of waits) {
     assert.ok(EVENTS.includes(why) ? a === b : WAITS.includes(why), what + " waits: " + why);
     assert.ok(a === b || b == null || a < b, what + " waits backwards at " + a);
     assert.ok(a >= (open.get(what) ?? 0) - 1e-6, what + " waits twice at " + a);
     open.set(what, b ?? Infinity);
+    if (/^(IN|RET)-/.test(what)) {
+      const taken = moves.filter((move) => move.from === what && move.m === m && ms(move.a) < ms(b ?? END));
+      const brought = visits.get(what).items.filter((item) => item.m === m);
+      assert.ok(total(brought) - total(taken) > 1e-3, what + " waits for goods that are in the store");
+    }
   }
   checkRepairs(run, configAt);
   for (const { no, d, extra, state, leave } of pickups) {
