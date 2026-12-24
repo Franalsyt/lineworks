@@ -582,7 +582,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "bringBack") {
-    if (discarded?.config === state.config) {
+    if (discarded?.config === state.config && sameData(state.draft, state.config)) {
       state.draft = discarded.draft;
       renderDesk(true);
     }

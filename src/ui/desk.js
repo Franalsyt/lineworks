@@ -32,6 +32,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { stockPlot } from "./plots.js";
+import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
 
 const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
@@ -715,6 +716,9 @@ export function showLine() {
 
 export function renderPending() {
   const edited = !sameData(state.config, state.draft);
+  if (edited) {
+    hideToast("bringBack"); // the discarded edits would replace these
+  }
   byId("pending").innerHTML = edited
     ? ICONS.CircleAlert + " Edits pending" + button("discard", "Discard edits", "link")
     : "";

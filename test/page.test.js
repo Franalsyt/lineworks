@@ -263,6 +263,82 @@ test("a new player gets one card, and the keyboard keeps its place", async (t) =
   await app.healthy("after the keyboard");
 });
 
+test("a message about one game goes with it", async (t) => {
+  const app = await open(t);
+  await app.close();
+  const offers = () =>
+    app.page.evaluate(() =>
+      [...document.querySelectorAll("#toast.show button")].map(({ dataset }) => dataset.action),
+    );
+  const move = async () => {
+    await app.press("view:1");
+    await app.press(
+      await app.page.evaluate(() => document.querySelector('[data-action^="shift:"]').dataset.action),
+    );
+    await app.press("applyPlan");
+  };
+  const change = (key, value) =>
+    app.page.evaluate(
+      ([name, number]) => {
+        const field = document.querySelector(`[data-key="${name}"]`);
+        field.value = number;
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      [key, value],
+    );
+  await app.clock(3, 36000);
+  await move();
+  assert.ok((await offers()).includes("undo"));
+  await app.press("view:3");
+  await app.press("pin");
+  await move();
+  assert.equal(await app.decisions(), 2);
+  await app.press("view:3");
+  await app.press("restore");
+  await app.press("restored");
+  assert.equal(await app.decisions(), 1);
+  assert.deepEqual(await offers(), [], "Undo would take a decision of the baseline");
+
+  await change("limits.1", 900);
+  await app.press("discard");
+  assert.deepEqual(await offers(), ["bringBack"]);
+  await change("limits.1", 660);
+  assert.deepEqual(await offers(), [], "the new edit stays");
+  assert.equal(await app.page.inputValue('[data-key="limits.1"]'), "660");
+
+  await app.press("discard");
+  await app.press("scenarios");
+  await app.press("scene:1");
+  await app.press("sceneNow:1");
+  assert.deepEqual(await offers(), []);
+  await app.healthy("after another scenario");
+});
+
+test("a reached goal fits on a phone, and its plan is not lost without a question", async (t) => {
+  const app = await open(t, 390);
+  await app.scene(3);
+  await app.press("tab:2");
+  for (const line of [0, 1, 2]) {
+    await app.press("line:" + line);
+    await app.page.evaluate((k) => {
+      const field = document.querySelector(`[data-key="shifts.${k}.hours"]`);
+      field.value = 10;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    }, line);
+  }
+  await app.press("run");
+  assert.match(await app.dialog(), /Goal reached/);
+  const hidden = await app.page.evaluate(() => {
+    const table = document.querySelector("dialog .scroll");
+    return table.scrollWidth - table.clientWidth;
+  });
+  assert.equal(hidden, 0);
+  await app.page.keyboard.press("Enter");
+  assert.match(await app.dialog(), /Leave Short shifts\?/);
+  await app.press("sceneNow:4");
+  assert.match(await app.dialog(), /Service goal/);
+});
+
 test("the reason of a late order can be read without scrolling sideways", async (t) => {
   const app = await open(t);
   for (const scene of [1, 5, 6]) {

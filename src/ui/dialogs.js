@@ -37,10 +37,17 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 
 let toastTimer;
 
+/** Takes the message away: any, or only one that offers the action `offer`. */
+export function hideToast(offer) {
+  const box = byId("toast");
+  if (!offer || box.querySelector(`[data-action="${offer}"]`)) {
+    box.className = "toast";
+  }
+}
+
 /** A short message. `actions` offers buttons in it: { action: label }. */
 export function toast(message, actions = {}) {
   const box = byId("toast");
-  const hide = () => (box.className = "toast");
   clearTimeout(toastTimer);
   const text = document.createElement("span");
   text.textContent = message; // it can hold imported names
@@ -48,12 +55,12 @@ export function toast(message, actions = {}) {
     const link = document.createElement("button");
     link.dataset.action = action;
     link.textContent = label;
-    link.onclick = hide;
+    link.onclick = () => hideToast();
     return link;
   });
   box.replaceChildren(text, ...buttons);
   box.className = "toast show";
-  toastTimer = setTimeout(hide, buttons.length ? 8000 : 5000);
+  toastTimer = setTimeout(hideToast, buttons.length ? 8000 : 5000);
 }
 
 export function openDialog(title, content, className = "") {
@@ -142,7 +149,7 @@ function goalReachedDialog() {
       (next
         ? dialogActions(
             button("close", "Keep improving", "secondary"),
-            "sceneNow:" + (state.scene + 1),
+            "scene:" + (state.scene + 1), // asks before the winning plan is lost
             "Next scenario",
           )
         : dialogActions("", "close", "Keep improving")),

@@ -10,7 +10,15 @@ import { renderHeader, showChange } from "./header.js";
 import { renderDesk } from "./desk.js";
 import { goToTime, renderTimeline, replayBlock, showPlant, stopPlayback } from "./playback.js";
 import { renderReport } from "./reports.js";
-import { confirmDialog, dialogActions, goalDialog, issuesDialog, openDialog, toast } from "./dialogs.js";
+import {
+  confirmDialog,
+  dialogActions,
+  goalDialog,
+  hideToast,
+  issuesDialog,
+  openDialog,
+  toast,
+} from "./dialogs.js";
 
 export function startLotExperiment() {
   if (!sameData(state.draft, state.config)) {
@@ -41,6 +49,7 @@ export function runLotExperiment(confirmed = false) {
 
 export function refreshAll(keepPlace = true) {
   stopPlayback();
+  hideToast(); // it tells about the run before, and so does its Undo
   renderHeader();
   renderTimeline();
   renderDesk(keepPlace);
