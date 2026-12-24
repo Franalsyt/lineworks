@@ -148,6 +148,17 @@ test("every line can be chosen in Compare and on the floor", async (t) => {
   );
   assert.equal(chosen, "selected");
   await app.healthy("the label of hand packing");
+  const outlined = () =>
+    app.page.evaluate(() =>
+      [...document.querySelectorAll(".tag")].flatMap(({ style }, line) =>
+        style.outlineColor && style.outlineColor !== "transparent" ? [line] : [],
+      ),
+    );
+  assert.deepEqual(await outlined(), [3]);
+  await app.press("line:1");
+  assert.deepEqual(await outlined(), [1], "the floor follows the desk");
+  await app.press("tab:0");
+  assert.deepEqual(await outlined(), []);
 });
 
 test("a sequence can be made and cleared, once", async (t) => {

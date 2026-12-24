@@ -705,6 +705,12 @@ export function renderDesk(keepPlace = false) {
   fieldsEl.scrollTop = keepPlace ? scroll : 0;
   renderPending();
   refreshLive(true);
+  showLine();
+}
+
+/** Outlines the line of the open Lines tab on the floor, and none under another tab. */
+export function showLine() {
+  state.floorView?.select?.(state.tab === 2 ? state.line : null);
 }
 
 export function renderPending() {

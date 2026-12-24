@@ -1,0 +1,30 @@
+// The short name of what the mouse is over.
+import { LINE_NAMES, MATERIALS } from "../engine/catalog.js";
+import { formatNumber } from "../engine/util.js";
+import { BOARD_NAMES } from "./boards.js";
+import { pickedStore } from "./loads.js";
+
+const unitWord = (material) => ({ btls: "bottles" })[MATERIALS[material].unit] ?? MATERIALS[material].unit;
+
+/** `hit` is a pick number or the thing itself; `stock` is the free stock per material now. */
+export function nameOf(hit, stock) {
+  if (typeof hit == "object") {
+    if (hit.order) {
+      return "Order " + hit.order;
+    }
+    if (hit.board != null) {
+      return BOARD_NAMES[hit.board];
+    }
+    const { j: order, index } = hit;
+    const { level } = MATERIALS[order.m];
+    return (
+      "Order " + order.no + (level < 2 ? (level ? " · bottle " : " · pack ") + formatNumber(index + 1) : "")
+    );
+  }
+  const material = pickedStore(hit);
+  if (material != null) {
+    const name = MATERIALS[material].store ?? MATERIALS[material].name;
+    return name + " · " + formatNumber(stock[material]) + " " + unitWord(material);
+  }
+  return hit === 20 ? "Trucks and deliveries" : (LINE_NAMES[hit - 1] ?? "");
+}

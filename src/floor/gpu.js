@@ -33,6 +33,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
+import { START, frameOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 import { viewMatrix } from "./raster.js";
 
@@ -197,10 +198,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   let viewHeight = 0;
   let dirty = true;
   function home() {
-    yaw = 0.55;
-    pitch = 0.565;
-    zoomLevel = 1;
-    panX = panY = 0;
+    ({ yaw, pitch, zoomLevel, panX, panY } = START);
     dirty = true;
   }
   home();
@@ -238,11 +236,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     }
     dirty = false;
     view = viewMatrix(yaw, pitch);
-    const spanX = 17.8 * Math.abs(view[0]) + 10.65 * Math.abs(view[2]);
-    const spanY = 17 * Math.abs(view[3]) + 10 * Math.abs(view[5]) + 2.25 * view[4];
-    scale = zoomLevel * Math.min(viewWidth / (spanX + 0.75), viewHeight / (spanY + 0.85));
-    centreX = viewWidth * 0.5 + panX;
-    centreY = viewHeight * 0.505 + 1.07 * scale + panY;
+    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight));
     const [right, up, back] = [0, 3, 6].map((k) => new Vector3(view[k], view[k + 1], view[k + 2]));
     camera.matrix.makeBasis(right, up, back).setPosition(back.clone().multiplyScalar(FAR / 2));
     camera.matrixWorldNeedsUpdate = true;
@@ -343,8 +337,11 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
       }
       return { yaw, pitch, zoomLevel, panX, panY };
     },
-    zoom(factor) {
-      zoomLevel = Math.max(0.6, Math.min(3.2, zoomLevel * factor));
+    /** With a point of the screen, what is there stays there. */
+    zoom(factor, x, y) {
+      const before = { zoomLevel, panX, panY };
+      const turned = viewMatrix(yaw, pitch);
+      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y));
       dirty = true;
     },
     drag(dx, dy, pan) {

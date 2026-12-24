@@ -50,3 +50,24 @@ test("the customer board shows exactly the packs that are late", () => {
     }
   }
 });
+
+test("boards count orders and never use the word of a running machine", () => {
+  for (const scenario of [0, 4, 5, 6]) {
+    const config = prepareConfig(createScenario(scenario));
+    const run = runFactory(config);
+    for (let t = 0; t < 28 * DAY; t += HOUR) {
+      for (const { text } of boardsAt(run, config.manual ?? AUTOMATIC, t)) {
+        assert.notEqual(text, "Running", `scenario ${scenario} at ${t}`);
+      }
+    }
+  }
+});
+
+test("an order that is not past its day yet will be late, afterwards it is late", () => {
+  const start = prepareConfig(createScenario());
+  const run = runFactory(start);
+  const purchases = (t) => boardsAt(run, start.manual ?? AUTOMATIC, t)[0];
+  assert.equal(purchases(7.5 * HOUR).text, "2 will be late");
+  const [first] = purchases(7.5 * HOUR).cards.filter((card) => card.tone === "late");
+  assert.match(purchases((first.due + 1) * DAY + HOUR).text, /^\d+ late$/);
+});

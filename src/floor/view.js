@@ -2,9 +2,25 @@ import { LINE_NAMES, MATERIALS, madeOn } from "../engine/catalog.js";
 import { formatNumber } from "../engine/util.js";
 import { createGpuRenderer } from "./gpu.js";
 import { createRenderer } from "./raster.js";
-import { BAYS, BENCH, OUTFEED, ROBOT, loadSpot, motionAt, slot } from "./motion.js";
+import {
+  BAYS,
+  BELT_END,
+  BELT_START,
+  BENCH,
+  OUTFEED,
+  ROBOT,
+  SPOTS,
+  benchPack,
+  loadSpot,
+  motionAt,
+  slot,
+} from "./motion.js";
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
+import { nameOf } from "./names.js";
+import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS, WASH_BLUE } from "./colors.js";
+import { createCalm } from "./calm.js";
+import { placeLabels, stemOf } from "./labels.js";
 import { BOARD, buildPlant } from "./plant.js";
 
 /**
@@ -37,6 +53,8 @@ export async function createFloorView(firstCanvas, onPick) {
   let settleTimer;
   let press = null;
   let pickables = [];
+  let hovered = null; // what the mouse is over: a pick number or the thing itself
+  let movedAt = -Infinity; // when the plant's clock last went on, in real time
   let ready = false;
   let timeline;
   const stage = firstCanvas.parentElement;
@@ -44,6 +62,7 @@ export async function createFloorView(firstCanvas, onPick) {
   const models = buildPlant();
   let { canvas, renderer } = await startRenderer(firstCanvas, models.main, replaceRenderer);
   const countFrame = createCounter(stage);
+  const calmly = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   /** The graphics card was taken away: carry on with the next way to draw. */
   async function replaceRenderer(lost, from) {
     if (lost !== renderer) {
@@ -87,16 +106,10 @@ export async function createFloorView(firstCanvas, onPick) {
         }
         const share = Math.min(1, (clock - spot.hop) / 700);
         moving ||= share < 1 || spot.x !== target;
-        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share);
-        place(
-          models.cards[card.tone],
-          spot.x,
-          y,
-          BOARD_Z + 0.02,
-          card.no ? { order: card.no } : { board },
-          1,
-          [0, BOARD.tilt, 0],
-        );
+        const pick = card.no ? { order: card.no } : { board, card: card.key };
+        const under = hovered && (card.no ? hovered.order === card.no : hovered.card === card.key);
+        const y = 0.02 + BOARD.y + 0.45 * Math.sin(Math.PI * share) + (under ? 0.05 : 0);
+        place(models.cards[card.tone], spot.x, y, BOARD_Z + 0.02, pick, 1, [0, BOARD.tilt, 0]);
       });
     });
     if (moving && !settling) {
@@ -146,22 +159,68 @@ export async function createFloorView(firstCanvas, onPick) {
     [4.83, 2.58, 1.05],
     [BENCH.x, 1.6, BENCH.z],
   ];
+  const BESIDE = { 3: [9.96, 0.84, 1.5] }; // over the empty edge of the floor, right of the bench
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
     label.className = "tag";
     tagLayer.append(label);
-    label.onclick = () => onPick(line + 1);
+    label.onclick = () => pickAnything(line + 1);
     return label;
   });
+  let selected = null;
+  /** A green outline around the label of one line, or around none. */
+  function select(line) {
+    selected = line;
+    labels.forEach((label, k) => {
+      if (k === line) {
+        if (!label.style.outline) {
+          label.style.outline = "2px solid transparent";
+          void label.offsetWidth; // so that the colour fades in from here
+        }
+        label.style.outlineColor = "#1eb48c";
+      } else if (label.style.outline) {
+        label.style.outlineColor = "transparent";
+        setTimeout(() => {
+          if (selected !== k) {
+            label.style.outline = ""; // free for the outline of the keyboard focus
+          }
+        }, 220);
+      }
+    });
+  }
+  function pickAnything(hit) {
+    if (hit >= 1 && hit <= labels.length) {
+      select(hit - 1);
+    }
+    onPick(hit);
+  }
+  const WASH_TEXT = "#2a78b0"; // the blue of the lamp, dark enough to read
+  const css = (color) => "#" + color.toString(16).padStart(6, "0");
   const toneOf = (state) =>
     state === "Running"
       ? "ok"
       : state === "Blocked"
         ? "bad"
-        : state === "Starved" || ["Setup", "Indexing", "Cleaning", "No crew", "No cleaner"].includes(state)
+        : state === "Starved" || ["Setup", "Indexing", "No crew", "No cleaner"].includes(state)
           ? "warn"
-          : "off";
+          : state === "Cleaning"
+            ? "clean"
+            : "off";
+  const calm = createCalm();
+  let shownStates = []; // per line, for labels and lamps
+  let calmTimer;
   function update(run, state, manual) {
+    let playing;
+    ({ playing, states: shownStates } = calm(run.des, state, performance.now()));
+    clearTimeout(calmTimer);
+    if (playing) {
+      // If time stops without a word, show the exact states soon after.
+      calmTimer = setTimeout(() => update(run, state, manual), 900);
+    }
+    watchReleases(now, state, playing);
+    if (now && state.t > now.t) {
+      movedAt = performance.now();
+    }
     now = state;
     updateBoards(run, manual, state.t);
     timeline = run.des;
@@ -171,7 +230,8 @@ export async function createFloorView(firstCanvas, onPick) {
       if (!station) {
         return;
       }
-      const tone = toneOf(station.state);
+      const word = shownStates[line];
+      const tone = toneOf(word);
       const mixed = run.config.mats.length > 6;
       const stores = madeOn(line, run.config.mats.length);
       const made = station.job && run.orders[station.job - 1].m;
@@ -180,14 +240,19 @@ export async function createFloorView(firstCanvas, onPick) {
         label.innerHTML =
           '<div class="tagtop"><i class="dot"></i>' +
           LINE_NAMES[line] +
-          ' <strong></strong></div><small></small><div class="mini"><i></i></div><span></span>';
+          ' <strong></strong></div><small></small><div class="mini"><i></i><i></i></div><span></span>';
+        label.style.transition = "border-color .2s, outline-color .2s";
+        label.querySelector(".dot").style.transition = "color .2s";
+        label.querySelector("strong").style.transition = "color .2s";
       }
       const inTest = state.quarantine?.[store] ?? 0;
       const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / timeline.limit[store]);
       label.classList.toggle("jam", tone === "bad");
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
-      label.querySelector("strong").textContent = station.state;
+      label.querySelector("strong").textContent = word;
+      label.querySelector(".dot").style.color = tone === "clean" ? css(WASH_BLUE) : "";
+      label.querySelector("strong").style.color = tone === "clean" ? WASH_TEXT : "";
       label.querySelector("small").textContent =
         (mixed ? MATERIALS[store].flavour + " · " : "") +
         formatNumber(state.stock[store]) +
@@ -195,9 +260,21 @@ export async function createFloorView(firstCanvas, onPick) {
         formatNumber(timeline.limit[store]) +
         [" L", " bottles", " packs", " packs"][line] +
         (inTest ? " + " + formatNumber(inTest) + " not free" : "");
-      label.querySelector(".mini i").style.width = fill + "%";
-      label.querySelector(".mini i").style.background =
-        fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+      const [bar, rest] = label.querySelectorAll(".mini i");
+      const free = inTest ? (100 * state.stock[store]) / timeline.limit[store] : fill;
+      bar.parentElement.style.display = inTest ? "flex" : "";
+      bar.style.width = free + "%";
+      rest.style.width = fill - free + "%";
+      rest.style.display = inTest ? "" : "none";
+      if (inTest) {
+        const [usable, waiting] = store === 2 ? [BLEND, BLEND_WAITS] : [LEMON, LEMON_WAITS];
+        bar.style.background = css(usable);
+        rest.style.background = css(waiting);
+        bar.style.borderRadius = rest.style.borderRadius = "0";
+      } else {
+        bar.style.borderRadius = "";
+        bar.style.background = fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+      }
       label.title =
         LINE_NAMES[line] +
         " · " +
@@ -207,53 +284,74 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     if (ready && !hidden) {
       drawMoving();
+      lookSoon();
     }
   }
+  const offsets = []; // per line: from its point on the machine to the middle of its label
+  let tagFrame = 0;
+  let tagClock = 0;
+  /** Labels follow the camera at once; a change of side takes about 150 ms. */
+  function placeTags() {
+    cancelAnimationFrame(tagFrame);
+    tagFrame = 0;
+    const [width, height] = [stage.clientWidth, stage.clientHeight];
+    const clock = performance.now();
+    const share = calmly() ? 1 : 1 - Math.exp(-Math.min(100, clock - tagClock) / 50);
+    tagClock = clock;
+    const lines = labels.flatMap((label, line) => (label.hidden ? [] : [line]));
+    const points = lines.map((line) => {
+      const [x, y] = renderer.project(...anchors[line]);
+      const beside = BESIDE[line] && renderer.project(...BESIDE[line]);
+      return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
+    });
+    placeLabels(points, { width, height }).forEach((spot, k) => {
+      const line = lines[k];
+      const label = labels[line];
+      const { x, y } = points[k];
+      const goal = [spot.left - x, spot.top - y];
+      const at = (offsets[line] ??= [...goal]);
+      goal.forEach((value, axis) => {
+        at[axis] += (value - at[axis]) * share;
+        if (Math.abs(value - at[axis]) < 0.5) {
+          at[axis] = value;
+        } else {
+          tagFrame ||= requestAnimationFrame(placeTags);
+        }
+      });
+      spot.left = x + at[0];
+      spot.top = Math.round(y + at[1]);
+      label.style.left = spot.left + "px";
+      label.style.top = spot.top + "px";
+      const stem = label.lastElementChild;
+      if (stem) {
+        const line = stemOf(spot, x, y);
+        Object.assign(stem.style, {
+          display: line.length ? "" : "none",
+          left: spot.width / 2 - 1.75 + line.x + "px",
+          top: spot.height / 2 - 1 + line.y + "px",
+          height: line.length + "px",
+          transformOrigin: "50% 0",
+          transform: `rotate(${line.turn}rad)`,
+        });
+      }
+      label.style.visibility =
+        tagsVisible && x > 0 && x < width && y > 0 && y < height ? "visible" : "hidden";
+    });
+  }
+  // A longer word or number makes a label wider: it must still fit beside its neighbours and the edge.
+  const resized = new ResizeObserver(() => {
+    if (ready && !hidden && canvas.clientWidth) {
+      placeTags();
+    }
+  });
+  labels.forEach((label) => resized.observe(label));
   function draw(quick = false) {
     if (hidden || !canvas.clientWidth) {
       return;
     }
     renderer.render(quick);
     ready = true;
-    const placed = [];
-    labels.forEach((label, line) => {
-      if (label.hidden) {
-        return;
-      }
-      const [x, y] = renderer.project(...anchors[line]);
-      const half = label.offsetWidth * 0.5 + 3;
-      const left = Math.min(Math.max(x, half), stage.clientWidth - half);
-      let top = Math.round(y - 82);
-      if (stage.clientWidth < 660) {
-        top = Math.round(y - 58);
-      }
-      if (top < 36) {
-        top = 36;
-      }
-      if (top > stage.clientHeight - 42) {
-        top = stage.clientHeight - 42;
-      }
-      for (const [otherLeft, otherTop, otherHalf] of placed) {
-        if (Math.abs(left - otherLeft) < otherHalf + half + 3 && Math.abs(top - otherTop) < 69) {
-          top = otherTop + 71;
-        }
-      }
-      placed.push([left, top, half]);
-      label.style.left = left + "px";
-      label.style.top = top + "px";
-      const stem = label.lastElementChild;
-      if (stem) {
-        stem.style.height = Math.max(0, Math.abs(y - top) - label.offsetHeight / 2) + "px";
-        stem.style.top = top < y ? "100%" : "auto";
-        stem.style.bottom = top < y ? "auto" : "100%";
-        stem.style.left = half - 4 + Math.max(14 - half, Math.min(half - 14, x - left)) + "px";
-        stem.style.transform = top < y ? "" : "rotate(180deg)";
-      }
-      label.style.visibility =
-        tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
-          ? "visible"
-          : "hidden";
-    });
+    placeTags();
     chips.forEach((chip, board) => {
       const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
       chip.style.left = Math.round(x) + "px";
@@ -265,6 +363,28 @@ export async function createFloorView(firstCanvas, onPick) {
     });
     drawMoving();
   }
+  /** Blend that has just been released keeps its paler colour for a moment and fades out of it. */
+  const released = new Map(); // per material: { qty, since }
+  const FADE = 500;
+  function watchReleases(before, state, playing) {
+    if (!playing) {
+      released.clear(); // a pause or a jump shows what is
+      return;
+    }
+    state.quarantine?.forEach((qty, m) => {
+      const freed = Math.min(before.quarantine[m] - qty, state.stock[m] - before.stock[m]);
+      if (freed > 1e-6) {
+        const clock = performance.now();
+        released.set(m, { qty: freed + fading(m, clock), since: clock });
+      }
+    });
+  }
+  function fading(m, clock) {
+    const { qty, since } = released.get(m) ?? { qty: 0, since: 0 };
+    return qty * Math.max(0, 1 - (clock - since) / FADE);
+  }
+  /** What a tank shows as not free. */
+  const waitsNow = (m) => (now.quarantine?.[m] ?? 0) + Math.min(now.stock[m], fading(m, performance.now()));
   const isLemon = (unit) => MATERIALS[unit.j.m].flavour === "Lemon";
   const packOf = (m) => (m === 0 ? models.pack : models.lemonPack);
   function drawMoving() {
@@ -276,15 +396,32 @@ export async function createFloorView(firstCanvas, onPick) {
     const items = [];
     const stations = plant.stations;
     const motion = motionAt(timeline, plant.t);
-    /** Blend on hand plus what is filling, in test or on hold. */
-    const inTank = (m) => plant.stock[m] + (plant.quarantine?.[m] ?? 0);
+    /** Shares of a store that are free and that are filled at all; the rest is in test or on hold. */
+    const levels = (m) => {
+      const waits = waitsNow(m);
+      const all = plant.stock[m] + (plant.quarantine?.[m] ?? 0);
+      return [all - waits, all].map((qty) => Math.max(0, qty / timeline.limit[m]));
+    };
+    /** Something that fills from the bottom: the free part, and on top of it the paler rest. */
+    const placeFill = (free, waiting, [from, to], x, y, z, pick, height) => {
+      if (from > 0) {
+        place(free, x, y, z, pick, height * from);
+      }
+      if (to > from) {
+        place(waiting, x, y + height * from, z, pick, height * (to - from));
+      }
+    };
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
       place(isLemon(unit) ? models.lemonBottle : models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
-      place(isLemon(unit) ? models.lemonPack : models.pack, 4.38 + 2.99 * pos, 0.882, 1.304, unit);
+      const { x, y, z } =
+        unit.line === 3
+          ? benchPack(unit, pos, plant.t)
+          : { ...BELT_END, x: BELT_START + (BELT_END.x - BELT_START) * pos };
+      place(isLemon(unit) ? models.lemonPack : models.pack, x, y, z, unit);
     }
     if (stations[1].part && MATERIALS[stations[1].part.j.m].level === 1) {
       const unit = stations[1].part;
@@ -308,7 +445,9 @@ export async function createFloorView(firstCanvas, onPick) {
       place(models.bench, BENCH.x, 0.02, BENCH.z, 4);
       const unit = stations[3].part;
       if (unit) {
-        place(isLemon(unit) ? models.lemonPack : models.pack, BENCH.x + 0.05, BENCH.y, BENCH.z, unit);
+        // The carton is folded up first; meanwhile the last pack goes over to the belt.
+        const built = stations[3].state === "Running" ? Math.min(1, 0.06 + 3 * stations[3].progress) : 1;
+        place(packOf(unit.j.m), BENCH.x + 0.05, BENCH.y, BENCH.z, unit, built);
       }
     }
     const { robot, lift } = motion;
@@ -361,19 +500,38 @@ export async function createFloorView(firstCanvas, onPick) {
         const swing = 0.55 * step * side;
         // One hand on the panel while the line runs, one hand up when it is stuck.
         const raised = side === 1 ? { panel: -1.2, setup: -1.4, blocked: -2.8, starved: -2.8 }[spot] : 0;
+        // At the bench the hands pack: two reaches per cycle.
+        const reach =
+          line === 3 && spot === "panel" ? 0.4 * Math.sin(4 * Math.PI * stations[line].progress) : 0;
+        const scrub =
+          side === 1 && spot === "setup" && stations[line].state === "Cleaning"
+            ? 0.35 * Math.sin(plant.t / 30)
+            : 0;
         const working = spot !== "panel" || stations[line].state === "Running";
         const limb = (model, offset, y, angle) =>
           place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
         limb(models.leg, 0.09, 0.39, swing);
-        limb(models.arms[line], 0.23, 0.7, (working && raised) || -swing);
+        limb(models.arms[line], 0.23, 0.7, (working && raised + reach + scrub) || -swing);
+      }
+    });
+    shownStates.forEach((state, line) => {
+      // Who or what the line waits for is marked where it is missing.
+      const { panel, cart } = SPOTS[line];
+      if (state === "Cleaning") {
+        place(models.washCart, cart.x, 0.03, cart.z, line + 1);
+      } else if (state === "No crew") {
+        place(models.ring, panel.x, 0.045, panel.z, line + 1);
+      } else if (state === "No cleaner") {
+        place(models.ring, cart.x, 0.045, cart.z, line + 1);
       }
     });
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
-      const fill = Math.max(0, Math.min(1, (2 * inTank(2)) / timeline.limit[2] - tank));
-      if (fill > 0) {
-        place(models.juice, x, 1.11, -0.95, 12, 1.767 * fill);
-        place(models.gauge, x, 1.518, 0.053, 12, 1.12 * fill);
+      const fill = levels(2).map((level) => Math.max(0, Math.min(1, 2 * level - tank)));
+      placeFill(models.juice, models.juiceWait, fill, x, 1.11, -0.95, 12, 1.767);
+      placeFill(models.gauge, models.gaugeWait, fill, x, 1.518, 0.053, 12, 1.12);
+      if (fill[1] > fill[0]) {
+        place(models.waitPlate, x + 0.47, 1.76, -0.09, 12, 1, [0.5, 0, 0]);
       }
       const spin = stations[0].state === "Running" && !isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
@@ -382,9 +540,10 @@ export async function createFloorView(firstCanvas, onPick) {
     if (mixed) {
       const [x, y, z] = [-6.34, 1.13, 0.88];
       place(models.smallTank, x, y, z, storePick(8), 0.86);
-      const fill = Math.min(1, inTank(8) / timeline.limit[8]);
-      if (fill > 0) {
-        place(models.lemonJuice, x, y, z, storePick(8), 0.86 * fill);
+      const fill = levels(8).map((level) => Math.min(1, level));
+      placeFill(models.lemonJuice, models.lemonJuiceWait, fill, x, y, z, storePick(8), 0.86);
+      if (fill[1] > fill[0]) {
+        place(models.waitPlate, x + 0.36, y + 0.3, z + 0.67, storePick(8), 0.85, [0.5, 0, 0]);
       }
       const spin = stations[0].state === "Running" && isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);
@@ -432,7 +591,8 @@ export async function createFloorView(firstCanvas, onPick) {
     for (let k = 0; k < loadsOf(5); k++) {
       place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
     }
-    for (let k = 0; k < loadsOf(4); k++) {
+    const bottles = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
+    for (let k = 0; k < bottles; k++) {
       place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
     }
     if (mixed) {
@@ -450,9 +610,9 @@ export async function createFloorView(firstCanvas, onPick) {
       [4.822, 2.173, 0.732],
       [BENCH.x + 0.52, 1.24, BENCH.z - 0.29],
     ];
-    stations.forEach((station, line) =>
+    stations.forEach((_, line) =>
       place(
-        models.beacons[["ok", "bad", "warn", "off"].indexOf(toneOf(station.state))],
+        models.beacons[["ok", "bad", "warn", "off", "clean"].indexOf(toneOf(shownStates[line]))],
         ...beaconSpots[line],
         line + 1,
       ),
@@ -460,7 +620,7 @@ export async function createFloorView(firstCanvas, onPick) {
     const truck = plant.truck;
     if (truck) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
-      place(models.truck, away * 5.5, 0, 0, 20);
+      place(models.truck, 14 * away * away, 0, 0, 20); // it brakes softly and pulls away slowly
     }
     renderer.animate(items, stored);
     countFrame(renderer.name);
@@ -481,13 +641,29 @@ export async function createFloorView(firstCanvas, onPick) {
   }
   let gliding = 0;
   let aim = null; // where a glide under way will end
+  let wheel = null; // { left, x, y, clock }: zoom still to come (as a logarithm) and around what
+  let wheelFrame = 0;
   function stopGlide() {
     cancelAnimationFrame(gliding);
-    aim = null;
+    cancelAnimationFrame(wheelFrame);
+    aim = wheel = null;
+    wheelFrame = 0;
+  }
+  /** The wheel comes in hard steps: each frame does a share of what is left, 95% within 120 ms. */
+  function wheelStep() {
+    const clock = performance.now();
+    const rest = calmly() ? 0 : wheel.left * Math.exp(-(clock - wheel.clock) / 40);
+    const left = Math.abs(rest) < 0.002 ? 0 : rest;
+    renderer.zoom(Math.exp(wheel.left - left), wheel.x, wheel.y);
+    Object.assign(wheel, { left, clock });
+    redraw();
+    wheelFrame = left ? requestAnimationFrame(wheelStep) : 0;
   }
   /** Moves the camera smoothly to where `change` puts it. */
   function glide(change) {
     cancelAnimationFrame(gliding);
+    cancelAnimationFrame(wheelFrame);
+    wheelFrame = 0;
     renderer.render(true); // so that the current view can be measured
     const from = renderer.camera();
     if (aim) {
@@ -495,7 +671,7 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     change();
     const to = (aim = renderer.camera());
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    if (calmly()) {
       aim = null;
       redraw();
       return;
@@ -518,25 +694,100 @@ export async function createFloorView(firstCanvas, onPick) {
     };
     step();
   }
+  // ---- What the mouse is over: a hand and a short name ----
+  const hint = document.createElement("div");
+  Object.assign(hint.style, {
+    position: "absolute",
+    zIndex: 2,
+    padding: "4px 9px",
+    borderRadius: "7px",
+    background: "white",
+    border: "1px solid #cdded9",
+    boxShadow: "0 2px 8px #233c4226",
+    color: "#173b38",
+    fontSize: ".75rem",
+    fontWeight: 600,
+    whiteSpace: "nowrap",
+    pointerEvents: "none",
+  });
+  hint.hidden = true;
+  tagLayer.append(hint);
+  let mouse = null; // where the mouse is on the canvas
+  let lookRequest = 0;
+  let lookedAt = -Infinity;
+  let lookCost = 0; // milliseconds the last look took
+  function setHover(hit) {
+    const before = hovered;
+    hovered = hit;
+    canvas.style.cursor = hit ? "pointer" : "";
+    hint.hidden = !hit;
+    if (hit) {
+      hint.textContent = nameOf(hit, now.stock);
+      const { offsetWidth: width, offsetHeight: height } = hint;
+      const right = mouse.x + 14 + width < stage.clientWidth - 4;
+      const above = mouse.y - height - 10 > 4;
+      hint.style.left = Math.max(4, right ? mouse.x + 14 : mouse.x - width - 10) + "px";
+      hint.style.top = (above ? mouse.y - height - 10 : mouse.y + 20) + "px";
+    }
+    if ((hit?.order ?? hit?.card) !== (before?.order ?? before?.card)) {
+      drawMoving(); // its card rises a little
+    }
+  }
+  function look() {
+    lookRequest = 0;
+    if (!mouse || !now || press) {
+      return;
+    }
+    const clock = performance.now();
+    if (clock - lookedAt < 60) {
+      lookSoon();
+      return;
+    }
+    if (clock - movedAt < 300 && lookCost > 8) {
+      setHover(null); // finding it would make the running plant stutter
+      return;
+    }
+    lookedAt = clock;
+    const hit = renderer.pick(mouse.x, mouse.y);
+    lookCost = performance.now() - clock;
+    setHover(hit > 0 ? (hit >= 100 ? pickables[hit - 100] : hit) : null);
+  }
+  function lookSoon() {
+    if (mouse && !lookRequest) {
+      lookRequest = requestAnimationFrame(look);
+    }
+  }
+  function stopLooking() {
+    mouse = null;
+    if (hovered) {
+      setHover(null);
+    }
+  }
   const pointers = new Map();
   let spread = 0;
   function listen() {
     canvas.onpointerdown = (event) => {
       canvas.setPointerCapture(event.pointerId);
       stopGlide();
+      stopLooking();
       pointers.set(event.pointerId, [event.clientX, event.clientY]);
       press = { x: event.clientX, y: event.clientY, moved: false };
       spread = 0;
     };
     canvas.onpointermove = (event) => {
       const last = pointers.get(event.pointerId);
+      if (!press && event.pointerType === "mouse") {
+        mouse = { x: event.offsetX, y: event.offsetY };
+        lookSoon();
+      }
       if (last && press) {
         pointers.set(event.pointerId, [event.clientX, event.clientY]);
         if (pointers.size > 1) {
           const [a, b] = Array.from(pointers.values());
           const distance = Math.hypot(a[0] - b[0], a[1] - b[1]);
           if (spread > 0) {
-            renderer.zoom(distance / spread);
+            const { left, top } = canvas.getBoundingClientRect();
+            renderer.zoom(distance / spread, (a[0] + b[0]) / 2 - left, (a[1] + b[1]) / 2 - top);
           }
           spread = distance;
         } else {
@@ -559,7 +810,7 @@ export async function createFloorView(firstCanvas, onPick) {
       if (press && !press.moved && event.button === 0) {
         const hit = renderer.pick(event.offsetX, event.offsetY);
         if (hit > 0) {
-          onPick(hit >= 100 ? pickables[hit - 100] : hit);
+          pickAnything(hit >= 100 ? pickables[hit - 100] : hit);
         }
       }
       if (!pointers.size) {
@@ -570,14 +821,22 @@ export async function createFloorView(firstCanvas, onPick) {
       pointers.clear();
       press = null;
     };
+    canvas.onpointerleave = stopLooking;
     canvas.oncontextmenu = (event) => event.preventDefault();
     canvas.addEventListener(
       "wheel",
       (event) => {
         event.preventDefault();
+        const left = wheelFrame ? wheel.left : 0;
         stopGlide();
-        renderer.zoom(Math.exp(-Math.max(-100, Math.min(100, event.deltaY)) * 0.0018));
-        redraw();
+        stopLooking();
+        wheel = {
+          left: left - Math.max(-100, Math.min(100, event.deltaY)) * 0.0018,
+          x: event.offsetX,
+          y: event.offsetY,
+          clock: performance.now() - 16, // the first step is taken at once
+        };
+        wheelStep();
       },
       { passive: false },
     );
@@ -591,18 +850,22 @@ export async function createFloorView(firstCanvas, onPick) {
   }).observe(stage);
   return {
     update,
+    select,
     focus(line) {
+      const spot = [
+        [-5.3, 1.67, -0.3],
+        [1.15, 1.25, 1.1],
+        [5.3, 1.35, 1.04],
+        [BENCH.x, 1.1, BENCH.z],
+      ][line];
+      if (!spot) {
+        return;
+      }
       glide(() => {
         renderer.home();
         renderer.zoom(1.82);
         renderer.render(true);
-        const [x, y] = renderer.project(
-          ...[
-            [-5.3, 1.67, -0.3],
-            [1.15, 1.25, 1.1],
-            [5.3, 1.35, 1.04],
-          ][line],
-        );
+        const [x, y] = renderer.project(...spot);
         renderer.drag(stage.clientWidth * 0.5 - x, stage.clientHeight * 0.49 - y, true);
       });
     },
@@ -620,7 +883,8 @@ export async function createFloorView(firstCanvas, onPick) {
       } else if (command === "home") {
         glide(() => renderer.home());
       } else {
-        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21));
+        const middle = [stage.clientWidth * 0.5, stage.clientHeight * 0.5];
+        glide(() => renderer.zoom(command === "in" ? 1.21 : 1 / 1.21, ...middle));
       }
     },
   };
