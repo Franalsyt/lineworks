@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
+import { siteOpening } from "./helpers.js";
 
 const opening = prepareConfig(createScenario());
 const replans = Array.from({ length: 50 }, (_, k) => {
@@ -103,4 +104,124 @@ test("decisions made together stay together in a file", () => {
   assert.deepEqual(unpackGames(saved).game.decisions, decisions);
   saved.pool.find((entry) => entry.group).group = "<b>";
   assert.throws(() => unpackGames(saved));
+});
+
+test("the decisions about trucks, storage and service are saved; bad ones are refused", () => {
+  const opening = siteOpening();
+  const decisions = [
+    { t: 36000, type: "truck", d: 10 },
+    { t: 36000, type: "storage", m: 6, q: 0 },
+    { t: 36000, type: "storage", m: 0, q: 400 },
+    { t: 36000, type: "service", line: 3 },
+  ];
+  const packed = (list) => {
+    const game = { opening, decisions: list };
+    return JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  };
+  assert.deepEqual(unpackGames(packed(decisions)).game.decisions, decisions);
+  const bad = {
+    truck: { d: [-1, 28, 1.5, "10", null] },
+    storage: { m: [1, 11, "0", "length", null], q: [-1, 401, 0.5, "40", null] },
+    service: { line: [-1, 4, 0.5, "length", null] },
+  };
+  for (const [type, fields] of Object.entries(bad)) {
+    const good = decisions.findLast((decision) => decision.type === type);
+    for (const [field, values] of Object.entries(fields)) {
+      for (const value of values) {
+        const file = packed([{ ...good, [field]: value }]);
+        assert.throws(() => unpackGames(file), /Not a valid/, `${type} ${field} ${value}`);
+      }
+      const { [field]: _, ...rest } = good;
+      assert.throws(() => unpackGames(packed([rest])), /Not a valid/, type + " without " + field);
+    }
+    assert.throws(() => unpackGames(packed([{ ...good, more: 1 }])), /Not a valid/, type);
+  }
+});
+
+test("a game with a dock is saved and comes back; one bad value in any field is refused", () => {
+  const opening = siteOpening();
+  const game = {
+    opening,
+    decisions: [{ t: 36000, type: "replan", config: siteOpening(({ site }) => (site.forklifts = 2)) }],
+  };
+  const packed = () => JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
+  assert.deepEqual(unpackGames(packed()).game, game);
+
+  const values = {
+    lanes: [0, 25, 1.5, "8", null],
+    pallet: [[], Array(11).fill(40), [161, 0, 0, 200, 600, 240, 40, 0, 0, 100, 160]],
+    forklifts: [0, 5, 1.5],
+    minutes: [0.5, 61, 46], // 46: two moves take longer than a truck stays
+    hours: [[18, 6], [6, 25], [6.5, 18], [6], 6],
+    pickup: [[], null],
+    "pickup.come": [15.5, 17, 9],
+    "pickup.stay": [0.4, 7, 3.5],
+    "pickup.extra": [5, 14, 8.5],
+    "pickup.room": [0, 25, 2.5],
+    "pickup.missed": [[5], [28], [9, 9], [-1], [1.5], 9],
+    "delivery.drive": [-1, 25, "3"],
+    "delivery.window": [
+      [20, 7],
+      [7, 25],
+    ],
+    "delivery.early": [-1, 8, 0.5],
+    "returns.every": [1, 1000, 2.5, -1],
+    "returns.days": [0, 15, 1.5],
+    "repair.teams": [-1, 5, 0.5],
+    "repair.after": [
+      [0, 4, 40, 0],
+      [0, 1000, 40, 0],
+      [0, 40, 40],
+    ],
+    "repair.hours": [0.4, 49, 1],
+    "repair.service": [0.4, 5],
+    "power.limit": [0, 10000, 70.5],
+    "power.needs": [
+      [30, 25, 15],
+      [-1, 25, 15, 5],
+      [30.5, 25, 15, 5],
+    ],
+    rates: [{}, null],
+  };
+  for (const rate of Object.keys(opening.site.rates)) {
+    values["rates." + rate] = [-1, 10000, "28", null];
+  }
+  const refused = (change, name) => {
+    const saved = packed();
+    change(saved.pool[saved.game.opening]);
+    assert.throws(() => unpackGames(saved), /Not a valid Lineworks file/, name);
+  };
+  for (const [path, list] of Object.entries(values)) {
+    const steps = path.split(".");
+    const field = steps.pop();
+    const holder = ({ site }) => steps.reduce((part, step) => part[step], site);
+    list.forEach((value) =>
+      refused((config) => (holder(config)[field] = value), path + " " + JSON.stringify(value)),
+    );
+    refused((config) => delete holder(config)[field], path + " missing");
+  }
+  // Every field above, and no others: a field added later has to be checked too.
+  const fields = Object.entries(opening.site).flatMap(([key, part]) =>
+    Object.prototype.toString.call(part) === "[object Object]"
+      ? Object.keys(part).map((name) => key + "." + name)
+      : key,
+  );
+  assert.deepEqual(
+    fields.filter((field) => !values[field]),
+    [],
+  );
+  for (const part of ["", "pickup", "delivery", "returns", "repair", "power", "rates"]) {
+    refused(({ site }) => ((part ? site[part] : site).more = 1), "a field too many in " + part);
+  }
+  refused((config) => (config.site = null), "no site");
+  refused((config) => delete config.site, "limits of a site without one");
+  refused((config) => delete config.plant, "no crew");
+  refused((config) => {
+    const { shifts, plant, mats, site } = Object.assign(config, { scene: 4 });
+    mats.forEach(({ versions }) => versions.forEach(({ ops: [op] }) => delete op.alt));
+    [shifts, plant.needs, plant.clean, site.repair.after, site.power.needs].forEach((list) => list.pop());
+  }, "three lines");
+  refused((config) => (config.limits[4] = null), "no limit on empty bottles");
+  refused((config) => config.limits.pop(), "a limit too few");
+  refused((config) => (config.mats[4].stock = 4801), "opening stock that does not fit");
 });

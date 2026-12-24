@@ -28,8 +28,44 @@ export function cardTone(order, manual, time) {
   return status === "Running" || status === "Unloading" ? "busy" : "set";
 }
 
+/**
+ * The same for a plant with a dock, where packs count when they arrive. They are late once no truck of
+ * today can bring them in time any more; what is on the road and arrives today is not.
+ */
+function arrivalCards(run, time) {
+  const today = Math.floor(time / DAY);
+  const { trucks, pickups } = run.des;
+  const isToCome = pickups.some(
+    ({ d, state, come, leave }) => d === today && time < (state === "Missed" ? come : leave),
+  );
+  const cards = new Map(); // per due day: packs that have not arrived, and those that will be late
+  const add = (d, q, late) => {
+    const card = cards.get(d) ?? { open: 0, late: 0 };
+    cards.set(d, { open: card.open + q, late: card.late + late });
+  };
+  const isLate = (d) => d < today || (d === today && !isToCome);
+  run.sales.forEach(({ d, q }) => add(d, q, isLate(d) ? q : 0));
+  for (const { kind, items, t, arrive } of trucks) {
+    if (kind === "Outbound" && t <= time) {
+      const there = arrive <= time;
+      const day = Math.floor(arrive / DAY);
+      items.forEach(({ d, q }) => add(d, there ? -q : 0, isLate(d) && (there || day <= d) ? -q : 0));
+    }
+  }
+  return [...cards]
+    .filter(([, { open }]) => open > 1e-6)
+    .sort(([a], [b]) => a - b)
+    .map(([d, { open, late }]) => {
+      const tone = late > 1e-6 ? "late" : "planned";
+      return { key: "due" + d, d, qty: tone === "late" ? late : open, tone };
+    });
+}
+
 /** What customers are still waiting for, per due day. */
 function customerCards(run, time) {
+  if (run.config.site) {
+    return arrivalCards(run, time);
+  }
   const open = new Map();
   for (const sale of run.sales) {
     open.set(sale.d, (open.get(sale.d) ?? 0) + sale.q);
@@ -49,7 +85,7 @@ function customerCards(run, time) {
 }
 
 /** One line per board. It counts orders; what the machine itself does stands on the machine's label. */
-function summary(cards, board, today) {
+function summary(cards, board, today, site) {
   const number = (tone) => cards.filter((card) => card.tone === tone).length;
   if (board === 4) {
     const late = cards.filter((card) => card.tone === "late");
@@ -69,7 +105,8 @@ function summary(cards, board, today) {
     return ["late", number("late") + (allToCome ? " will be late" : " late")];
   }
   if (number("busy")) {
-    return ["busy", board ? number("busy") + " in progress" : "Unloading"];
+    const inYard = site && number("busy") + " in the yard"; // they can wait there for days
+    return ["busy", board ? number("busy") + " in progress" : inYard || "Unloading"];
   }
   if (number("set")) {
     return ["set", number("set") + (board ? " released" : " on the way")];
@@ -98,7 +135,7 @@ export function boardsAt(run, manual, time) {
   boards.forEach((cards) => cards.sort((a, b) => first(a) - first(b) || a.d - b.d));
   boards[4] = customerCards(run, time);
   return boards.map((cards, board) => {
-    const [tone, text] = summary(cards, board, Math.floor(time / DAY));
+    const [tone, text] = summary(cards, board, Math.floor(time / DAY), run.config.site);
     return { cards: cards.slice(0, CARDS), tone, text };
   });
 }

@@ -1,5 +1,7 @@
 import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
+import { costs } from "./costs.js";
 import { createPlanner } from "./planning.js";
+import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
 
 /**
@@ -16,6 +18,11 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  *
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
  * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
+ *
+ * With `config.site` goods do not enter or leave the stores by themselves: site.js keeps the trucks,
+ * the dock and the forklifts. Of a customer order, `left` is then what is still to be picked from the
+ * rack, `arrived` what the customer has, `onTime` the part of it that came by the due day, and `late`
+ * the rest, set at the end of that day. Without a site nothing of that exists.
  *
  * There are two ways in:
  * - simulate(config): fully automatic, exactly the results of the original app.
@@ -39,10 +46,15 @@ export const simulate = (config) => run(config).result;
  *     components is skipped until they are there. Work under way is not interrupted.
  *   close { order }           end a job at what it has made; the rest is planned again
  *   batch { order, action }   hold, release, rework or scrap a batch of blend
+ *   With a site also, none of which plans again:
+ *   truck { d }               a second customer truck comes on day d
+ *   storage { m, q }          from now on q rented places in total for this product, 0 for none
+ *   service { line }          a service as soon as the line is between two units
  * capture: times at which to record the whole factory state and its fingerprint.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
- * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`.
+ * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`. With a site
+ * also `rules` (the planning data, from when on) and the total of costs.js as `kpi.siteCost`.
  */
 export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   decisions.forEach((decision, k) => {
@@ -54,7 +66,16 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   const orders = planner.book.map(({ order, value, ...life }) => Object.assign(order, life));
   const config = decisions.findLast((decision) => decision.config)?.config ?? opening; // now in force
   const orderNo = (id) => orders[id - 1].no;
-  return { ...result, config, orders, orderNo, versions: planner.versions, captured };
+  const factory = { ...result, config, orders, orderNo, versions: planner.versions, captured };
+  if (opening.site) {
+    const replans = decisions.filter((decision) => decision.config);
+    factory.rules = [
+      { t: 0, config: opening },
+      ...replans.map((replan) => ({ t: replan.t, config: replan.config })),
+    ];
+    factory.kpi.siteCost = costs(factory).total;
+  }
+  return factory;
 }
 
 function run(config, { decisions = [], capture = [], numbered = false } = {}) {
@@ -100,8 +121,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const units = mats.map(() => []);
   const lots = mats.map(() => []);
   const lotHead = mats.map(() => 0);
-  const machines = LINES.map(() => ({ job: null, part: null, remaining: 0, phase: "Idle" }));
+  const machines = LINES.map(() => ({
+    job: null,
+    part: null,
+    remaining: 0,
+    phase: "Idle",
+    ...(config.site && { worn: 0, down: null, service: false, dark: false }), // see "Repairs"
+  }));
   const staging = [];
+  const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
+  const rented = mats.map(() => 0); // places on top of the store's own
   const resting = []; // { unit, turn }: waiting after the last operation
   const rested = new Map(); // those whose wait is over, per way out
   let turns = 0;
@@ -113,10 +142,28 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   let packed = 0;
   let steps = 0;
   let lastUnit = 0;
+  const capOf = (material) => (limits[material] ?? Infinity) + rented[material];
   const freeSpace = (material) =>
     limits[material] == null
       ? Infinity
-      : Math.max(0, round6(limits[material] - stock[material] - quarantine[material]));
+      : Math.max(0, round6(capOf(material) - stock[material] - quarantine[material] - incoming[material]));
+  const rents = []; // { t, m, q }: places rented from t on
+  /** Places in rented racks. They are there at once, and can be given back when they are empty. */
+  function rent(material, places) {
+    if (!MATERIALS[material]?.finished) {
+      throw Error("Extra storage is for finished packs.");
+    }
+    if (!Number.isInteger(places) || places < 0 || places > 400) {
+      throw Error("Rent between 0 and 400 places.");
+    }
+    const inside = stock[material] + quarantine[material] + incoming[material];
+    if (inside > limits[material] + places + EPS) {
+      const packs = formatNumber(inside) + " packs are stored there now.";
+      throw Error(packs + " Ship them before you give places back.");
+    }
+    rented[material] = places;
+    rents.push({ t: now, m: material, q: places });
+  }
   const addLot = (material, qty, lot, index = 0) => {
     if (qty > EPS) {
       lots[material].push({ lot, q: qty, index });
@@ -174,7 +221,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       addLot(material, qty, lot, index);
     }
     stock[material] = round6(stock[material] + qty);
-    if (stock[material] < -EPS || stock[material] > (limits[material] ?? Infinity) + EPS) {
+    if (stock[material] < -EPS || stock[material] > capOf(material) + EPS) {
       throw Error("Inventory outside limits for " + MATERIAL_NAMES[material]);
     }
     const movement = {
@@ -236,8 +283,57 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
     }
   }
+  const staff = []; // with a site, how many people and forklifts are paid from when on
+  function noteStaff() {
+    const { forklifts, repair } = planner.site();
+    const entry = { t: now, crew: plantNow().crew, forklifts, teams: repair.teams };
+    const last = staff.at(-1);
+    if (["crew", "forklifts", "teams"].some((key) => last?.[key] !== entry[key])) {
+      staff.push(entry);
+    }
+  }
+  if (config.site) {
+    noteStaff();
+  }
+  const site =
+    config.site &&
+    createSite({
+      settings: planner.site,
+      now: () => now,
+      sales,
+      trucks,
+      stock,
+      limits,
+      freeSpace,
+      rented,
+      incoming,
+      openDay: (day) => day % 7 < 5 || LINES.some((_, line) => openHours(line, day) > 0),
+      moveStock,
+      postReceipt,
+      postReturn,
+    });
+  /** A pallet of a delivery is in its store: only now it is stock. */
+  function postReceipt(entry, qty, done) {
+    const receipt = entry.r;
+    moveStock(entry.m, qty, entry.why, planner.label(receipt), entry.lot, entry.index);
+    entry.index = round6(entry.index + qty);
+    receipt.posted = done ? receipt.q : entry.index;
+    if (done) {
+      receipt.finish = today;
+      receipt.finishAt = now;
+    }
+    fillReservations();
+  }
+  /** A pallet that a customer sent back is in the rack again, with the lots it was made of. */
+  function postReturn({ m, src }, no) {
+    for (const { lot, index, q } of src) {
+      moveStock(m, q, "Returned", no, lot, index);
+    }
+    fillReservations();
+  }
   function receiveTrucks() {
     const items = [];
+    const pallets = []; // with a site, what stays on the truck until a forklift takes it
     planner.at(now, today, false);
     planner.placeDue();
     for (const receipt of receipts) {
@@ -249,7 +345,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         } else {
           items.push({ m: receipt.m, id: receipt.id, q: receipt.q });
         }
-        staging.push({
+        const inside = !site || receipt.kind === "Quality release";
+        (inside ? staging : pallets).push({
           m: receipt.m,
           lot: receipt.id,
           r: receipt,
@@ -259,7 +356,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         });
       }
     }
-    if (items.length) {
+    if (site && items.length) {
+      site.arrive("Inbound", pallets, items);
+    } else if (items.length) {
       const truck = trucks.at(-1);
       if (truck?.t === now && truck.kind === "Inbound") {
         truck.items.push(...items);
@@ -295,6 +394,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         stock[material] +
         quarantine[material] +
         openSupply +
+        (site ? site.returning(material) : 0) +
         planner.declinedQty(material) +
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
       if (
@@ -321,12 +421,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     receiveTrucks();
   }
-  /** Free stock now, including opening stock still staged at the dock. */
+  /** Free stock now, including opening stock still staged at the dock and packs that came back. */
   const onHand = () =>
     mats.map((_, material) =>
       round6(
         stock[material] +
           quarantine[material] +
+          (site ? site.returning(material) : 0) +
           sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
       ),
     );
@@ -359,6 +460,25 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     backlog = sum(sales, (sale) => (sale.d <= today ? sale.left : 0));
     unloadStaging();
+  }
+  /** With a site, what counts for a customer is what has arrived, not what has left. */
+  function closeDay() {
+    for (const sale of sales) {
+      const open = minus(sale.q, sale.arrived ?? 0);
+      if (sale.d === today) {
+        sale.late = open;
+        lateQty += open;
+      }
+      if (open <= EPS) {
+        // It all arrived, today or before the player cut the order to what had.
+        const last = trucks.findLast(
+          ({ items, arrive }) => arrive < now && items.some((item) => item.sale === sale.id),
+        );
+        sale.finished ??= Math.min(today, Math.floor((last?.arrive ?? now) / DAY));
+      }
+    }
+    ({ onTime: onTimeQty, delivered } = site.totals);
+    backlog = sum(sales, (sale) => (sale.d <= today ? minus(sale.q, sale.arrived ?? 0) : 0));
   }
   const shiftStart = (line, day) => day * DAY + Math.min(6, 24 - openHours(line, day)) * HOUR;
   const shiftEnd = (line, day) => shiftStart(line, day) + openHours(line, day) * HOUR;
@@ -478,6 +598,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       const { onFail } = qualityNow() ?? {};
       if (onFail === "Rework") {
         rework(batch);
+        if (batch.due <= now + EPS) {
+          release(batch); // a rework of 0 hours is over at once, not at the next event
+        }
       } else if (onFail === "Scrap") {
         scrap(batch);
       }
@@ -736,9 +859,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   /**
    * Gives the crew and the cleaning unit to the lines that can use them now. A line keeps its
    * people while it works and frees them when it is stuck, idle or closed. A cleaning that has
-   * begun keeps the cleaning unit until it is done.
+   * begun keeps the cleaning unit until it is done. With a site a line also needs power, all or
+   * nothing like the people, and is `dark` while there is not enough.
    */
   function allocate(plant, onShift) {
+    const power = site && planner.site().power;
+    const kw = (line) => Math.min(power.needs[line], power.limit);
     const need = (line) => Math.min(plant.needs[line], plant.crew);
     machines.forEach((machine, line) => {
       machine.cleaner &&= machine.phase === "Cleaning";
@@ -760,9 +886,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         units++;
       }
     }
+    let current = power ? power.limit - sum(machines, (machine, line) => (machine.crewed ? kw(line) : 0)) : 0;
     for (const line of FLOW) {
       const machine = machines[line];
+      if (power) {
+        machine.dark = false;
+      }
       if (machine.crewed || !onShift[line] || !wantsPeople(machine) || need(line) > free) {
+        continue;
+      }
+      if (power && kw(line) > current) {
+        machine.dark = true;
         continue;
       }
       if (machine.phase === "Cleaning" && !machine.cleaner) {
@@ -773,8 +907,71 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         machine.cleaner = true;
       }
       free -= need(line);
+      current -= power ? kw(line) : 0;
       machine.crewed = true;
     }
+  }
+  // ---- Repairs ----
+  // With a site a line stops for repair after so many running hours (`worn`), and for a service that
+  // the player planned. Both begin between two units, so no unit is lost, and the job stays on the
+  // line. `down` is the entry of `repairs` that lasts: a the stop, start when a technician came, b
+  // the end. The line asks for no people and no power meanwhile.
+  const repairs = [];
+  const isRepaired = ({ down }) => down?.start != null;
+  const isTeamFree = () => site.isOpen() && machines.filter(isRepaired).length < planner.site().repair.teams;
+  /** Asked again each time: a replan can open or close a day in between. */
+  const repairEnd = ({ kind, start }) => {
+    const { hours, service } = planner.site().repair;
+    return site.workUntil(start, kind === "Repair" ? hours : service);
+  };
+  /** Ends what is done, then sends free technicians to the line that waits longest. */
+  function sendTeams() {
+    for (const machine of machines.filter(isRepaired)) {
+      if (repairEnd(machine.down) <= now + EPS) {
+        machine.down.b = now;
+        Object.assign(machine, { down: null, worn: 0 });
+      }
+    }
+    const waiting = FLOW.flatMap((line) => machines[line].down ?? []).filter(({ start }) => start == null);
+    for (const down of waiting.sort((x, y) => x.a - y.a)) {
+      if (isTeamFree()) {
+        down.start = now;
+      }
+    }
+  }
+  /** Stops the line if it is due for a repair, or for a service that can begin. True while it is down. */
+  function isDown(machine, line) {
+    if (machine.down || !["Ready", "Idle"].includes(machine.phase)) {
+      return !!machine.down;
+    }
+    const after = planner.site().repair.after[line];
+    const breaks = after > 0 && machine.worn >= after - EPS;
+    if (breaks || (machine.service && isTeamFree())) {
+      machine.down = { line, kind: breaks ? "Repair" : "Service", a: now, start: null, b: null };
+      machine.service = false;
+      repairs.push(machine.down);
+      sendTeams();
+    }
+    return !!machine.down;
+  }
+  function planService(line) {
+    const refuse = (why) => {
+      throw Error(why);
+    };
+    const { after, teams } = planner.site().repair;
+    if (!LINES[line]) {
+      refuse("There is no such line.");
+    }
+    if (machines[line].down) {
+      refuse(LINES[line] + " is already being repaired.");
+    }
+    if (!after[line]) {
+      refuse(LINES[line] + " never needs a service.");
+    }
+    if (!teams) {
+      refuse("There is no technician.");
+    }
+    machines[line].service = true;
   }
   function startJob(job, line) {
     const machine = machines[line];
@@ -889,6 +1086,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const unit = machine.part;
     job.processed = round6(job.processed + unit.q);
     unit.done = now;
+    if (site) {
+      machine.worn += unit.q / job.ops[job.step].rate;
+    }
     if (isReject(job)) {
       // It has used components and line time, and is made again.
       unit.rejected = true;
@@ -1036,6 +1236,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       ...((rule !== "due" || lineOf.size) && { rule, sequences, lineOf: [...lineOf] }),
       resting: restingUnits().map(plain),
       staging: staging.map(({ r, ...entry }) => ({ ...entry, order: r ? orderNo(r) : null })),
+      ...(site && { site: site.state() }),
       queue: queue.map(orderNo),
       sales,
       reservations,
@@ -1047,7 +1248,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       usage,
     });
     let history = "";
-    for (const list of [movements, ...periods]) {
+    for (const list of [movements, ...periods, ...(site ? [site.moves, site.waits, rents] : [])]) {
       history = hashText(
         history + JSON.stringify(list, (key, value) => (key === "part" ? value?.id : value)),
       );
@@ -1084,7 +1285,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const morning = Math.min(dayStart + 6 * HOUR, ...opens);
     const shipping = Math.min(dayEnd - 0.01, Math.max(dayStart + 17 * HOUR, ...closes));
     let received = false;
-    let shipped = false;
+    let shipped = !!site; // with a site, trucks take the packs at their own hours
     lineStats = LINES.map((_, line) => ({
       jobs: [],
       wait: [],
@@ -1097,13 +1298,15 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       done: 0,
       setup: 0,
       ...(plantNow() && { clean: 0, noCrew: 0, noCleaner: 0 }),
+      ...(site && { down: 0, noPower: 0 }),
     }));
     // On the same day orange goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
-    const decide = ({ type, orders: numbers, order, d, q, config: next, line, rule: wanted, action }) => {
+    const decide = ({ type, orders: numbers, order, d, m, q, config: next, line, rule: wanted, action }) => {
       planner.at(now, today, received);
-      const replan = (options) => planner.replan({ onHand: onHand(), shipped, ...options });
+      const replan = (options) =>
+        planner.replan({ onHand: onHand(), shipped: site ? !site.pending() : shipped, ...options });
       if (type === "place") {
         numbers.forEach(planner.place);
       } else if (type === "move") {
@@ -1114,6 +1317,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         replan({ why: "Rejected " + numbers.join(", ") });
       } else if (type === "replan") {
         replan({ next, forgetRejected: true, why: "Replanned" });
+        if (site) {
+          noteStaff();
+        }
       } else if (type === "close") {
         closeJob(order);
         replan({ why: "Closed " + order });
@@ -1126,6 +1332,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           throw Error("Unknown rule " + wanted);
         }
         rule = wanted;
+      } else if (["truck", "storage", "service"].includes(type)) {
+        if (!site) {
+          throw Error("This scenario has no dock to plan.");
+        }
+        if (type === "truck") {
+          site.book(d);
+        } else if (type === "storage") {
+          rent(m, q);
+        } else {
+          planService(line);
+        }
       } else {
         throw Error("Unknown decision " + type);
       }
@@ -1159,6 +1376,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const unitsBefore = lastUnit;
         const movesBefore = movements.length;
         runBatches();
+        if (site) {
+          sendTeams();
+          site.step();
+        }
         runBelts();
         leaveRest();
         for (const machine of machines) {
@@ -1166,7 +1387,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
         for (const line of FLOW) {
           const machine = machines[line];
-          if (!onShift[line]) {
+          const stopped = site && isDown(machine, line); // also asked at night, when a service is no loss
+          if (!onShift[line] || stopped) {
             machine.waitSince = null;
             continue;
           }
@@ -1248,6 +1470,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       for (const { unit } of resting) {
         consider(unit.due);
       }
+      if (site) {
+        site.next(consider);
+        machines.filter(isRepaired).forEach(({ down }) => consider(repairEnd(down)));
+      }
       for (const batch of batches) {
         if (batch.state === "Testing" || batch.state === "Rework") {
           consider(batch.due);
@@ -1275,7 +1501,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           if (job && !stats.jobs.includes(job.id)) {
             stats.jobs.push(job.id);
           }
-          if (wantsPeople(machine) && !working[line]) {
+          if (machine.down) {
+            state = machine.down.start == null ? "No technician" : machine.down.kind;
+            stats.down += elapsed / HOUR;
+          } else if (machine.dark) {
+            state = "No power";
+            stats.noPower += elapsed / HOUR;
+          } else if (wantsPeople(machine) && !working[line]) {
             const { crew, needs, cleaners } = plant;
             const busy = sum(machines, (other, k) => (other.crewed ? Math.min(needs[k], crew) : 0));
             const cleaning = machines.filter((other) => other.cleaner).length;
@@ -1326,8 +1558,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       now = nextTime;
     }
+    if (site) {
+      closeDay();
+    }
     snapshots.push({
       stock: [...stock],
+      ...(site && { dock: mats.map((_, material) => site.onDock(material)) }),
       quality: [...inspection],
       ...(qualityNow() && { quarantine: [...quarantine] }),
       held: [...held],
@@ -1372,6 +1608,32 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     return series[material][k]?.inTest ?? 0;
   }
+  /** The truck to show at the door. With a site others can wait in the yard at the same time. */
+  function truckAt(time) {
+    const isHere = (visit) => time >= visit.in && time < visit.out;
+    if (!site) {
+      return trucks.find(isHere);
+    }
+    const atDoor = site.doors.find(({ a, b }) => a <= time && time < (b ?? Infinity));
+    const here = trucks.filter(isHere);
+    return here.find(({ no }) => no === atDoor?.no) ?? here.find(({ kind }) => kind === "Outbound");
+  }
+  /** Places in a store at a time, the rented ones included. */
+  const limitAt = (material, time) =>
+    rents.reduce(
+      (places, { t, m, q }) => (m === material && t <= time ? limits[m] + q : places),
+      limits[material],
+    );
+  function siteAt(time) {
+    const { forklifts } = staff.findLast(({ t }) => t <= time);
+    const down = LINES.map((_, line) => {
+      const log = repairs.find(
+        (entry) => entry.line === line && entry.a <= time && time < (entry.b ?? Infinity),
+      );
+      return log ? (log.start != null && log.start <= time ? log.kind : "No technician") : null;
+    });
+    return { ...site.at(time, forklifts), down };
+  }
   function stateAt(time) {
     time = Math.min(HORIZON - 1e-4, Math.max(0, time));
     const stations = periods.map((list, line) => {
@@ -1411,7 +1673,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     });
     const index = upper(movements, time, "t");
     const last = movements[index - 1];
-    const truck = trucks.find((visit) => time >= visit.in && time < visit.out);
+    const truck = truckAt(time);
     return {
       t: time,
       stations,
@@ -1434,9 +1696,17 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     upper,
     stockAt,
     limit: limits,
+    ...(numbered && { limitAt }), // simulate() returns exactly what the original app does
     iterations: steps,
     slots: belts.map((belt) => belt.slots),
     events: movements,
+    ...(site && {
+      moves: site.moves,
+      waits: site.waits,
+      doors: site.doors,
+      pickups: site.pickups(),
+      siteAt,
+    }),
   };
   const totalSales = sum(sales, (sale) => sale.q);
   const service = totalSales ? round6((100 * onTimeQty) / totalSales) : null;
@@ -1475,9 +1745,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   if (qualityNow()) {
     Object.assign(kpi, { rejected, scrapped: sum(batches, (batch) => batch.scrapped ?? 0) });
   }
+  if (site) {
+    const came = trucks.filter(({ kind }) => kind === "Outbound").length;
+    const hours = (key) => sum(snapshots, (snap) => sum(snap.lines, (line) => line[key]));
+    const [down, noPower] = [hours("down"), hours("noPower")];
+    Object.assign(kpi, { down, noPower, returned: site.totals.returned, trucks: came });
+  }
   const result = {
     des,
     ...(qualityNow() && { batches }),
+    ...(site && { staff, repairs, rents }),
     snap: snapshots,
     plan,
     req: requirements,

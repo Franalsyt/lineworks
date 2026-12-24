@@ -13,7 +13,7 @@ import { dayCode, formatNumber } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
-import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, timestamp } from "./format.js";
+import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, pad2, timestamp } from "./format.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
   DIVIDER,
@@ -31,6 +31,7 @@ import {
   table,
   tableRow,
 } from "./parts.js";
+import { siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -38,12 +39,12 @@ import { lineStatus, refreshLive } from "./playback.js";
 const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
 const kindOf = (material) =>
   KINDS[MATERIALS[material].level] ?? (MATERIALS[material].whole ? "Packaging" : "Raw material");
-const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity"];
-const CAPACITY_STEPS = [10, 60, 20];
+const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity", "Store capacity"];
+const CAPACITY_STEPS = [10, 60, 20, 100];
 /** The capacity of one store. With two products, the label says whose store it is. */
 const capacityField = (material) =>
   numberField(
-    storesOf(2 - MATERIALS[material].level).length > 1
+    MATERIALS[material].level < 3 && storesOf(2 - MATERIALS[material].level).length > 1
       ? MATERIALS[material].flavour + " · " + CAPACITY_NAMES[MATERIALS[material].level].toLowerCase()
       : CAPACITY_NAMES[MATERIALS[material].level],
     "limits." + material,
@@ -204,7 +205,7 @@ export function materialTab() {
   if (mat.source === "X") {
     html += checkboxField("Prefer external procurement", path + "buy");
   }
-  if (STORE_NAMES[state.material]) {
+  if (STORE_NAMES[state.material] || state.draft.site) {
     html += capacityField(state.material);
   }
   if (mat.mrp !== "VB") {
@@ -388,6 +389,114 @@ export function ordersTab() {
   );
 }
 
+const HOURS = Array.from({ length: 25 }, (_, hour) => pad2(hour) + ":00");
+/** [field, name, unit, step of the buttons] */
+const RATES = [
+  ["wage", "Person", "€ / hour", 1],
+  ["kwh", "Energy", "€ / kWh", 0.05],
+  ["kw", "Connection", "€ / kW, day", 1],
+  ["forklift", "Forklift", "€ / day", 10],
+  ["team", "Technician", "€ / day", 10],
+  ["repair", "Repair", "€ each", 10],
+  ["service", "Service", "€ each", 10],
+  ["truck", "Truck", "€ each", 10],
+  ["extra", "Second truck", "€ each", 10],
+  ["room", "Rented place", "€ / day", 0.01],
+  ["hold", "Pack in stock", "€ / day", 0.01],
+  ["late", "Late pack", "€ / day", 0.1],
+  ["missing", "Missing pack", "€ each", 1],
+  ["returned", "Returned pack", "€ each", 1],
+];
+
+/** With a dock: the days on which the regular truck stays away, four weeks of Monday to Friday. */
+function missedField() {
+  const { missed } = state.draft.site.pickup;
+  const days = DAY_LABELS.flatMap((label, d) => {
+    if (d % 7 > 4) {
+      return [];
+    }
+    const isMissed = missed.includes(d);
+    const title = `${label}: ${isMissed ? "no truck" : "the truck comes"}`;
+    return [button("missed:" + d, dayCode(d), isMissed ? "selected" : "", title)];
+  });
+  return field(
+    "Days without a truck",
+    `<div class="missdays" role="group" aria-label="Days without a truck">${days.join("")}</div>`,
+  );
+}
+
+/** With a dock: what the player can change about it, the technicians, the power and the prices. */
+function siteFields() {
+  const { line } = state;
+  const at = (path) => "site." + path;
+  const number = (name, path, unit, step, min, max, jump) =>
+    numberField(name, at(path), unit, step, min, max, "", jump);
+  const rates = RATES.map(([key, name, unit, jump]) =>
+    number(name, "rates." + key, unit, 0.01, 0, 9999, jump),
+  );
+  return (
+    section(
+      "siteFields",
+      "Dock, repair, power",
+      "Truck",
+      pair(
+        number("Forklifts", "forklifts", "units", 1, 1, 4),
+        number("Technicians", "repair.teams", "people", 1, 0, 4),
+      ) +
+        note("These two can change with Replan. Everything below needs Run MRP from day 1.") +
+        `<h3>${LINE_NAMES[line]}</h3>` +
+        pair(
+          number("Repair after", "repair.after." + line, "h running", 1, 0, 999, 5),
+          number("Power it needs", "power.needs." + line, "kW", 1, 0, 9999, 5),
+        ) +
+        note("0 running hours: this line never needs a repair.") +
+        "<h3>All lines</h3>" +
+        pair(
+          number("A repair takes", "repair.hours", "hours", 0.5, 0.5, 48),
+          number("A service takes", "repair.service", "hours", 0.5, 0.5, 48),
+        ) +
+        number("Power for all lines together", "power.limit", "kW", 1, 1, 9999, 5) +
+        "<h3>Customer trucks</h3>" +
+        pair(
+          selectField("Truck comes at", at("pickup.come"), HOURS.slice(0, 24)),
+          selectField("Second truck at", at("pickup.extra"), HOURS.slice(0, 24)),
+        ) +
+        pair(
+          number("Stays", "pickup.stay", "hours", 0.5, 0.5, 6),
+          number("Takes at most", "pickup.room", "pallets", 1, 1, 24),
+        ) +
+        missedField() +
+        pair(
+          number("Drive", "delivery.drive", "hours", 0.5, 0, 24),
+          number("Accepted early", "delivery.early", "days", 1, 0, 7),
+        ) +
+        pair(
+          number("Pallets sent back", "returns.every", "one in", 1, 0, 999),
+          number("Back after", "returns.days", "days", 1, 1, 14),
+        ) +
+        note("0 means that no pallet is sent back.") +
+        "<h3>Dock</h3>" +
+        pair(
+          number("Dock places", "lanes", "pallets", 1, 1, 24),
+          number("Forklift move", "minutes", "minutes", 1, 1, 60),
+        ) +
+        pair(
+          selectField("Opens at", at("hours.0"), HOURS.slice(0, 24)),
+          selectField("Closes at", at("hours.1"), HOURS),
+        ),
+    ) +
+    section(
+      "rates",
+      "Prices",
+      "Wallet",
+      rates.map((_, k) => (k % 2 ? "" : pair(rates[k], rates[k + 1]))).join("") +
+        note(
+          "Connection: for each kW of the power limit. Missing pack: not delivered by the end of D28. Prices change the bill, not what the plant does. They need Run MRP from day 1.",
+        ),
+    )
+  );
+}
+
 export function linesTab() {
   const stats = state.run.snap[state.day].lines[state.line];
   const path = "shifts." + state.line + ".";
@@ -411,7 +520,7 @@ export function linesTab() {
     .map(
       (store) =>
         '<div class="intrashift"><div class="row"><b>' +
-        STORE_NAMES[store] +
+        storeLabel(store, state.config.site) +
         "</b><small>Red · blocked</small></div>" +
         stockPlot(store) +
         "</div>",
@@ -425,6 +534,10 @@ export function linesTab() {
       statRow("Worked incl. setup", oneDecimal(stats.used) + " / " + stats.cap + " h") +
       statRow("Blocked", duration(stats.blocked * 3600)) +
       statRow("Starved", duration(stats.starved * 3600)) +
+      (state.config.site
+        ? statRow("Repair and service", duration(stats.down * 3600)) +
+          statRow("Without power", duration(stats.noPower * 3600))
+        : "") +
       (stats.blocked > 1e-5 ? button("replayLine:" + state.line, "Replay a blockage", "link wide") : ""),
   );
   html += storesOf(state.line).map(capacityField).join("");
@@ -506,6 +619,9 @@ export function linesTab() {
               "A batch fills a tank under quarantine. A batch larger than the free tank waits on the blender.",
             ),
     );
+  }
+  if (state.draft.site) {
+    html += siteFields();
   }
   html += DIVIDER + "<h3>Operations</h3>";
   state.draft.mats.forEach((mat, material) => {
@@ -628,12 +744,11 @@ export function releaseTab() {
           : decision.type === "sequence"
             ? LINE_NAMES[decision.line] + " · cleared"
             : "From the state at that time");
-      return lineItem(
-        "goto:" + k,
+      const [title, detail] = siteDecision(decision) ?? [
         BATCH_NAMES[decision.action] ?? DECISION_NAMES[decision.type],
         what,
-        `<small>${timestamp(decision.t)}</small>`,
-      );
+      ];
+      return lineItem("goto:" + k, title, detail, `<small>${timestamp(decision.t)}</small>`);
     })
     .reverse();
   const checkpoints = state.checkpoints

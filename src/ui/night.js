@@ -1,4 +1,5 @@
 // When the plant sleeps: the hours that Play may skip, because nothing on the floor changes.
+import { nextAtDock } from "../floor/motion.js";
 import { HORIZON } from "./format.js";
 
 const isClosed = (period) => period.state === "Off shift";
@@ -16,7 +17,7 @@ function beltsRest(des, now) {
   );
 }
 
-/** The next moment at which a line opens, stock moves or a truck comes. A closed night is cut at midnight. */
+/** The next moment at which a line opens, stock or a forklift moves or a truck comes. A closed night is cut at midnight. */
 export function nextActivity(run, now) {
   const opens = run.des.periods.map(
     (list) => list.slice(run.des.upper(list, now.t, "a")).find((period) => !isClosed(period))?.a ?? HORIZON,
@@ -24,7 +25,8 @@ export function nextActivity(run, now) {
   return Math.min(
     ...opens,
     run.events[now.index]?.t ?? HORIZON,
-    run.des.trucks.find((truck) => truck.in > now.t)?.in ?? HORIZON,
+    ...run.des.trucks.map((truck) => truck.in).filter((time) => time > now.t), // not in this order with a dock
+    nextAtDock(run, now.t),
   );
 }
 
@@ -41,7 +43,8 @@ export function closedFor(run, now) {
 
 /** The end of the quiet hours the plant is in at `now`, or null if there is something to see. */
 export function quietUntil(run, now) {
-  if (!closedFor(run, now) || now.truck || !beltsRest(run.des, now)) {
+  const isTruckHere = now.truck && !run.config.site; // with a dock one can stand there for days
+  if (!closedFor(run, now) || isTruckHere || !beltsRest(run.des, now)) {
     return null;
   }
   const end = nextActivity(run, now);

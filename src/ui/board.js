@@ -6,9 +6,11 @@ import { movedPromises } from "../engine/promises.js";
 import { clone, dayCode, formatNumber } from "../engine/util.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
-import { DAY, percent, timestamp } from "./format.js";
+import { DAY, HORIZON, money, percent, shortTime, stateWords, timestamp } from "./format.js";
+import { forecast, isStop } from "./dock.js";
 import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { saleLink } from "./sale.js";
 import { timeAxis } from "./shifts.js";
 import { currentGame, lineNames, runGame, state } from "./state.js";
 
@@ -19,12 +21,16 @@ const TONES = {
   Starved: "waiting",
   "No crew": "waiting",
   "No cleaner": "waiting",
+  Repair: "repair",
+  "No technician": "noteam",
+  Service: "service",
+  "No power": "dark",
   "Off shift": "closed",
 };
 
 const flavourOf = (order) => MATERIALS[order.m].flavour.toLowerCase();
 
-/** Work of one job in one piece: short stops in between do not cut it. */
+/** Work of one job in one piece: short stops in between do not cut it. `main` is its longest period. */
 function bars(line, from, to) {
   const list = [];
   for (const period of state.run.des.periods[line]) {
@@ -33,10 +39,12 @@ function bars(line, from, to) {
     }
     const kind = period.state === "Running" ? "Setup" : period.state;
     const last = list.at(-1);
-    if (last && last.kind === kind && last.job === period.job && period.a - last.b < 600) {
-      last.b = period.b;
+    const { a, b, job } = period;
+    if (last && last.kind === kind && last.job === job && a - last.b < 600) {
+      last.b = b;
+      last.main = b - a > last.main.b - last.main.a ? period : last.main;
     } else {
-      list.push({ kind, job: period.job, a: period.a, b: period.b });
+      list.push({ kind, line, job, a, b, main: period });
     }
   }
   return list.filter((bar) => bar.b - bar.a > 240 || WORK.includes(bar.kind));
@@ -111,20 +119,23 @@ function chart() {
   const { spans, at, from, to } = boardAxis();
   const place = (a, b) => `left:${at(a).toFixed(3)}%;width:${(at(b) - at(a)).toFixed(3)}%`;
   const row = (name, content) => `<b>${name}</b><div class="lane">${content}</div>`;
-  const bar = ({ kind, job, a, b }) => {
+  const bar = ({ kind, line, job, a, b, main }) => {
     const order = job && state.run.orders[job - 1];
-    const title = `${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
+    // With a dock, a bar that stands for a stop leads to its cause, else to its order.
+    const isWhy = site && isStop({ state: kind });
+    const action = isWhy ? `why:${line}:${Math.round((main.a + main.b) / 2)}` : order && "order:" + order.no;
+    const title = `${isWhy ? "Why? " : ""}${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
     const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? flavourOf(order));
     // The style sheet shows the whole number, the day in it, or nothing, by the width of the bar.
     const text =
       order && !TONES[kind]
         ? `<span class="whole">${order.no}</span><span class="short">${order.no.match(/D\d+/)?.[0] ?? ""}</span>`
         : "";
-    return order
-      ? `<button data-action="order:${order.no}" class="${tone}" style="${place(a, b)}" title="${title}" aria-label="${title}">${text}</button>`
+    return action
+      ? `<button data-action="${action}" class="${tone}" style="${place(a, b)}" title="${title}" aria-label="${title}">${text}</button>`
       : `<i class="${tone}" style="${place(a, b)}" title="${title}"></i>`;
   };
-  const { plant } = state.config;
+  const { plant, site } = state.config;
   let html = "";
   const cleanings = [];
   lineNames().forEach((name, line) => {
@@ -143,9 +154,24 @@ function chart() {
         .join(""),
     );
   }
+  if (site) {
+    const visits = state.run.repairs.filter(
+      ({ start, b }) => start != null && start < to && !(b != null && b <= from),
+    );
+    html += row(
+      "Technician",
+      visits
+        .map(({ line, kind, start, b }) => {
+          const end = b ?? HORIZON;
+          const title = `${LINE_NAMES[line]} · ${kind} · ${timestamp(start)} to ${b == null ? "after D28" : timestamp(b)}`;
+          return `<i class="${TONES[kind]}" style="${place(Math.max(start, from), Math.min(end, to))}" title="${title}"></i>`;
+        })
+        .join(""),
+    );
+  }
   const now =
     state.time >= from && state.time < to
-      ? `<u style="left:${at(state.time).toFixed(3)}%;height:${20 + 36 * (state.run.des.periods.length + (plant ? 1 : 0))}px"></u>`
+      ? `<u style="left:${at(state.time).toFixed(3)}%;height:${20 + 36 * (state.run.des.periods.length + (plant ? 1 : 0) + (site ? 1 : 0))}px"></u>`
       : "";
   const days = spans
     .map(
@@ -162,11 +188,22 @@ function chart() {
       ...(plant ? [["cleaning", "Cleaning"]] : []),
       ["waiting", plant ? "Waits for stock or people" : "Waits for stock"],
       ["stuck", "Blocked"],
+      ...(site
+        ? [
+            ["repair", "Repair"],
+            ["noteam", "Waits for a technician"],
+            ["service", "Service"],
+            ["dark", "No power"],
+          ]
+        : []),
       ["closed", "Closed"],
     ]
       .map(([tone, name]) => `<span><i class="${tone}"></i>${name}</span>`)
       .join("") +
-    "</div>"
+    "</div>" +
+    (site
+      ? `<div class="helper asks"><span>Select a stop to see why the line stands still.</span>${button("queue", "Trace the queue at " + shortTime(state.time), "secondary")}</div>`
+      : "")
   );
 }
 
@@ -206,7 +243,7 @@ function queues() {
           );
         });
         return (
-          `<section><h3>${name}</h3><p class="small">${job ? "Now " + state.run.orderNo(job) + " · " + doing.toLowerCase() : doing}</p>` +
+          `<section><h3>${name}</h3><p class="small">${job ? "Now " + state.run.orderNo(job) + " · " + stateWords(doing) : doing}</p>` +
           `<ol data-queue="${line}">${cards.join("") || "<li class='none'>Nothing waits</li>"}</ol>` +
           (queue.length > SHOWN ? `<p class="small">and ${queue.length - SHOWN} more</p>` : "") +
           "</section>"
@@ -223,7 +260,7 @@ const outcome = ({ day, late, left }, qty) =>
 
 export function promiseList(moved) {
   const entry = (one) =>
-    `<li><div class="row"><b>${one.id}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
+    `<li><div class="row"><b>${saleLink(one.id)}</b><small>${MATERIAL_NAMES[one.m]} · due ${dayCode(one.d)}</small></div>` +
     `<div>${outcome(one.was, one.q)} → <b class="${one.later ? "bad" : "good"}">${outcome(one.is, one.q)}</b></div>` +
     `<small>${one.why}. ${one.order ? button("order:" + one.order, "Open " + one.order, "link") : ""}</small></li>`;
   return moved.length
@@ -297,7 +334,8 @@ let plan = null; // the change being previewed
 let plans = []; // those being compared, "Now" first; dropped when the dialog closes
 let search = null; // { t, tried, done }: how far the comparison is
 
-function preview(decisions, title, done) {
+/** Plays the decisions at the clock position and shows what they bring. `change`: "With this truck". */
+export function preview(decisions, title, done, change) {
   const t = state.time;
   const { opening, decisions: all } = currentGame();
   const kept = decisionsUntil(all, t);
@@ -309,22 +347,24 @@ function preview(decisions, title, done) {
     return;
   }
   const before = kept.length === all.length ? state.run : runGame({ opening, decisions: kept });
-  showPreview(before, run, decisions, title, done);
+  showPreview(before, run, decisions, title, done, { change });
 }
 
 /** `done` says what happened once the player applies it. A plan from the list leads back to the list. */
-function showPreview(before, run, decisions, title, done, listed = false) {
+function showPreview(before, run, decisions, title, done, { listed, change } = {}) {
   plan = { decisions, done };
-  const change = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
+  const row = (name, key, show) => statRow(name, show(before.kpi[key]) + " → " + show(run.kpi[key]));
   const hours = (value) => formatNumber(Math.round(value * 10) / 10) + " h";
   openDialog(
     title,
-    pane(
-      change("On-time delivery", "service", percent) +
-        change("Packs late at due date", "late", formatNumber) +
-        change("Backlog on day 28", "backlog", formatNumber) +
-        (state.config.plant ? change("Cleaning", "clean", hours) : ""),
-    ) +
+    (change ? "<p>" + forecast(before, run, change) + "</p>" : "") +
+      pane(
+        row("On-time delivery", "service", percent) +
+          row("Packs late at due date", "late", formatNumber) +
+          row("Backlog on day 28", "backlog", formatNumber) +
+          (state.config.plant ? row("Cleaning", "clean", hours) : "") +
+          (state.config.site ? row("Blocked", "blocked", hours) + row("Total cost", "siteCost", money) : ""),
+      ) +
       promiseList(movedPromises(before, run, state.time)) +
       dialogActions(
         listed ? button("backToPlans", "Back to plans", "link") : button("closeDialog", "Cancel", "link"),
@@ -364,7 +404,7 @@ function drawPlans() {
   if (!byId("planList")) {
     return;
   }
-  const { plant } = state.config;
+  const { plant, site } = state.config;
   const fewest = Math.min(...plans.map(({ run }) => run.kpi.late));
   const best = plans.findIndex(({ run }) => run.kpi.late === fewest);
   const look = (k, className) =>
@@ -375,7 +415,7 @@ function drawPlans() {
       ? "Finished. The search result is a good plan, not a proven best one."
       : "Working · " + search.tried);
   const html = table(
-    ["Plan", "On time", "Late", ...(plant ? ["Cleaning"] : []), ""],
+    ["Plan", "On time", "Late", ...(site ? ["Total cost"] : plant ? ["Cleaning"] : []), ""],
     plans.map(({ name, run, decisions }, k) =>
       tableRow(
         [
@@ -383,7 +423,7 @@ function drawPlans() {
             (decisions ? look(k, "below") : ""),
           percent(run.kpi.service),
           formatNumber(run.kpi.late) + (run.kpi.late === fewest ? " " + chip("Fewest", "ok") : ""),
-          ...(plant ? [Math.round(run.kpi.clean) + " h"] : []),
+          ...(site ? [money(run.kpi.siteCost)] : plant ? [Math.round(run.kpi.clean) + " h"] : []),
           decisions ? look(k, "beside") : "",
         ],
         decisions ? "usePlan:" + k : "",
@@ -458,7 +498,7 @@ export function boardAction(action, first, rest) {
       decisions.map(({ t, ...entry }) => entry),
       name,
       "Plan applied",
-      true,
+      { listed: true },
     );
   } else if (action === "backToPlans") {
     openPlans();

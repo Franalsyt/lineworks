@@ -9,7 +9,7 @@ import { nextActivity, quietUntil, skipRate, walkingHome } from "../src/ui/night
 const DAY = 86400;
 
 test("every night of every scenario is skipped, and nothing on a belt moves meanwhile", () => {
-  for (let scene = 0; scene < 7; scene++) {
+  for (let scene = 0; scene < 8; scene++) {
     const run = runFactory(prepareConfig(createScenario(scene)));
     const { des } = run;
     for (let night = 1; night < 28; night++) {
@@ -20,6 +20,8 @@ test("every night of every scenario is skipped, and nothing on a belt moves mean
       const end = quietUntil(run, from);
       assert.ok(end > from.t, `scenario ${scene}, night ${night}`);
       assert.equal(end, nextActivity(run, from));
+      const isMoving = des.moves?.some(({ a, b }) => a < end && b > from.t);
+      assert.ok(!isMoving, `scenario ${scene}, a forklift works in night ${night}`);
       for (const t of [(from.t + end) / 2, end - 0.01]) {
         const later = des.at(t);
         assert.ok(later.stations.every((station) => station.state === "Off shift"));

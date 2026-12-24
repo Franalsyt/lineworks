@@ -1,4 +1,5 @@
 import { LINE_NAMES, MATERIAL_NAMES } from "./catalog.js";
+import { openQty } from "./util.js";
 
 const EPS = 1e-6;
 const NEVER = 99;
@@ -8,30 +9,37 @@ const DAY = 86400;
  * Which customer promises changed between two runs, and why.
  *
  * before, after: results of runFactory with the same past up to `time`.
- * Returns one entry per sale whose last shipment or late or missing quantity changed:
+ * Returns one entry per sale whose last shipment (with a site: arrival) or late or missing quantity changed:
  * { id, m, d, q, was, is: { day, late, left }, later, why, order }. day is null if it is never complete.
  */
 export function movedPromises(before, after, time) {
   const old = new Map(before.sales.map((sale) => [sale.id, sale]));
-  const outcome = (sale) => ({ day: sale.finished ?? null, late: sale.late ?? 0, left: sale.left ?? 0 });
+  const outcome = (sale, { config }) => ({
+    day: sale.finished ?? null,
+    late: sale.late ?? 0,
+    left: openQty(sale, config.site),
+  });
+  const { site } = after.config;
   const moved = [];
   for (const sale of after.sales) {
     const was = old.get(sale.id);
     if (!was || was.d !== sale.d || was.q !== sale.q) {
       continue; // new or changed by the player: not an existing promise
     }
-    const [a, b] = [outcome(was), outcome(sale)];
+    const [a, b] = [outcome(was, before), outcome(sale, after)];
     const changes = [b.late - a.late, (b.day ?? NEVER) - (a.day ?? NEVER), b.left - a.left];
     const worse = changes.some((change) => change > EPS);
     const better = changes.some((change) => change < -EPS);
     if (worse || better) {
       const reason = !worse
-        ? { why: "Its packs are ready sooner" }
+        ? { why: site ? "Its packs arrive sooner" : "Its packs are ready sooner" }
         : changes[0] < -EPS
           ? {
               why:
                 "Fewer packs are late, but " +
-                (changes[1] > EPS ? "the last ones leave later" : "more are never delivered"),
+                (changes[1] > EPS
+                  ? `the last ones ${site ? "arrive" : "leave"} later`
+                  : "more are never delivered"),
             }
           : (takenBy(before, after, sale) ?? findCause(before, after, time, sale));
       moved.push({
@@ -77,19 +85,28 @@ function lag(before, after) {
   };
 }
 
-/** If no fewer packs were made in time, another sale took them: names it, else null. */
-function takenBy(before, after, sale) {
+/** The ends of the days on which a sale was due and, before the change, complete. */
+function checkTimes(before, sale) {
   const was = before.sales.find(({ id }) => id === sale.id);
+  return [sale.d + 1, was.finished == null ? 28 : was.finished + 1].map((day) => day * DAY);
+}
+
+/** True if fewer packs of its product were made in time than before. */
+function madeLess(before, after, sale) {
   const received = (run, t) =>
     run.des.series[sale.m].reduce((sum, { t: at, q }) => sum + (at <= t && q > 0 ? q : 0), 0);
-  const days = [sale.d + 1, was.finished == null ? 28 : was.finished + 1].map((day) => day * DAY);
-  if (days.some((t) => received(after, t) < received(before, t) - EPS)) {
+  return checkTimes(before, sale).some((t) => received(after, t) < received(before, t) - EPS);
+}
+
+/** If no fewer packs were made in time, another sale took them: names it, else null. */
+function takenBy(before, after, sale) {
+  if (madeLess(before, after, sale)) {
     return null;
   }
   const shipped = (run, t) => {
     const perSale = new Map();
     for (const truck of run.des.trucks) {
-      for (const item of truck.kind === "Outbound" && truck.t <= t ? truck.items : []) {
+      for (const item of truck.kind === "Outbound" && (truck.arrive ?? truck.t) <= t ? truck.items : []) {
         if (item.m === sale.m && item.sale) {
           perSale.set(item.sale, (perSale.get(item.sale) ?? 0) + item.q);
         }
@@ -97,7 +114,7 @@ function takenBy(before, after, sale) {
     }
     return perSale;
   };
-  for (const t of days) {
+  for (const t of checkTimes(before, sale)) {
     const old = shipped(before, t);
     const gains = [...shipped(after, t)]
       .map(([id, q]) => [id, q - (old.get(id) ?? 0)])
@@ -109,6 +126,16 @@ function takenBy(before, after, sale) {
   }
   return null;
 }
+
+/** What a line that stands still has to do with a job. */
+const STANDS = {
+  "No crew": (name, no) => `${name} has no crew for ${no}`,
+  "No cleaner": (name, no) => `${name} has no cleaning unit for ${no}`,
+  "No power": (name, no) => `${name} has no power for ${no}`,
+  "No technician": (name) => `${name} waits for a technician`,
+  Repair: (name) => `${name} is under repair`,
+  Service: (name) => `${name} is in service`,
+};
 
 /** The first moment its work should have gone on, and what the line did instead. */
 function findCause(before, after, time, sale) {
@@ -148,7 +175,14 @@ function findCause(before, after, time, sale) {
         other.d <= sale.d &&
         !before.sales.some((was) => was.id === other.id && was.q >= other.q),
     );
-    return { why: rival ? `${rival.id} is due first and takes its packs` : "Its packs are ready later" };
+    const isMade = after.config.site && !madeLess(before, after, sale);
+    return {
+      why: rival
+        ? `${rival.id} is due first and takes its packs`
+        : isMade
+          ? "Its packs go out on a later truck"
+          : "Its packs are ready later",
+    };
   }
   const { line, now, job, same } = first;
   const name = LINE_NAMES[line];
@@ -158,8 +192,8 @@ function findCause(before, after, time, sale) {
     ? `${job.no} was closed early`
     : now.state === "Starved"
       ? `${name} waits for ${MATERIAL_NAMES[now.m]} instead of making ${job.no}`
-      : now.state === "No crew" || now.state === "No cleaner"
-        ? `${name} has no ${now.state === "No crew" ? "crew" : "cleaning unit"} for ${other?.no ?? job.no}`
+      : STANDS[now.state]
+        ? STANDS[now.state](name, other?.no ?? job.no)
         : now.state === "Blocked"
           ? `${name} is blocked: ${MATERIAL_NAMES[now.m]} has no room`
           : other && !same

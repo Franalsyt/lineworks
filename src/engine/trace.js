@@ -24,6 +24,16 @@ function pieceSet() {
   };
 }
 
+/** The customer order that packs came back from. The same packs can have been sold twice. */
+function lastBuyer(trucks, { m, lot, index, t }) {
+  const holds = (item) =>
+    item.m === m && item.src.some((piece) => piece.lot === lot && Math.abs(piece.index - index) < EPS);
+  const truck = trucks.findLast(
+    (other) => other.kind === "Outbound" && other.t < t && other.items.some(holds),
+  );
+  return truck.items.find(holds).sale;
+}
+
 /**
  * Where a batch of blend went, up to `time`: the bottles filled from it, the packs that hold one
  * of those bottles, and the customer orders those packs were shipped for.
@@ -31,8 +41,11 @@ function pieceSet() {
  * run: a result of runFactory. id: the batch, as the id of its order.
  * Returns { filled, rejected, bottles, packs, sales, inStock }:
  *   bottles, packs: [{ no, q }], per order, how many units hold something of the batch
- *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment
+ *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment. With a site also
+ *     road, those of them that have not arrived, and arrive, when the last truck is at the customer
  *   inStock: packs with this blend that have not left yet
+ *   returned: with a site, packs that customers sent back and that are in the rack again. They count
+ *     as stock, not as sold, until they leave once more.
  */
 export function traceBatch(run, id, time = Infinity) {
   const { units, trucks } = run.des;
@@ -70,7 +83,22 @@ export function traceBatch(run, id, time = Infinity) {
       if (qty > EPS) {
         const known = sales.get(item.sale) ?? { id: item.sale, m: pack, d: item.d, q: 0, t: truck.t };
         known.q = round6(known.q + qty);
+        if (truck.arrive != null) {
+          known.arrive = truck.arrive;
+          known.road = round6((known.road ?? 0) + (truck.arrive > time ? qty : 0));
+        }
         sales.set(item.sale, known);
+      }
+    }
+  }
+  let returned = 0;
+  for (const back of run.des.events) {
+    if (back.why === "Returned" && back.m === pack && back.t <= time) {
+      const qty = packs.found.share(back);
+      if (qty > EPS) {
+        const sale = sales.get(lastBuyer(trucks, back));
+        sale.q = round6(sale.q - qty);
+        returned = round6(returned + qty);
       }
     }
   }
@@ -80,7 +108,8 @@ export function traceBatch(run, id, time = Infinity) {
     rejected: bottles.rejected,
     bottles: bottles.list,
     packs: packs.list,
-    sales: [...sales.values()],
+    sales: [...sales.values()].filter(({ q }) => q > EPS),
     inStock: round6(total(packs.list) - total([...sales.values()])),
+    ...(run.des.moves && { returned }),
   };
 }

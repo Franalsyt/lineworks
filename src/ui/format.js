@@ -3,6 +3,9 @@ import { dayCode, formatNumber } from "../engine/util.js";
 
 export const money = (value) => "€" + formatNumber(Math.round(value));
 
+/** The difference of two amounts as they are shown, in whole euros: so that a player who subtracts agrees. */
+export const euroGap = (to, from) => Math.round(to) - Math.round(from);
+
 export const percent = (value) => (value == null ? "—" : formatNumber(Math.round(value * 10) / 10) + "%");
 
 export const oneDecimal = (value) => formatNumber(Math.round(value * 10) / 10);
@@ -20,6 +23,9 @@ export function clock(time) {
 
 export const timestamp = (time) => dayCode(Math.floor(time / DAY)) + " · " + clock(time);
 
+/** Without the seconds: "D12 · 08:23". */
+export const shortTime = (time) => timestamp(time).slice(0, -3);
+
 export const duration = (seconds) =>
   seconds < 60
     ? Math.round(seconds) + " s"
@@ -28,13 +34,22 @@ export const duration = (seconds) =>
       : oneDecimal(seconds / 3600) + " h";
 
 export const stateTone = (stationState) =>
-  stationState === "Blocked"
+  ["Blocked", "Repair", "No technician"].includes(stationState)
     ? "bad"
     : stationState === "Running"
       ? "ok"
       : stationState === "Idle" || stationState === "Off shift"
         ? "off"
         : "warn";
+
+const STATE_WORDS = {
+  Repair: "under repair",
+  Service: "in service",
+  "No technician": "waits for a technician",
+};
+
+/** The state of a line within a sentence. */
+export const stateWords = (stationState) => STATE_WORDS[stationState] ?? stationState.toLowerCase();
 
 /** Per material; bought materials have no store of their own. */
 export const STORE_NAMES = MATERIALS.map((material) => material.store);

@@ -18,6 +18,8 @@ import {
 import { floorLoads, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
+import { LABEL_SPOTS, dockTexts, drawDock, drawLift, drawStanding } from "./dock-view.js";
+import { SITE_FIT } from "./camera.js";
 import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS, WASH_BLUE } from "./colors.js";
 import { createCalm } from "./calm.js";
 import { placeChips, placeLabels, stemOf } from "./labels.js";
@@ -57,6 +59,7 @@ export async function createFloorView(firstCanvas, onPick) {
   let movedAt = -Infinity; // when the plant's clock last went on, in real time
   let ready = false;
   let timeline;
+  let config = null; // of the run that is shown
   const stage = firstCanvas.parentElement;
   const tagLayer = stage.querySelector(".tags");
   const models = buildPlant();
@@ -71,6 +74,9 @@ export async function createFloorView(firstCanvas, onPick) {
     ready = false;
     ({ canvas, renderer } = await startRenderer(canvas, models.main, replaceRenderer, from));
     listen();
+    if (config?.site) {
+      renderer.setScenery(models.site.scenery(), SITE_FIT);
+    }
     redraw();
   }
   const BOARD_X = [-3.9, -1.95, 0, 1.95, 3.9];
@@ -84,6 +90,31 @@ export async function createFloorView(firstCanvas, onPick) {
     tagLayer.append(chip);
     return chip;
   });
+  // With a dock, three more: the dock, the gate and the yard.
+  const dockChips = Object.entries(LABEL_SPOTS).map(([key, spot]) => {
+    const chip = document.createElement("button");
+    chip.className = "boardchip";
+    chip.innerHTML = "<b></b><span></span>";
+    chip.hidden = true;
+    chip.onclick = () => onPick(20);
+    tagLayer.append(chip);
+    return { key, spot, chip };
+  });
+  function updateDock(run, time) {
+    const texts = run.config.site && dockTexts(run, time, motionAt(run.des, time, run.config).dock);
+    for (const { key, chip } of dockChips) {
+      const label = texts?.[key];
+      chip.hidden = !label;
+      if (label) {
+        chip.className = "boardchip " + label.tone;
+        [label.title, label.text].forEach((text, k) => {
+          if (chip.children[k].textContent !== text) {
+            chip.children[k].textContent = text;
+          }
+        });
+      }
+    }
+  }
   let boards = [];
   let boardsOf = null; // the run they belong to
   let lastTime = 0;
@@ -159,7 +190,8 @@ export async function createFloorView(firstCanvas, onPick) {
     [4.83, 2.58, 1.05],
     [BENCH.x, 1.6, BENCH.z],
   ];
-  const BESIDE = { 3: [9.96, 0.84, 1.5] }; // over the empty edge of the floor, right of the bench
+  // Over the empty edge of the floor, right of the bench; with a dock, below the bought goods.
+  const besideOf = (line) => (line === 3 ? (config?.site ? [11.7, 0, 3.4] : [9.96, 0.84, 1.5]) : null);
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
     label.className = "tag";
@@ -199,13 +231,15 @@ export async function createFloorView(firstCanvas, onPick) {
   const toneOf = (state) =>
     state === "Running"
       ? "ok"
-      : state === "Blocked"
+      : ["Blocked", "Repair", "No technician"].includes(state)
         ? "bad"
-        : state === "Starved" || ["Setup", "Indexing", "No crew", "No cleaner"].includes(state)
+        : state === "Starved" || ["Setup", "Indexing", "No crew", "No cleaner", "No power"].includes(state)
           ? "warn"
-          : state === "Cleaning"
+          : state === "Cleaning" || state === "Service"
             ? "clean"
             : "off";
+  /** The lamp of a line: dark also without power. */
+  const lampOf = (state) => (state === "No power" ? "off" : toneOf(state));
   const calm = createCalm();
   let shownStates = []; // per line, for labels and lamps
   let calmTimer;
@@ -223,7 +257,15 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     now = state;
     updateBoards(run, manual, state.t);
+    updateDock(run, state.t);
     timeline = run.des;
+    const other = !!config?.site !== !!run.config.site;
+    config = run.config;
+    if (other) {
+      renderer.setScenery(config.site ? models.site.scenery() : models.main, config.site ? SITE_FIT : null);
+      renderer.home();
+      stopGlide();
+    }
     labels.forEach((label, line) => {
       const station = state.stations[line];
       label.hidden = !station;
@@ -246,7 +288,9 @@ export async function createFloorView(firstCanvas, onPick) {
         label.querySelector("strong").style.transition = "color .2s";
       }
       const inTest = state.quarantine?.[store] ?? 0;
-      const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / timeline.limit[store]);
+      const limit = timeline.limit[store];
+      const places = timeline.limitAt(store, state.t); // with the rented ones
+      const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / places);
       label.classList.toggle("jam", tone === "bad");
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
@@ -257,11 +301,12 @@ export async function createFloorView(firstCanvas, onPick) {
         (mixed ? MATERIALS[store].flavour + " · " : "") +
         formatNumber(state.stock[store]) +
         " / " +
-        formatNumber(timeline.limit[store]) +
+        formatNumber(limit) +
+        (places > limit ? " + " + formatNumber(places - limit) : "") +
         [" L", " bottles", " packs", " packs"][line] +
         (inTest ? " + " + formatNumber(inTest) + " not free" : "");
       const [bar, rest] = label.querySelectorAll(".mini i");
-      const free = inTest ? (100 * state.stock[store]) / timeline.limit[store] : fill;
+      const free = inTest ? (100 * state.stock[store]) / places : fill;
       bar.parentElement.style.display = inTest ? "flex" : "";
       bar.style.width = free + "%";
       rest.style.width = fill - free + "%";
@@ -283,6 +328,10 @@ export async function createFloorView(firstCanvas, onPick) {
         ". Inspect this line.";
     });
     if (ready && !hidden) {
+      if (other) {
+        redraw(false); // the scenery is drawn first
+        return;
+      }
       drawMoving();
       lookSoon();
     }
@@ -305,7 +354,8 @@ export async function createFloorView(firstCanvas, onPick) {
     const lines = labels.flatMap((label, line) => (label.hidden ? [] : [line]));
     const points = lines.map((line) => {
       const [x, y] = renderer.project(...anchors[line]);
-      const beside = BESIDE[line] && renderer.project(...BESIDE[line]);
+      const spot = besideOf(line);
+      const beside = spot && renderer.project(...spot);
       return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
     });
     const taken = bars.map(edgesOf);
@@ -359,11 +409,26 @@ export async function createFloorView(firstCanvas, onPick) {
       chip.style.visibility = isSeen ? "visible" : "hidden";
       return isSeen && size;
     });
+    for (const { chip, spot } of dockChips) {
+      const [x, y] = renderer.project(...spot);
+      const isSeen = !chip.hidden && tagsVisible && x > 0 && x < width && y > 0 && y < height;
+      chip.style.visibility = isSeen ? "visible" : "hidden";
+      if (isSeen && chip.offsetWidth) {
+        const half = chip.offsetWidth / 2 + 3;
+        const inside = Math.max(half, Math.min(width - half, x));
+        const [wide, high] = [chip.offsetWidth, chip.offsetHeight];
+        seenChips.push({ chip, x: inside, y: y - 17, width: wide, height: high, onlyNear: true });
+      }
+    }
     const under = seenChips.map((spot) => ({ ...spot, y: spot.y + 17 }));
     placeChips(under, taken, height).forEach((top, k) => {
       const { chip, x } = under[k];
       chip.style.left = Math.round(x) + "px";
       chip.style.top = Math.round(top) + "px";
+      // Far from the dock its labels would only be in the way. The state text says it too.
+      if (under[k].onlyNear && Math.abs(top - under[k].y) > 60) {
+        chip.style.visibility = "hidden";
+      }
     });
   }
   // A longer word or number makes a label wider: it must still fit beside its neighbours and the edge.
@@ -372,7 +437,7 @@ export async function createFloorView(firstCanvas, onPick) {
       placeTags();
     }
   });
-  [...labels, ...chips].forEach((label) => resized.observe(label));
+  [...labels, ...chips, ...dockChips.map(({ chip }) => chip)].forEach((label) => resized.observe(label));
   function draw(quick = false) {
     if (hidden || !canvas.clientWidth) {
       return;
@@ -414,7 +479,16 @@ export async function createFloorView(firstCanvas, onPick) {
     const plant = now;
     const items = [];
     const stations = plant.stations;
-    const motion = motionAt(timeline, plant.t);
+    const motion = motionAt(timeline, plant.t, config);
+    // What can be clicked and stands still comes first, so that it keeps its number.
+    const picks = new Map();
+    for (const { no, sales } of motion.dock?.pallets ?? []) {
+      picks.set(no, 99 + pickables.push({ board: 4, pallet: no, sales }));
+    }
+    for (const { no } of motion.dock?.trucks ?? []) {
+      picks.set(no, 99 + pickables.push({ board: 4, truck: no }));
+    }
+    const dockScene = { motion, states: shownStates, config, picks, time: plant.t, stock: plant.stock };
     /** Shares of a store that are free and that are filled at all; the rest is in test or on hold. */
     const levels = (m) => {
       const waits = waitsNow(m);
@@ -478,33 +552,35 @@ export async function createFloorView(firstCanvas, onPick) {
       place(packOf(m), x, y, z, storePick(m));
     }
     for (const { m, slot: at } of motion.outfeed) {
-      if (at < 16) {
-        const { x, y, z } = slot(at);
-        place(packOf(m), OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, storePick(m));
-      }
+      const { x, y, z } = slot(at);
+      place(packOf(m), OUTFEED.x + x, OUTFEED.y + y, OUTFEED.z + z, storePick(m));
     }
-    place(models.lift, lift.x, 0.027, lift.z, 20, 1, [lift.turn, 0, 0]);
-    place(models.forks, lift.x, 0.027 + lift.h, lift.z, 20, 1, [lift.turn, 0, 0]);
-    if (lift.load) {
-      const at = loadSpot(lift);
-      if (lift.load.kind === "pack") {
-        place(models.palletObj, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
-        const cos = Math.cos(lift.turn);
-        const sin = Math.sin(lift.turn);
-        for (let k = 0; k < Math.min(16, lift.load.q); k++) {
-          const { x, y, z } = slot(k);
-          place(
-            packOf(lift.load.packs[k]),
-            at.x + x * cos + z * sin,
-            at.y + 0.19 + y,
-            at.z - x * sin + z * cos,
-            20,
-            1,
-            [lift.turn, 0, 0],
-          );
+    if (motion.dock) {
+      motion.dock.lifts.forEach((one) => drawLift(place, models, one, config, packOf));
+    } else {
+      place(models.lift, lift.x, 0.027, lift.z, 20, 1, [lift.turn, 0, 0]);
+      place(models.forks, lift.x, 0.027 + lift.h, lift.z, 20, 1, [lift.turn, 0, 0]);
+      if (lift.load) {
+        const at = loadSpot(lift);
+        if (lift.load.kind === "pack") {
+          place(models.palletObj, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+          const cos = Math.cos(lift.turn);
+          const sin = Math.sin(lift.turn);
+          for (let k = 0; k < Math.min(16, lift.load.q); k++) {
+            const { x, y, z } = slot(k);
+            place(
+              packOf(lift.load.packs[k]),
+              at.x + x * cos + z * sin,
+              at.y + 0.19 + y,
+              at.z - x * sin + z * cos,
+              20,
+              1,
+              [lift.turn, 0, 0],
+            );
+          }
+        } else {
+          place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
         }
-      } else {
-        place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
       }
     }
     placeCards(place);
@@ -567,10 +643,16 @@ export async function createFloorView(firstCanvas, onPick) {
       const spin = stations[0].state === "Running" && isLemon(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);
     }
+    if (motion.dock) {
+      drawDock(place, models, dockScene, timeline);
+    }
     const movingCount = items.length;
     /** Shares of a store that are taken, as numbered places from `from` on. */
     const places = (m, qty, from, room) =>
-      Array.from({ length: Math.ceil((room * qty) / timeline.limit[m] - 1e-8) }, (_, k) => [from + k, m]);
+      Array.from({ length: Math.min(room, Math.ceil((room * qty) / timeline.limit[m] - 1e-8)) }, (_, k) => [
+        from + k,
+        m,
+      ]);
     const cases = mixed
       ? [...places(0, motion.rack[0], 0, 24), ...places(6, motion.rack[6], 24, 24)]
       : places(0, motion.rack[0], 0, 48);
@@ -600,26 +682,30 @@ export async function createFloorView(firstCanvas, onPick) {
         storePick(m),
       );
     }
-    const loadsOf = (m) => {
-      const { loads, size } = floorLoads(m, mixed);
-      return Math.min(loads, Math.ceil(plant.stock[m] / size));
-    };
-    for (let k = 0; k < loadsOf(3); k++) {
-      place(models.drumObj, -7.13 + k * 0.83, 0, -3.67, 13);
-    }
-    for (let k = 0; k < loadsOf(5); k++) {
-      place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
-    }
-    const bottles = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
-    for (let k = 0; k < bottles; k++) {
-      place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
-    }
-    if (mixed) {
-      for (let k = 0; k < loadsOf(9); k++) {
-        place(models.lemonDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
+    if (motion.dock) {
+      drawStanding(place, models, dockScene);
+    } else {
+      const loadsOf = (m) => {
+        const { loads, size } = floorLoads(m, mixed);
+        return Math.min(loads, Math.ceil(plant.stock[m] / size));
+      };
+      for (let k = 0; k < loadsOf(3); k++) {
+        place(models.drumObj, -7.13 + k * 0.83, 0, -3.67, 13);
       }
-      for (let k = 0; k < loadsOf(10); k++) {
-        place(models.lemonCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
+      for (let k = 0; k < loadsOf(5); k++) {
+        place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
+      }
+      const bottles = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
+      for (let k = 0; k < bottles; k++) {
+        place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
+      }
+      if (mixed) {
+        for (let k = 0; k < loadsOf(9); k++) {
+          place(models.lemonDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
+        }
+        for (let k = 0; k < loadsOf(10); k++) {
+          place(models.lemonCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
+        }
       }
     }
     const stored = items.splice(movingCount);
@@ -631,13 +717,13 @@ export async function createFloorView(firstCanvas, onPick) {
     ];
     stations.forEach((_, line) =>
       place(
-        models.beacons[["ok", "bad", "warn", "off", "clean"].indexOf(toneOf(shownStates[line]))],
+        models.beacons[["ok", "bad", "warn", "off", "clean"].indexOf(lampOf(shownStates[line]))],
         ...beaconSpots[line],
         line + 1,
       ),
     );
     const truck = plant.truck;
-    if (truck) {
+    if (truck && !motion.dock) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
       place(models.truck, 14 * away * away, 0, 0, 20); // it brakes softly and pulls away slowly
     }

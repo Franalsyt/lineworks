@@ -24,7 +24,7 @@ npm run build
 npm test
 ```
 
-The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them.
+The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them. Games from number 5000 on have the dock and its trucks: `GAME=5007 node --test test/random-4.test.js`.
 
 `npm run build` writes `dist/Lineworks.html`. Commit it together with your source change.
 
@@ -33,16 +33,22 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | Path | Content |
 | --- | --- |
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
+| `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/master.js` | The master schedule: weekly proposals and the check against line hours |
 | `src/engine/imports.js` | Reads and checks imported tables |
 | `src/engine/optimize.js` | Compares dispatching rules and searches for a better job sequence |
 | `src/engine/promises.js` | Finds the customer orders a decision moved, and why |
+| `src/engine/costs.js` | What a run with a dock costs, per kind, day and production order. Counted afterwards |
+| `src/engine/queue.js` | Why a line stands still, step by step to the dock and its trucks, and the same game with missed trucks coming |
 | `src/engine/trace.js` | Follows a batch of blend to bottles, packs and customer orders |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for orange alone, eleven with lemon |
 | `src/floor/` | The 3D plant. It only draws what the engine reports. `boards.js` decides which order cards stand on the boards and their colour. `motion.js` turns engine events into the movements of the robot, the forklift and the workers. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
 | `src/ui/` | Planning desk, timeline, reports, dialogs. Shared values live in `state.js`. |
+| `src/ui/dock.js` | What a run says about the dock at a moment: packs and trucks, places, moves, waits, stops. Only reads |
+| `src/ui/bill.js`, `src/ui/tables.js` | The costs in words, and the tables for the CSV files. Only read |
+| `src/ui/site.js`, `src/ui/costs.js`, `src/ui/sale.js` | The screens for them: "Dock and trucks", "What the 28 days cost", and a customer order |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |
 | `docs/Lineworks-Factory-Plan.pdf` | The six-stage plan for what comes next |
@@ -57,9 +63,11 @@ A run is its opening data plus a list of timed decisions: place, move, reject or
 
 Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do not depend on other orders. A proposal that moves to another day gets a new number; an order that is placed, released or fixed keeps its own.
 
+With a dock there are three more decisions: book a second truck for a day, rent places in a store, and plan a service of a line. The number of forklifts and technicians changes with a replan. Everything else about the dock, the power and the prices is set on the Lines tab and needs a run from day 1.
+
 ## Status
 
-Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is built too: forecast consumption windows, the second product, the master schedule and data imports. The scenario "Two flavours" adds a lemon four-pack that shares the empty bottles, the lines and the belts with the orange six-pack. With the MRP type "M0 · Weekly", a finished product follows the quantities you set per week instead of its sales, and a table checks them against demand and line hours. "Import a table" in the Orders tab reads pasted tables or CSV files for demand, open orders, opening stock, line calendars and planning data. It shows every corrected value and rejects faulty rows with the reason. Recipes and suppliers cannot be imported. Stage 3, "Schedule scarce lines", is built. The scenario "Scarce lines" adds cleaning between flavours with one cleaning unit, a crew of five that the lines share, and a fourth line that packs by hand. The Schedule view has a board with every line and the cleaning unit. Move a job, or change the rule by which free lines choose, and you see which customer orders get better or worse, and why, before you apply it. "Compare plans" plays every rule and a short search through the simulator; its result is a good plan, not a proven best one. Stage 4, "Run batch and quality", is built. In the scenario "Batch and quality", blend is made in batches of limited size that stay in quarantine until their test is over; one batch in five fails and is reworked, scrapped or left to you. One bottle in forty is rejected and made again. You can hold, release, recall or scrap a batch, close a running job early, and follow a batch through its bottles and packs to the customer orders. Known limits: all scenario data is made up; recipes and suppliers cannot be imported; "Search" in Compare plans finds good plans, not the best one, and can replace your own sequence on a line;
+Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is built too: forecast consumption windows, the second product, the master schedule and data imports. The scenario "Two flavours" adds a lemon four-pack that shares the empty bottles, the lines and the belts with the orange six-pack. With the MRP type "M0 · Weekly", a finished product follows the quantities you set per week instead of its sales, and a table checks them against demand and line hours. "Import a table" in the Orders tab reads pasted tables or CSV files for demand, open orders, opening stock, line calendars and planning data. It shows every corrected value and rejects faulty rows with the reason. Recipes and suppliers cannot be imported. Stage 3, "Schedule scarce lines", is built. The scenario "Scarce lines" adds cleaning between flavours with one cleaning unit, a crew of five that the lines share, and a fourth line that packs by hand. The Schedule view has a board with every line and the cleaning unit. Move a job, or change the rule by which free lines choose, and you see which customer orders get better or worse, and why, before you apply it. "Compare plans" plays every rule and a short search through the simulator; its result is a good plan, not a proven best one. Stage 4, "Run batch and quality", is built. In the scenario "Batch and quality", blend is made in batches of limited size that stay in quarantine until their test is over; one batch in five fails and is reworked, scrapped or left to you. One bottle in forty is rejected and made again. You can hold, release, recall or scrap a batch, close a running job early, and follow a batch through its bottles and packs to the customer orders. Stage 5, "Operate the site", is built. The scenario "Missed pickup" adds a dock with eight places, customer trucks at fixed hours, a forklift that moves one pallet at a time, repairs after a number of running hours, a limit on power, and a bill for all of it. The regular truck stays away on two days: the dock fills, then the pack rack, then the lines stop. A customer order is on time when it arrives, not when it leaves. Schedule shows where the packs are (in the rack, on the dock, on the road, arrived), why a line stands still, and what each missed truck changed, measured by playing the 28 days again with that truck. "Second truck or more storage" plays the 28 days as they are, with a second truck, with rented places and with both. Known limits: all scenario data is made up; recipes and suppliers cannot be imported; "Search" in Compare plans finds good plans, not the best one, and can replace your own sequence on a line;
 
 - With two flavours, a line that waits 30 minutes for a component puts its job aside if it can work on the other flavour. Otherwise a bottle without room in its rack could hold the shared belt, and the line waiting behind it, for good.
 - If you add a second operation that sends a product back to a line that also needs it (bottles to packing, for example), that line can jam for the rest of the run. The original app does the same, and the parity test keeps it that way.
@@ -67,7 +75,13 @@ Stage 1 of the plan, "Plan and release", is built. Stage 2, "Plan the mix", is b
 - Changing flavour costs the normal setup only. Cleaning times and changeover rules belong to Stage 3.
 - Each decision runs the 28 days again. That takes about 0.3 s on the standard scenario and a few seconds on the heaviest plants.
 - Changing the engine can make old checkpoints rebuild a different state. The app then refuses to restore them.
-- Opening stock and store capacities only change with a run from day 1.
+- Opening stock and store capacities only change with a run from day 1. With a dock you can rent more places during a run.
+- The effect of missed trucks is measured by playing the game again, with all of them and with each alone. The single effects do not add up. More trucks do not always mean fewer late packs: with only the truck of D10 back, 101 packs are late; with both back, 296.
+- A forklift or a person who is there for a part of the opening hours is paid for the whole day.
+- The trucks that stay away are part of the scenario data, not chance. You see them on the screens from the start.
+- The bill of a production order holds its materials, people and energy. It pays people only for the hours its lines work; paid hours without work, dock, trucks, power connection, stock and late packs belong to no order. An order that has not made its whole quantity is not compared with its standard.
+- Materials count in the total cost when they are used. "Purchase spend" is what was bought, so the two differ.
+- A free stock transfer has no price, and neither has opening stock that is made in the plant. An order that uses them looks cheaper than its standard.
 - A replan can cancel a shipment whose truck is already at the dock. The truck then also disappears from the 15 minutes before the replan. Stock, machines and movements before it do not change.
 - Changing a fixed line that is already placed, even its price, makes it a new proposal. By hand, it must be placed again.
 

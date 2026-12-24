@@ -7,6 +7,7 @@ import { dialogActions, lotsLeft, openDialog } from "./dialogs.js";
 import { timestamp } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
+import { saleLink } from "./sale.js";
 import { state } from "./state.js";
 
 const TEXT = {
@@ -119,6 +120,14 @@ export function batchPane(order) {
   );
 }
 
+/** With a dock: how much of what left for a customer has arrived. */
+function whereabouts({ q, road, arrive }) {
+  const until = timestamp(arrive).slice(0, -3);
+  return road
+    ? (road < q ? formatNumber(road) + " of them " : "") + "on the road until " + until
+    : "arrived " + until;
+}
+
 function traceDialog(no) {
   const batch = state.run.batches.find((one) => one.no === no);
   const trace = traceBatch(state.run, batch.id, state.time);
@@ -141,8 +150,8 @@ function traceDialog(no) {
             trace.sales
               .map((sale) =>
                 statRow(
-                  `<b>${sale.id}</b> · due ${dayCode(sale.d)}`,
-                  `${formatNumber(sale.q)} packs · left ${timestamp(sale.t).slice(0, -3)}`,
+                  `<b>${saleLink(sale.id)}</b> · due ${dayCode(sale.d)}`,
+                  `${formatNumber(sale.q)} packs · ${sale.arrive == null ? "left " + timestamp(sale.t).slice(0, -3) : whereabouts(sale)}`,
                 ),
               )
               .join(""),
@@ -150,6 +159,9 @@ function traceDialog(no) {
         : note("No pack with this blend has left the plant yet.")) +
       (trace.inStock
         ? note(formatNumber(trace.inStock) + " packs with this blend are still in the plant.")
+        : "") +
+      (trace.returned
+        ? note(formatNumber(trace.returned) + " packs with this blend were sent back by customers.")
         : "") +
       "<h3>Packed in</h3>" +
       orders(trace.packs, "packs") +

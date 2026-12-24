@@ -5,7 +5,7 @@ import { createScenario } from "../engine/scenarios.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
-import { DAY, DAY_LABELS } from "./format.js";
+import { DAY, DAY_LABELS, money } from "./format.js";
 import {
   adoptGame,
   currentGame,
@@ -70,8 +70,10 @@ import {
 import { packGames, unpackGames } from "./savefile.js";
 import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
+import { firstMiss, siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
-import { download, exportEvents, exportReport } from "./exports.js";
+import { download, exportCosts, exportEvents, exportMoves, exportOrders, exportReport } from "./exports.js";
+import { saleDialog } from "./sale.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
 function isFull() {
@@ -157,7 +159,7 @@ export function handleAction(command) {
     return;
   }
   if (action === "flow") {
-    eventsDialog(index || 0, index === 3 ? -1 : 0);
+    eventsDialog(index || 0, [3, 4].includes(index) ? -1 : 0); // these two begin near the clock
     return;
   }
   if (action === "page") {
@@ -228,6 +230,22 @@ export function handleAction(command) {
     exportEvents();
     return;
   }
+  if (action === "movecsv") {
+    exportMoves();
+    return;
+  }
+  if (action === "costcsv") {
+    exportCosts();
+    return;
+  }
+  if (action === "ordercsv") {
+    exportOrders();
+    return;
+  }
+  if (action === "sale") {
+    saleDialog(first.split(","), second);
+    return;
+  }
   if (action === "step") {
     const field = document.querySelector('[data-key="' + first + '"]');
     if (field) {
@@ -244,6 +262,14 @@ export function handleAction(command) {
   if (action === "weeks") {
     const plan = first === "level" ? levelWeeks : followDemand;
     state.draft.mats[state.material].weeks = plan(state.draft, state.material);
+    renderDesk(true);
+    return;
+  }
+  if (action === "missed") {
+    const { pickup } = state.draft.site;
+    pickup.missed = pickup.missed.includes(index)
+      ? pickup.missed.filter((d) => d !== index)
+      : [...pickup.missed, index].sort((a, b) => a - b);
     renderDesk(true);
     return;
   }
@@ -330,6 +356,15 @@ export function handleAction(command) {
     }
     return;
   }
+  if (action === "watchMiss") {
+    dialogEl.close();
+    goToTime(firstMiss() - 1800);
+    state.speed = 600;
+    if (!state.playing) {
+      togglePlayback();
+    }
+    return;
+  }
   if (action === "help") {
     helpDialog();
     return;
@@ -337,15 +372,19 @@ export function handleAction(command) {
   if (action === "metric") {
     const [_icon, title, key, format] = METRICS[index];
     const kpi = state.run.kpi;
+    const isPurchases = index === 3 && kpi.siteCost != null;
     openDialog(
       title,
       pane(statRow("28-day run", format(kpi[key])) + statRow("Baseline", format(state.baseRun.kpi[key]))) +
+        (isPurchases ? pane(statRow("Total cost of the run", money(kpi.siteCost))) : "") +
         "<p>" +
         [
           formatNumber(kpi.ontime) +
             " out of " +
             formatNumber(kpi.total) +
-            " packs shipped by their due date. Partial shipments count by quantity.",
+            (state.config.site
+              ? " packs reached the customer by their due date. Partial deliveries count by quantity."
+              : " packs shipped by their due date. Partial shipments count by quantity."),
           "Total finished packs completed in-house. Excludes opening stock and purchased packs.",
           "Total scheduled line-hours lost because completed output could not leave the machine. Click Events to review each stop.",
           "Committed purchase value, including planned purchases and priced inbound receipts. It excludes manufacturing, holding and transfer costs, and proposals still waiting for you.",
@@ -353,6 +392,7 @@ export function handleAction(command) {
         "</p>" +
         dialogActions(
           (index === 2 ? button("flow", ICONS.History + " Events", "link") : "") +
+            (isPurchases ? button("costs", "See all costs", "link") : "") +
             (state.run === state.baseRun ? "" : button("compare", "Compare runs", "secondary")),
           ...(index === 0 && kpi.late
             ? ["late", "Show " + formatNumber(kpi.late) + " late " + (kpi.late === 1 ? "pack" : "packs")]
@@ -366,10 +406,10 @@ export function handleAction(command) {
     showView(3);
     return;
   }
-  if (action === "late" || action === "promises") {
+  if (["late", "promises", "costs"].includes(action)) {
     dialogEl.close();
     showView(1);
-    byId(action === "late" ? "lateOrders" : "promises")?.scrollIntoView({ block: "start" });
+    byId(action === "late" ? "lateOrders" : action)?.scrollIntoView({ block: "start" });
     return;
   }
   if (action === "line") {
@@ -675,6 +715,9 @@ export function handleAction(command) {
   if (boardAction(action, first, command.split(":").slice(2))) {
     return;
   }
+  if (state.config.site && siteAction(action, first, command.split(":").slice(2))) {
+    return;
+  }
   if (action.startsWith("import") && action !== "import") {
     importAction(action, first);
     return;
@@ -855,6 +898,11 @@ export function bindEvents() {
       const seek = event.target;
       seek.value = Math.max(0, Math.min(DAY - 1, Number(seek.value) + SEEK_KEYS[event.key]));
       seek.dispatchEvent(new Event("input", { bubbles: true }));
+      return;
+    }
+    if (event.key === "Enter" && event.target.id?.startsWith("rent")) {
+      event.preventDefault(); // else the same key press would also apply what is only to be seen
+      handleAction("rent:" + event.target.id.slice(4));
       return;
     }
     if (state.view > 1 || ["INPUT", "SELECT", "SUMMARY", "TEXTAREA"].includes(event.target.tagName)) {

@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 
 /** The engine exactly as shipped in the original minified file. */
@@ -81,4 +82,11 @@ export function randomConfig(seed) {
     config.orders.push({ type, m, d: int(0, 27), q: int(1, 400), locked: true });
   }
   return config;
+}
+
+/** The scenario "Missed pickup", which has a dock, trucks and forklifts, changed by `change`. */
+export function siteOpening(change = () => {}) {
+  const config = createScenario(7);
+  change(config);
+  return prepareConfig(config);
 }

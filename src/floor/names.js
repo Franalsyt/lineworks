@@ -12,6 +12,12 @@ export function nameOf(hit, stock) {
     if (hit.order) {
       return "Order " + hit.order;
     }
+    if (hit.truck) {
+      return "Truck " + hit.truck;
+    }
+    if (hit.pallet) {
+      return "Pallet " + hit.pallet + " for " + hit.sales.join(", ");
+    }
     if (hit.board != null) {
       return BOARD_NAMES[hit.board];
     }

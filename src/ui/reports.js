@@ -1,8 +1,8 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
-import { dayCode, formatNumber } from "../engine/util.js";
+import { dayCode, formatNumber, openQty } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
-import { DAY_LABELS, clock, duration, oneDecimal, percent } from "./format.js";
+import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
@@ -21,6 +21,11 @@ import {
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
+import { placesOn, rentedAt, stockMoves } from "./dock.js";
+import { missButton, siteSheet } from "./site.js";
+import { saleLink } from "./sale.js";
+import { costSheet } from "./costs.js";
+import { moneyChange } from "./bill.js";
 import { boardSheets } from "./board.js";
 import { daysText } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
@@ -31,6 +36,7 @@ import { renderTimeline, stopPlayback } from "./playback.js";
 export function lateOrdersSheet() {
   const late = state.run.sales.filter((sale) => sale.late);
   const mixed = state.config.mats.length > 6;
+  const { site } = state.config;
   return `<div id="lateOrders"${mixed ? ' class="mixed"' : ""}>${sheet(
     "Late customer orders",
     table(
@@ -40,25 +46,30 @@ export function lateOrdersSheet() {
         ...(mixed ? ["Product"] : []),
         "Ordered",
         "Late packs",
-        "Last shipment",
+        site ? "Arrived" : "Last shipment",
         "Made by",
         "Main reason",
       ],
       late.map((sale) => {
         const order = makerOf(sale, state.run);
         return tableRow([
-          "<b>" + sale.id + "</b>",
+          "<b>" + saleLink(sale.id) + "</b>",
           button("jump:" + sale.d, dayCode(sale.d), "link", "Go to " + dayCode(sale.d)),
           ...(mixed ? [MATERIAL_NAMES[sale.m]] : []),
           formatNumber(sale.q),
           formatNumber(sale.late),
-          sale.finished == null ? "Pending" : dayCode(sale.finished),
+          sale.finished != null
+            ? dayCode(sale.finished)
+            : site
+              ? formatNumber(openQty(sale, site)) + " missing"
+              : "Pending",
           order ? button("order:" + order.no, order.no, "link") : "—",
           lateReason(sale, order, state.run),
         ]);
       }),
-      "All sales shipped on time.",
+      site ? "All orders arrived on time." : "All sales shipped on time.",
     ),
+    late.length ? missButton() : "",
   )}</div>`;
 }
 
@@ -73,7 +84,12 @@ export function delaySheet() {
     }),
   );
   const firstLate = state.run.snap.findIndex((snap) => snap.backlog > 0);
-  const title = firstLate < 0 ? "All sales shipped on time" : "First late delivery · " + dayCode(firstLate);
+  const title =
+    firstLate < 0
+      ? state.config.site
+        ? "All orders arrived on time"
+        : "All sales shipped on time"
+      : "First late delivery · " + dayCode(firstLate);
   const overdue =
     firstLate < 0
       ? ""
@@ -108,14 +124,16 @@ export function delaySheet() {
   );
 }
 
-/** A cell filled from the bottom: hours used in green, blocked in red, the rest pale. */
-function dayFill({ used, blocked, cap }) {
+/** A cell filled from the bottom: hours used in green, blocked in red, repair in dark red, the rest pale. */
+function dayFill({ used, blocked, cap, down = 0 }) {
   const share = (hours) => Math.min(100, (100 * hours) / Math.max(cap, 0.01)).toFixed(1) + "%";
-  const [green, red] = [share(used), share(used + blocked)];
-  return `linear-gradient(to top,#84d2bd ${green},#f4a48c ${green} ${red},#eff4f1 ${red})`;
+  const [green, red, dark] = [share(used), share(used + blocked), share(used + blocked + down)];
+  const repair = down ? `#b56576 ${red} ${dark},` : "";
+  return `linear-gradient(to top,#84d2bd ${green},#f4a48c ${green} ${red},${repair}#eff4f1 ${dark})`;
 }
 
 export function scheduleView() {
+  const { site } = state.config;
   let grid =
     '<div class="scroll"><div class="strip"><span>Day</span>' +
     DAY_LABELS.map((label, day) => button("day:" + day, day + 1, "day", label)).join("");
@@ -131,12 +149,12 @@ export function scheduleView() {
           : ratio
             ? "rgba(26,169,138," + (0.12 + ratio * 0.7) + ")"
             : "#eff4f1"
-        : stats.wait.length && !hours && !stats.blocked
+        : stats.wait.length && !hours && !stats.blocked && !stats.down
           ? "#fbd99d"
           : dayFill(stats);
       const title = state.scheduleMode
         ? `${oneDecimal(hours)} / ${stats.cap} h`
-        : `${oneDecimal(hours)} h used · ${oneDecimal(stats.blocked)} h blocked of ${stats.cap} h`;
+        : `${oneDecimal(hours)} h used · ${oneDecimal(stats.blocked)} h blocked${stats.down ? ` · ${oneDecimal(stats.down)} h repair or service` : ""} of ${stats.cap} h`;
       const stuck = !state.scheduleMode && stats.cap && stats.blocked > 1e-4;
       const number = hours < 0.05 ? (stuck ? "0" : "") : hours < 0.5 ? "&lt;1" : Math.round(hours);
       grid += `<button data-action="cell:${line}:${day}" class="${day === state.day ? "current " : ""}${stats.cap ? "" : "closed"}" style="${stats.cap ? "background:" + color : ""}" title="${name} · ${label} · ${title}">${number}</button>`;
@@ -148,7 +166,9 @@ export function scheduleView() {
       [state.scheduleMode ? "Planned hours" : "Hours used", "#84d2bd"],
       [state.scheduleMode ? "Above capacity" : "Waiting for stock", "#f8c685"],
       ["Closed", "#dfe7e4"],
-      ...(state.scheduleMode ? [] : [["Blocked", "#f4a48c"]]),
+      ...(state.scheduleMode
+        ? []
+        : [["Blocked", "#f4a48c"], ...(site ? [["Repair or service", "#b56576"]] : [])]),
     ]) +
     (state.scheduleMode ? "" : note("Number = hours used")) +
     "</div>";
@@ -169,6 +189,7 @@ export function scheduleView() {
             "link bad",
           )
         : "—",
+      ...(site ? [stats.down ? duration(stats.down * 3600) : "—"] : []),
       shortage
         ? chip(
             "Needs " +
@@ -191,17 +212,24 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + lateOrdersSheet() + batchSheet();
+  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + costSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Work centers",
-    table(["Line", "Plan (h)", "Used (h)", "Open (h)", "Blocked", "Activity"], rows),
+    table(
+      ["Line", "Plan (h)", "Used (h)", "Open (h)", "Blocked", ...(site ? ["Repair"] : []), "Activity"],
+      rows,
+    ),
     daySelect(),
   );
   html += sheet(
     "Daily backlog",
     lineChart([
-      ["Unshipped packs", state.run.snap.map((snap) => snap.backlog), TARGET_COLOR],
+      [
+        site ? "Late, not yet arrived" : "Unshipped packs",
+        state.run.snap.map((snap) => snap.backlog),
+        TARGET_COLOR,
+      ],
       ["Baseline", state.baseRun.snap.map((snap) => snap.backlog), BASELINE_COLOR, true],
     ]),
   );
@@ -256,6 +284,15 @@ export function receiptsTable(receipts, showMaterial) {
   );
 }
 
+/** With a dock: how much the store holds on the chosen day, and how much of that is rented. */
+function placesText(material) {
+  const rented = rentedAt(state.run, material, (state.day + 1) * DAY - 1);
+  return (
+    `Capacity on ${dayCode(state.day)} ${formatNumber(placesOn(state.run, material, state.day))}` +
+    (rented ? ", of these rented " + formatNumber(rented) : "")
+  );
+}
+
 export function ledgerView() {
   const material = state.material;
   const mat = state.config.mats[material];
@@ -268,6 +305,10 @@ export function ledgerView() {
     ["Available", state.run.snap.map((snap) => snap.stock[material]), CURRENT_COLOR],
     ["Safety stock", Array(28).fill(mat.mrp === "VB" ? mat.rop : mat.ss), TARGET_COLOR, true],
   ];
+  const { site } = state.config;
+  if (site) {
+    lines.push(["Capacity", DAY_LABELS.map((_, day) => placesOn(state.run, material, day)), "#dd8975", true]);
+  }
   if (mat.mrp !== "VB") {
     lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
   } else {
@@ -284,6 +325,7 @@ export function ledgerView() {
       dayCode(state.day) +
       " " +
       formatNumber(state.run.snap[state.day].held[material]) +
+      (site ? " · " + placesText(material) : "") +
       "</div>",
     button("csv", ICONS.FileDown + " CSV", "secondary"),
   );
@@ -291,7 +333,16 @@ export function ledgerView() {
   let content;
   if (state.ledgerTab === 0) {
     content = table(
-      ["Day", "Gross need", "Due in", "Planned", "Actual", "Quality", "Reserved"],
+      [
+        "Day",
+        "Gross need",
+        "Due in",
+        "Planned",
+        "Actual",
+        "Quality",
+        "Reserved",
+        ...(site ? ["Capacity"] : []),
+      ],
       DAY_LABELS.map((label, day) =>
         tableRow(
           [
@@ -302,6 +353,7 @@ export function ledgerView() {
             formatNumber(state.run.snap[day].stock[material]),
             formatNumber(state.run.snap[day].quality[material]),
             formatNumber(state.run.snap[day].held[material]),
+            ...(site ? [formatNumber(placesOn(state.run, material, day))] : []),
           ],
           "day:" + day,
           day === state.day ? "active" : "",
@@ -332,7 +384,7 @@ export function ledgerView() {
     );
   }
   if (state.ledgerTab === 3) {
-    const movements = state.run.des.series[material]
+    const movements = stockMoves(state.run.des.series[material])
       .filter((movement) => movement.d === state.day)
       .slice(0, 2000);
     content =
@@ -357,7 +409,9 @@ export function ledgerView() {
   return (
     html +
     note(
-      "Gross needs include forecasts net of sales. Planning targets assume on-time receipts. Actual stock reflects customer shipments, components issued, quality releases and line completions. Click a receipt to trace its order.",
+      "Gross needs include forecasts net of sales. Planning targets assume on-time receipts. Actual stock reflects " +
+        (state.config.site ? "packs taken to the dock" : "customer shipments") +
+        ", components issued, quality releases and line completions. Click a receipt to trace its order.",
     )
   );
 }
@@ -414,32 +468,49 @@ export function compareView() {
     const products = storesOf(2).map((m) => [MATERIAL_NAMES[m] + " on time", "service" + m, percent]);
     measures.splice(1, 0, ...products);
   }
+  const { site } = state.config;
+  if (site) {
+    // The money comes right after the promises, not at the end of a long list.
+    const [cost] = measures.splice(
+      measures.findIndex(([, key]) => key === "siteCost"),
+      1,
+    );
+    measures.splice(measures.findLastIndex(([, key]) => key.startsWith("service")) + 1, 0, cost);
+  }
   let html = pageHeading(
     "Compare runs",
     "Baseline and current plan over the same 28 days.",
     button("pin", ICONS.Save + " Set baseline", "secondary"),
   );
-  html += sheet(
+  const outcomes = sheet(
     "Plan outcomes",
     table(
       ["Measure", "Baseline", "Current", "Change"],
       measures.map(([name, key, format]) => {
-        const change = current[key] - baseline[key];
+        // With a dock the change is that of the figures as they read.
+        const read = (value) => (site ? Math.round(value * 10) / 10 : value);
+        const change =
+          site && ["siteCost", "cost"].includes(key)
+            ? euroGap(current[key], baseline[key])
+            : read(read(current[key]) - read(baseline[key]));
         const share = key.startsWith("service");
-        const neutral = key === "orders" || key === "packed" || key === "avgStock";
+        const neutral = ["orders", "packed", "avgStock", "trucks"].includes(key);
         const text =
           current[key] == null || baseline[key] == null
             ? "—"
-            : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
+            : key === "siteCost"
+              ? moneyChange(change)
+              : (change > 0 ? "+" : "") + (share ? oneDecimal(change) + " points" : format(change));
         return tableRow([
           name,
-          format(baseline[key]),
+          baseline[key] === undefined ? "—" : format(baseline[key]),
           "<b>" + format(current[key]) + "</b>",
           chip(text, !change || neutral ? "" : change > 0 == share ? "ok" : "warn"),
         ]);
       }),
     ),
   );
+  html += site ? `<div class="compared">${outcomes}</div>` : outcomes;
   html += orderChangesSheet() + inventorySheet() + delaySheet();
   html += sheet(
     "Daily backlog",

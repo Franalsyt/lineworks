@@ -1,5 +1,6 @@
 // Plays random games: random planning data, then random decisions at random moments. Each game has
 // a number; the same number always gives the same game. To repeat one: GAME=17 npm test
+// Games from SITE_GAMES on have the dock, trucks, forklifts, repairs and power of Stage 5.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MATERIALS } from "../src/engine/catalog.js";
@@ -12,7 +13,8 @@ import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
 
 /** Refusals the player gets to read. Any other error is a fault in the program. */
 const REFUSALS =
-  /^(Over 2,500|This run exceeds|Order |Batch |A batch of|Choose a day|The quantity|The production version|The supplier)|cannot|Run MRP from day 1/;
+  /^(Over 2,500|This run exceeds|Order |Batch |A batch of|Choose a day|The quantity|The production version|The supplier)|cannot|Run MRP from day 1|^(No second truck|Extra storage|Rent between|There is no technician)|packs are stored|already being repaired|never needs/;
+export const SITE_GAMES = 5000;
 
 function changeRules(config, { whole, chance, pick }) {
   const { plant, quality } = config;
@@ -54,9 +56,45 @@ function changeRules(config, { whole, chance, pick }) {
   }
 }
 
-function randomOpening(random) {
+/** Any site a save file may hold, with stores that hold the opening stock. */
+function changeSite({ site, mats, limits, shifts }, { whole, chance, pick }) {
+  const { pickup } = site;
+  site.forklifts = whole(1, 3);
+  site.lanes = whole(1, 10);
+  site.minutes = pick(1, 3, 6, 6, 12, 20, 45);
+  site.hours = pick([6, 18], [6, 18], [0, 24], [8, 17], [5, 24]);
+  pickup.stay = Math.max(pick(1.5, 1.5, 2.5), (2 * site.minutes) / 60);
+  pickup.come = Math.min(pick(13, 15, 22), Math.floor(site.hours[1] - pickup.stay));
+  pickup.extra = Math.min(whole(site.hours[0], 10), Math.floor(pickup.come - pickup.stay));
+  pickup.room = pick(1, 4, 8, 24);
+  const share = pick(0, 0.15, 0.5);
+  pickup.missed = Array.from({ length: 28 }, (_, d) => d).filter((d) => d % 7 < 5 && chance(share));
+  site.delivery = {
+    drive: pick(0, 3, 3, 8, 24),
+    window: pick([7, 20], [9, 12], [0, 24]),
+    early: whole(0, 3),
+  };
+  site.returns = { every: pick(0, 2, 5, 25), days: whole(1, 5) };
+  site.repair = {
+    teams: pick(0, 1, 1, 2),
+    after: shifts.map(() => pick(0, 5, 15, 40)),
+    hours: pick(1.5, 4, 12, 30),
+    service: pick(0.5, 1.5),
+  };
+  site.power.limit = pick(1, 20, 30, 45, 60, 70, 100);
+  mats.forEach((mat, m) => {
+    limits[m] = Math.max(limits[m], MATERIALS[m].finished ? 40 : 1);
+    mat.stock = Math.min(mat.stock, limits[m]);
+    if (site.pallet[m]) {
+      const size = pick(0.25, 1, 1, 1, 2, 99) * site.pallet[m];
+      site.pallet[m] = Math.min(limits[m], Math.ceil(size));
+    }
+  });
+}
+
+function randomOpening(random, hasSite) {
   const { whole, chance, pick, share } = random;
-  const config = createScenario(pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6));
+  const config = createScenario(hasSite ? 7 : pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6));
   changeRules(config, random);
   for (const shift of config.shifts.filter(() => chance(0.15))) {
     Object.assign(shift, { out: whole(0, 25), span: whole(1, 4) });
@@ -76,6 +114,12 @@ function randomOpening(random) {
       Object.assign(mat, { mrp: "M0", weeks: [0, 0, 0, 0].map(() => whole(0, m ? 300 : 900)) });
     }
   });
+  if (hasSite) {
+    for (const mat of config.mats) {
+      if (chance(0.05)) Object.assign(mat, { source: "X", buy: true });
+    }
+    changeSite(config, random);
+  }
   config.manual = { buy: chance(0.2), make: chance(0.2) };
   return prepareConfig(config);
 }
@@ -98,6 +142,17 @@ function randomDecision(run, config, t, random) {
     ...new Set(Array.from({ length: list.length && count }, () => pick(...list).no)),
   ];
   const byHand = config.manual.buy || config.manual.make;
+  const { site } = config;
+  if (site && chance(0.6)) {
+    const rent = run.rents.at(-1);
+    return pick(
+      { type: "truck", d: whole(today, Math.min(27, today + 4)) },
+      rent?.q
+        ? { type: "storage", m: rent.m, q: pick(0, Math.floor(rent.q / 2)) } // give places back
+        : { type: "storage", m: pick(0, 0, 6, 6, 1), q: pick(0, 40, 200, 400, 500) },
+      { type: "service", line: whole(0, 3) },
+    );
+  }
   const type = pick("place", "move", "reject", "replan", "sequence", "dispatch", "close", "batch", "batch");
   if (type === "place" || (byHand && chance(0.4))) {
     return {
@@ -128,6 +183,18 @@ function randomDecision(run, config, t, random) {
   if (next.plant && chance(0.5)) {
     next.plant.crew = 1; // people go home while the lines work
   }
+  if (site) {
+    next.site.forklifts = whole(1, 4);
+    next.site.repair.teams = whole(0, 3);
+    const sales = next.orders.filter((line) => line.type === 0 && line.d >= today);
+    if (sales.length && chance(0.7)) {
+      const sale = pick(...sales); // its packs can be on the dock or on the road already
+      Object.assign(
+        sale,
+        pick({ q: Math.ceil(sale.q * 1.5) }, { q: whole(1, sale.q) }, { d: whole(today, 27) }),
+      );
+    }
+  }
   if (today < 26) {
     const m = next.mats.length > 6 ? pick(0, 6) : 0;
     next.orders.push({ type: pick(0, 0, 1), m, d: whole(today + 1, 27), q: whole(10, 300), locked: true });
@@ -138,7 +205,7 @@ function randomDecision(run, config, t, random) {
 /** Plays one game and checks the factory after every decision. Returns what happened, for the count. */
 function play(number) {
   const random = dice(number);
-  const opening = randomOpening(random);
+  const opening = randomOpening(random, number >= SITE_GAMES);
   const decisions = [];
   const count = { made: 0, refused: 0 };
   const attempt = (list, capture) => {
@@ -162,7 +229,7 @@ function play(number) {
   };
   check();
   let t = 0;
-  for (let k = random.whole(2, 4); k > 0; k--) {
+  for (let k = random.whole(2, opening.site ? 6 : 4); k > 0; k--) {
     t = Math.round(t + random.share() * random.share() * 12 * DAY);
     if (random.chance(0.6)) {
       t = Math.max(t, Math.floor(t / DAY) * DAY + random.whole(7, 13) * HOUR); // while the lines are open

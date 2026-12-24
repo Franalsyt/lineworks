@@ -1,0 +1,165 @@
+import { LINE_NAMES, MATERIALS } from "./catalog.js";
+import { round6, sum, times } from "./util.js";
+
+const HOUR = 3600;
+const DAY = 24 * HOUR;
+const WORK = ["Cleaning", "Setup", "Running"];
+const LEAVES = ["Component issue", "To the dock"]; // here goods are used up, or sold
+
+const NAMES = {
+  materials: "Materials used",
+  people: "People",
+  energy: "Energy",
+  power: "Power connection",
+  staff: "Forklifts and technicians",
+  repairs: "Repairs and services",
+  trucks: "Trucks",
+  rooms: "Rented places",
+  stock: "Stock",
+  late: "Late packs",
+  missing: "Not delivered on D28",
+  returned: "Returned packs",
+};
+
+const BY_HAND = LINE_NAMES.indexOf("Hand packing");
+/** The operation as the routing has it. In a job that was packed by hand the two lines are swapped. */
+const plannedOn = (op) => (op.line === BY_HAND && op.alt ? op.alt : op);
+
+/** The entry of a list in order of time that is in force at `t`. */
+const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
+
+/**
+ * What the 28 days cost, counted afterwards from what happened. It never steers the engine. Each cost
+ * is counted in one place only: materials when they are used, not when they are bought, so what was
+ * spent on purchases is told apart.
+ *
+ * run: a finished result of runFactory with a site. Returns { lines, days, orders, rest, total, purchases }:
+ *   lines: [{ key, name, amount }] and days, one amount per day, both add up to total
+ *   orders: per production order that has begun { id, no, m, q, made, materials, people, energy, total,
+ *     unit, standard, dearer }. dearer: what its materials cost above the first supplier's price. unit: per good piece, null before the first one. standard: what its whole
+ *     quantity should cost, from the recipe at the first supplier's price and the hours of the routing.
+ *     The order for packs does not contain its bottles: those are on their own orders.
+ *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
+ */
+export function costs(run) {
+  const { site } = run.config; // its prices are fixed for the whole run
+  const { rates, power } = site;
+  const amounts = Object.fromEntries(Object.keys(NAMES).map((key) => [key, times(28)]));
+  const add = (key, day, amount) => (amounts[key][day] += amount);
+  const perOrder = new Map();
+  const costOf = (id) => {
+    if (!perOrder.has(id)) {
+      perOrder.set(id, { materials: 0, people: 0, energy: 0, dearer: 0 });
+    }
+    return perOrder.get(id);
+  };
+  const listPrice = (m, t) => inForce(run.rules, t).config.mats[m].vendors[0].price;
+  const isBought = (m, t) => {
+    const { source, buy } = inForce(run.rules, t).config.mats[m];
+    return source === "F" || (source === "X" && buy);
+  };
+  /** What a piece of a lot was bought for, 0 if it was made here. */
+  function priceOf(m, lot) {
+    const order = run.orders[lot - 1];
+    if (order?.ops || (!order && MATERIALS[m].level < 3)) {
+      return 0;
+    }
+    return order?.price ?? listPrice(m, 0);
+  }
+  const wage = (line, t) => {
+    const { crew, needs } = inForce(run.rules, t).config.plant;
+    return Math.min(needs[line], crew) * rates.wage;
+  };
+  const openHours = (day) => Math.max(...run.capacity.map((days) => days[day]));
+  /** The most of something that was here while the site was open: it is paid for the whole day. */
+  const mostOf = (key, day) => {
+    const opened = openHours(day);
+    const begin = Math.min(6, 24 - opened);
+    const dock = inForce(run.rules, (day + 1) * DAY - 1).config.site.hours;
+    const from = day * DAY + Math.min(begin, dock[0]) * HOUR;
+    const to = day * DAY + Math.max(begin + opened, dock[1]) * HOUR;
+    const hired = run.staff.filter(({ t }) => t > from && t < to);
+    return Math.max(...[inForce(run.staff, from), ...hired].map((entry) => entry[key]));
+  };
+  const energy = (line) => Math.min(power.needs[line], power.limit) * rates.kwh;
+
+  for (const { why, d, t, m, lot, q, inputs } of run.des.events) {
+    if (LEAVES.includes(why)) {
+      const amount = sum(inputs, (input) => input.q * priceOf(input.m, input.lot));
+      add("materials", d, amount);
+      if (why === "Component issue") {
+        costOf(lot).materials += amount;
+        costOf(lot).dearer += sum(
+          inputs,
+          (input) => input.q * Math.max(0, priceOf(input.m, input.lot) - listPrice(input.m, t)),
+        );
+      }
+    } else if (why === "Returned") {
+      add("returned", d, q * rates.returned);
+      add("materials", d, -q * priceOf(m, lot)); // a pack that was bought is there again
+    }
+  }
+  run.des.periods.forEach((list, line) => {
+    for (const { state, a, b, d, job } of list) {
+      if (WORK.includes(state)) {
+        const hours = (b - a) / HOUR;
+        add("energy", d, hours * energy(line));
+        costOf(job).energy += hours * energy(line);
+        costOf(job).people += hours * wage(line, a);
+      }
+    }
+  });
+  run.snap.forEach(({ stock, dock, backlog }, day) => {
+    const hours = openHours(day);
+    add("people", day, hours * mostOf("crew", day) * rates.wage); // paid, worked or not
+    if (day % 7 < 5 || hours > 0) {
+      add("power", day, power.limit * rates.kw);
+      add("staff", day, mostOf("forklifts", day) * rates.forklift + mostOf("teams", day) * rates.team);
+    }
+    MATERIALS.slice(0, stock.length).forEach(({ finished }, m) => {
+      if (finished) {
+        const rent = run.rents.findLast((entry) => entry.m === m && entry.t < (day + 1) * DAY);
+        add("rooms", day, (rent?.q ?? 0) * rates.room);
+        add("stock", day, (stock[m] + dock[m]) * rates.hold);
+      }
+    });
+    add("late", day, backlog * rates.late);
+  });
+  for (const { kind, start } of run.repairs) {
+    if (start != null) {
+      add("repairs", Math.floor(start / DAY), kind === "Repair" ? rates.repair : rates.service);
+    }
+  }
+  for (const { d, extra, state } of run.des.pickups) {
+    if (state === "Gone") {
+      add("trucks", d, extra ? rates.extra : rates.truck);
+    }
+  }
+  add("missing", 27, run.kpi.backlog * rates.missing);
+
+  const orders = [...perOrder].map(([id, own]) => {
+    const { no, m, q, posted, bom, ops, startAt } = run.orders[id - 1];
+    const total = own.materials + own.people + own.energy;
+    const standard =
+      sum(bom, (item) => (isBought(item.m, startAt) ? item.q * listPrice(item.m, startAt) : 0)) +
+      sum(ops, (op) => {
+        const { line, setup, rate } = plannedOn(op);
+        return (setup + q / rate) * (wage(line, startAt) + energy(line));
+      });
+    return { id, no, m, q, made: posted, ...own, total, unit: posted > 0 ? total / posted : null, standard };
+  });
+  const lines = Object.entries(NAMES).map(([key, name]) => ({
+    key,
+    name,
+    amount: sum(amounts[key], (n) => n),
+  }));
+  const total = round6(sum(lines, ({ amount }) => amount));
+  return {
+    lines,
+    days: times(28, (day) => sum(Object.values(amounts), (days) => days[day])),
+    orders: orders.sort((a, b) => a.id - b.id),
+    rest: total - sum(orders, (order) => order.total),
+    total,
+    purchases: run.kpi.cost,
+  };
+}

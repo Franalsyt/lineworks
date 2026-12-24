@@ -135,6 +135,9 @@ const FIELDS = {
   dispatch: ["rule"],
   close: ["order"],
   batch: ["order", "action"],
+  truck: ["d"],
+  storage: ["m", "q"],
+  service: ["line"],
 };
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
@@ -148,6 +151,16 @@ function checkDecision(decision) {
   assertValid([...orders, order].every((no) => CODE.test(no)));
   assertValid(Number.isInteger(d) && Number.isFinite(q));
   assertValid(decision.type !== "sequence" || (LINE_NAMES[decision.line] && orders.length <= 300));
+  assertValid(decision.type !== "service" || (Number.isInteger(decision.line) && LINE_NAMES[decision.line]));
+  assertValid(decision.type !== "truck" || (d >= 0 && d <= 27));
+  assertValid(
+    decision.type !== "storage" ||
+      (Number.isInteger(decision.m) &&
+        MATERIALS[decision.m]?.finished &&
+        Number.isInteger(q) &&
+        q >= 0 &&
+        q <= 400),
+  );
   assertValid(decision.type !== "batch" || BATCH_ACTIONS.includes(decision.action));
   assertValid(decision.type !== "dispatch" || Object.hasOwn(DISPATCH_RULES, decision.rule));
 }
@@ -187,13 +200,101 @@ function checkQuality(quality) {
   assertValid(["Rework", "Scrap", "Ask"].includes(onFail));
 }
 
+const RATES = "wage kwh kw forklift team repair service truck extra room hold late missing returned";
+
+/** The dock, trucks, technicians and power. See addSite() in scenarios.js for what each value means. */
+function checkSite(site, { plant, mats, shifts, limits }) {
+  if (site === undefined) {
+    return;
+  }
+  const between = (value, least, most) => Number.isFinite(value) && value >= least && value <= most;
+  const whole = (value, least, most) => Number.isInteger(value) && between(value, least, most);
+  const all = (list, length, test) => Array.isArray(list) && list.length === length && list.every(test);
+  const hours = (pair) => all(pair, 2, (hour) => whole(hour, 0, 24)) && pair[0] < pair[1];
+  /** An object with exactly these fields. */
+  const has = (value, names) =>
+    assertValid(
+      value?.constructor === Object && Object.keys(value).sort().join() === names.split(" ").sort().join(),
+    );
+  assertValid(plant && mats.length === 11 && shifts.length === 4);
+  has(site, "lanes pallet forklifts minutes hours pickup delivery returns repair power rates");
+  const { pickup, delivery, returns, repair, power, rates } = site;
+  has(pickup, "come stay extra room missed");
+  has(delivery, "drive window early");
+  has(returns, "every days");
+  has(repair, "teams after hours service");
+  has(power, "limit needs");
+  has(rates, RATES);
+  assertValid(whole(site.lanes, 1, 24) && whole(site.forklifts, 1, 4) && hours(site.hours));
+  assertValid(between(site.minutes, 1, 60) && 2 * site.minutes <= 60 * pickup.stay);
+  const onPallets = (m) => MATERIALS[m].finished || MATERIALS[m].level === 3;
+  assertValid(
+    all(site.pallet, mats.length, (qty, m) => (onPallets(m) ? whole(qty, 1, limits[m]) : qty === 0)),
+  );
+  assertValid(mats.every(({ stock }, m) => stock <= limits[m])); // as prepareConfig() asks
+  assertValid(whole(pickup.come, 0, 24) && whole(pickup.extra, site.hours[0], 24));
+  assertValid(between(pickup.stay, 0.5, 6) && pickup.come + pickup.stay <= site.hours[1]);
+  assertValid(pickup.extra + pickup.stay <= pickup.come && whole(pickup.room, 1, 24));
+  assertValid(Array.isArray(pickup.missed) && new Set(pickup.missed).size === pickup.missed.length);
+  assertValid(pickup.missed.every((day) => whole(day, 0, 27) && day % 7 < 5));
+  assertValid(between(delivery.drive, 0, 24) && hours(delivery.window) && whole(delivery.early, 0, 7));
+  assertValid((returns.every === 0 || whole(returns.every, 2, 999)) && whole(returns.days, 1, 14));
+  assertValid(whole(repair.teams, 0, 4) && between(repair.hours, 0.5, 48));
+  assertValid(all(repair.after, shifts.length, (after) => after === 0 || between(after, 5, 999)));
+  assertValid(between(repair.service, 0.5, repair.hours));
+  assertValid(whole(power.limit, 1, 9999) && all(power.needs, shifts.length, (kw) => whole(kw, 0, 9999)));
+  assertValid(Object.values(rates).every((rate) => between(rate, 0, 9999)));
+}
+
+const hourText = (hour) => String(hour).padStart(2, "0") + ":00";
+
+/**
+ * The rules of checkSite() that several fields share, told in words the player can act on. The desk asks before
+ * a run, so that every run from the page can be saved. The engine itself also plays such days.
+ */
+export function checkHours({ minutes, hours, pickup, returns, repair }) {
+  const { come, extra, stay } = pickup;
+  const [open, close] = hours;
+  const refuse = (what) => {
+    throw Error(what);
+  };
+  if (open >= close) {
+    refuse("The dock closes before it opens. Enter a later hour for closing.");
+  }
+  if (come + stay > close) {
+    refuse(
+      `The truck must leave before the dock closes at ${hourText(close)}. Let it come earlier or stay shorter.`,
+    );
+  }
+  if (extra < open) {
+    refuse(`The second truck cannot come before the dock opens at ${hourText(open)}.`);
+  }
+  if (extra + stay > come) {
+    refuse(
+      `The second truck must leave before the regular one comes at ${hourText(come)}. Let it come earlier or stay shorter.`,
+    );
+  }
+  if (2 * minutes > 60 * stay) {
+    refuse("A truck must stay long enough for two moves of a forklift.");
+  }
+  if (repair.after.some((after) => after > 0 && after < 5)) {
+    refuse("A line runs at least 5 hours between two repairs. Enter 5 or more, or 0 for never.");
+  }
+  if (repair.service > repair.hours) {
+    refuse("A service cannot take longer than a repair.");
+  }
+  if (returns.every === 1) {
+    refuse("At most one pallet in two can come back. Enter 2 or more, or 0 for never.");
+  }
+}
+
 /** A plain number from 0. Missing values and texts are not. */
 const isAmount = (value) => Number.isFinite(value) && value >= 0;
 
 /** Throws unless planning data has the structure the engine and the screens expect. */
 export function checkConfig(config) {
   assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
-  // Only made materials have a store of their own; the others have no limit (null).
+  // Without a site only made materials have a store of their own; the others have no limit (null).
   checkValues({ ...config, limits: config.limits.filter((limit) => limit !== null) });
   const count = config.mats.length;
   assertValid(count === (config.scene >= 4 ? 11 : 6));
@@ -239,14 +340,17 @@ export function checkConfig(config) {
       (order) => !ELEMENT_NAMES[order.type] || !known(order.m) || !DAY_LABELS[order.d] || !(order.q > 0),
     ),
   );
-  assertValid(config.limits.length === (count > 6 ? 9 : 3));
+  assertValid(config.limits.length === (config.site ? 11 : count > 6 ? 9 : 3));
   assertValid(
     config.limits.every((limit, material) =>
-      MATERIALS[material].store ? Number.isInteger(limit) && limit >= 1 && limit <= 99999 : limit === null,
+      MATERIALS[material].store || config.site
+        ? Number.isInteger(limit) && limit >= 1 && limit <= 99999
+        : limit === null,
     ),
   );
   checkPlant(config.plant, config.shifts.length);
   checkQuality(config.quality);
+  checkSite(config.site, config);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);

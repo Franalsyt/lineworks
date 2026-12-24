@@ -33,7 +33,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { START, frameOf, zoomed } from "./camera.js";
+import { START, frameOf, outlineOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 import { viewMatrix } from "./raster.js";
 
@@ -197,6 +197,24 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   let viewWidth = 0;
   let viewHeight = 0;
   let dirty = true;
+  let fit = null; // how the camera frames the scenery, see camera.js
+  const geometries = new Map([[scenery, main.geometry]]);
+  /** Another plant to stand still in the background. */
+  function setScenery(next, nextFit = null) {
+    scenery = next;
+    fit = nextFit;
+    if (!geometries.has(next)) {
+      geometries.set(next, geometryOf(next));
+    }
+    main.geometry = geometries.get(next);
+    const { reach, sunX, sunZ } = fit ?? { reach: 11, sunX: 0, sunZ: 0 };
+    sun.target.position.set(sunX, 0, sunZ);
+    sun.position.copy(SUN).multiplyScalar(25).add(sun.target.position);
+    const far = fit ? 60 : 45;
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far });
+    sun.shadow.camera.updateProjectionMatrix();
+    dirty = true;
+  }
   function home() {
     ({ yaw, pitch, zoomLevel, panX, panY } = START);
     dirty = true;
@@ -236,7 +254,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     }
     dirty = false;
     view = viewMatrix(yaw, pitch);
-    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight));
+    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight, fit));
     const [right, up, back] = [0, 3, 6].map((k) => new Vector3(view[k], view[k + 1], view[k + 2]));
     camera.matrix.makeBasis(right, up, back).setPosition(back.clone().multiplyScalar(FAR / 2));
     camera.matrixWorldNeedsUpdate = true;
@@ -266,12 +284,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     for (const { mesh } of copies.values()) {
       mesh.visible = true;
     }
-    const outline = [
-      [-8.35, -4.88],
-      [8.35, -4.88],
-      [8.35, 4.88],
-      [-8.35, 4.88],
-    ]
+    const outline = outlineOf(fit)
       .map(([x, z]) =>
         project(x, -0.64, z)
           .map((value) => Math.round(value) + "px")
@@ -327,6 +340,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     project,
     render,
     animate,
+    setScenery,
     home,
     resize,
     /** Where the camera is; give a view to move it there. */
@@ -341,7 +355,7 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
     zoom(factor, x, y) {
       const before = { zoomLevel, panX, panY };
       const turned = viewMatrix(yaw, pitch);
-      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y));
+      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y, fit));
       dirty = true;
     },
     drag(dx, dy, pan) {

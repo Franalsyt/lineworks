@@ -12,6 +12,9 @@ export const sum = (list, measure) => list.reduce((total, item, k) => total + me
 
 export const times = (count, make = () => 0) => Array.from({ length: count }, (_, k) => make(k));
 
+/** Packs a customer still waits for. With a site a customer has only what has arrived, not what has left. */
+export const openQty = (sale, site) => (site ? minus(sale.q, sale.arrived ?? 0) : (sale.left ?? 0));
+
 export const minus = (a, b) => round6(a - b);
 
 /** Short digest of a text (cyrb53). Detects differences; not meant for security. */

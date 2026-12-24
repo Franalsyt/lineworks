@@ -7,7 +7,12 @@ import { daySelect, legend, segments, sheet } from "./parts.js";
 export function stockPlot(store, large = false) {
   const current = state.run.des;
   const baseline = state.baseRun.des;
-  const ceiling = Math.max(current.limit[store], baseline.limit[store]);
+  /** The capacity on this day: [time, quantity], with a new entry when places are rented. */
+  const rents = (state.run.rents ?? []).filter(
+    ({ m, t }) => m === store && t >= state.day * DAY && t < (state.day + 1) * DAY,
+  );
+  const places = [state.day * DAY, ...rents.map(({ t }) => t)].map((t) => [t, current.limitAt(store, t)]);
+  const ceiling = Math.max(...places.map(([, qty]) => qty), baseline.limitAt(store, state.day * DAY));
   const height = large ? 148 : 55;
   const width = 600;
   const dayStart = state.day * DAY;
@@ -43,7 +48,12 @@ export function stockPlot(store, large = false) {
   const grid = [0, 6, 12, 18, 24]
     .map((hour, _k) => '<path d="M' + hour * 25 + " 0V" + height + '" stroke="#b6c8c0" stroke-width="1"/>')
     .join("");
-  const svg = `<svg role="img" aria-label="${STORE_NAMES[store]} on ${dayCode(state.day)}. Click to seek." viewBox="0 0 ${width} ${height + 4}" preserveAspectRatio="none">${blocked + grid}<path d="M0 ${toY(current.limit[store])}H600" stroke="#dd8975" stroke-dasharray="4 5" stroke-width="2"/>${curve(baseline, "#7f909c", true) + curve(current, "#13967c", false)}</svg>`;
+  const svg = `<svg role="img" aria-label="${STORE_NAMES[store]} on ${dayCode(state.day)}. Click to seek." viewBox="0 0 ${width} ${height + 4}" preserveAspectRatio="none">${blocked + grid}<path d="M0 ${toY(places[0][1])}${places
+    .slice(1)
+    .map(([t, qty]) => `H${toX(t)}V${toY(qty)}`)
+    .join(
+      "",
+    )}H600" stroke="#dd8975" stroke-dasharray="4 5" stroke-width="2"/>${curve(baseline, "#7f909c", true) + curve(current, "#13967c", false)}</svg>`;
   return (
     '<div class="historyPlot ' +
     (large ? "large" : "") +
@@ -76,7 +86,7 @@ export function inventorySheet() {
         [
           "Capacity · " +
             stores
-              .map((store) => formatNumber(state.run.des.limit[store]) + " " + UNITS[store])
+              .map((store) => formatNumber(state.run.des.limitAt(store, state.time)) + " " + UNITS[store])
               .join(" and "),
           "#dd8975",
         ],

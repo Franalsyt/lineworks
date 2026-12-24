@@ -3,6 +3,7 @@ import { clone } from "../engine/util.js";
 import { createScenario } from "../engine/scenarios.js";
 import { dialogEl } from "./dom.js";
 import { timestamp } from "./format.js";
+import { checkHours } from "./savefile.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
 import { beforeLast, lastMoved } from "./board.js";
 import { SERVICE_GOALS, resultText } from "./metrics.js";
@@ -76,6 +77,9 @@ export function keepSession() {
 function readyDraft(draft = state.draft) {
   const config = clone(draft);
   config.orders = config.orders.filter((order) => order.type < 3 || order.locked);
+  if (config.site) {
+    checkHours(config.site);
+  }
   return prepareConfig(config);
 }
 
@@ -205,8 +209,16 @@ export function decide(decision, message, confirmed = false) {
   }
 }
 
-export const replanNow = () =>
-  decide({ type: "replan", config: readyDraft() }, "Replanned from " + timestamp(state.time).slice(0, -3));
+export function replanNow() {
+  let config;
+  try {
+    config = readyDraft();
+  } catch (error) {
+    openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
+    return;
+  }
+  decide({ type: "replan", config }, "Replanned from " + timestamp(state.time).slice(0, -3));
+}
 
 export function undoDecision() {
   const game = currentGame();

@@ -1,5 +1,5 @@
 import { Matrix4 } from "three";
-import { START, frameOf, zoomed } from "./camera.js";
+import { START, frameOf, outlineOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 
 // The fallback without a graphics card: triangles are drawn into a 2D canvas by the processor.
@@ -123,6 +123,7 @@ export function createRenderer(canvas, scenery) {
   let density;
   let draft;
   let dirty = true;
+  let fit = null; // how the camera frames the scenery, see camera.js
   function home() {
     ({ yaw, pitch, zoomLevel, panX, panY } = START);
     dirty = true;
@@ -130,14 +131,28 @@ export function createRenderer(canvas, scenery) {
   home();
   const SUN_SIZE = 1400;
   const sunView = viewMatrix(-0.955, 1.03);
-  const sunScale = SUN_SIZE / 22;
+  let sunScale;
+  let sunCentreX;
+  let sunCentreY;
   const sun = {
     width: SUN_SIZE,
     height: SUN_SIZE,
-    depth: new Float32Array(SUN_SIZE * SUN_SIZE).fill(-1e8),
+    depth: new Float32Array(SUN_SIZE * SUN_SIZE),
   };
-  projectMesh(scenery, sunView, sunScale, SUN_SIZE / 2, SUN_SIZE / 2);
-  rasterize(scenery, sun, 1);
+  /** Another plant to stand still in the background. */
+  function setScenery(next, nextFit = null) {
+    scenery = next;
+    fit = nextFit;
+    const { reach, sunX, sunZ } = fit ?? { reach: 11, sunX: 0, sunZ: 0 };
+    sunScale = SUN_SIZE / (2 * reach);
+    sunCentreX = SUN_SIZE / 2 - (sunView[0] * sunX + sunView[2] * sunZ) * sunScale;
+    sunCentreY = SUN_SIZE / 2 + (sunView[3] * sunX + sunView[5] * sunZ) * sunScale;
+    sun.depth.fill(-1e8);
+    projectMesh(scenery, sunView, sunScale, sunCentreX, sunCentreY);
+    rasterize(scenery, sun, 1);
+    dirty = true;
+  }
+  setScenery(scenery);
   function shade() {
     const { width, height, data, depth } = background;
     const unit = scale * density;
@@ -172,16 +187,17 @@ export function createRenderer(canvas, scenery) {
         const wx = view[0] * px + view[3] * py + view[6] * pz;
         const wy = view[4] * py + view[7] * pz;
         const wz = view[2] * px + view[5] * py + view[8] * pz;
-        const sunX = (sunView[0] * wx + sunView[2] * wz) * sunScale + SUN_SIZE / 2;
-        const sunY = SUN_SIZE / 2 - (sunView[3] * wx + sunView[4] * wy + sunView[5] * wz) * sunScale;
+        const sunX = (sunView[0] * wx + sunView[2] * wz) * sunScale + sunCentreX;
+        const sunY = sunCentreY - (sunView[3] * wx + sunView[4] * wy + sunView[5] * wz) * sunScale;
         const sunZ = (sunView[6] * wx + sunView[7] * wy + sunView[8] * wz) * sunScale;
         let shadowed = 0;
         let occluded = 0;
+        const inSun = !fit || (sunX > 9 && sunY > 9 && sunX < SUN_SIZE - 9 && sunY < SUN_SIZE - 9);
         if (draft) {
-          shadowed = sun.depth[Math.round(sunX) + Math.round(sunY) * SUN_SIZE] > sunZ + 2 ? 1 : 0;
+          shadowed = inSun && sun.depth[Math.round(sunX) + Math.round(sunY) * SUN_SIZE] > sunZ + 2 ? 1 : 0;
         } else {
           const sunAt = Math.round(sunX) + Math.round(sunY) * SUN_SIZE;
-          for (let k = 0; k < 16; k++) {
+          for (let k = 0; inSun && k < 16; k++) {
             const reach = k * 0.25;
             if (sun.depth[sunAt + sunSpread[k]] - sunZ > 1.3 + reach * 1.05) {
               shadowed += 1 / 16;
@@ -229,7 +245,7 @@ export function createRenderer(canvas, scenery) {
     const width = (canvas.width = Math.round(viewWidth * density));
     const height = (canvas.height = Math.round(viewHeight * density));
     view = viewMatrix(yaw, pitch);
-    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight));
+    ({ scale, centreX, centreY } = frameOf({ zoomLevel, panX, panY }, view, viewWidth, viewHeight, fit));
     layer = null;
     layerKey = null;
     background = {
@@ -251,12 +267,7 @@ export function createRenderer(canvas, scenery) {
       image,
       depth: new Float32Array(width * height),
     };
-    const outline = [
-      [-8.35, -4.88],
-      [8.35, -4.88],
-      [8.35, 4.88],
-      [-8.35, 4.88],
-    ]
+    const outline = outlineOf(fit)
       .map(([x, z]) =>
         project(x, -0.64, z)
           .map((value) => Math.round(value) + "px")
@@ -265,6 +276,14 @@ export function createRenderer(canvas, scenery) {
       .join(",");
     shadow.firstElementChild.style.clipPath = "polygon(" + outline + ")";
   }
+  const ids = new WeakMap(); // two models can have the same size, so each gets a number
+  let count = 0;
+  const idOf = (model) => {
+    if (!ids.has(model)) {
+      ids.set(model, count++);
+    }
+    return ids.get(model);
+  };
   const matrix = new Matrix4();
   function drawItem(item, target) {
     const { elements } = placement(matrix, item);
@@ -275,7 +294,9 @@ export function createRenderer(canvas, scenery) {
     if (!frame) {
       return;
     }
-    const key = stored.map((item) => item[4]).join(".");
+    const key = stored
+      .map(([model, x, y, z, pick, stretch, turn]) => [idOf(model), x, y, z, pick, stretch, turn])
+      .join(";");
     if (layerKey !== key) {
       if (layer) {
         layer.data.set(background.data);
@@ -310,6 +331,7 @@ export function createRenderer(canvas, scenery) {
     project,
     render,
     animate,
+    setScenery,
     home,
     /** Where the camera is; give a view to move it there. */
     camera(next) {
@@ -326,7 +348,7 @@ export function createRenderer(canvas, scenery) {
     zoom(factor, x, y) {
       const before = { zoomLevel, panX, panY };
       const turned = viewMatrix(yaw, pitch);
-      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y));
+      ({ zoomLevel, panX, panY } = zoomed(before, factor, turned, viewWidth, viewHeight, x, y, fit));
       dirty = true;
     },
     drag(dx, dy, pan) {
