@@ -10,7 +10,7 @@ import {
   SCENARIO_NAMES,
   UNITS,
 } from "../engine/catalog.js";
-import { dayCode, formatNumber, sum } from "../engine/util.js";
+import { dayCode, formatNumber, gapSince, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import {
@@ -44,6 +44,7 @@ import {
   DIVIDER,
   HINTS,
   checkboxField,
+  coversAt,
   note,
   numberField,
   orderLink,
@@ -224,7 +225,7 @@ export function goalDialog(reached = false) {
           : "Keep all original sales orders. You can edit other settings freely.",
       ) +
       dialogActions(
-        state.config.site?.pickup.missed.length
+        !state.config.world && state.config.site?.pickup.missed.length
           ? button("watchMiss", "Watch the missed trucks", "secondary") +
               button("waysMiss", "Compare the choices", "secondary")
           : state.run.kpi.service < SERVICE_GOALS[state.scene] && state.run.kpi.late
@@ -382,7 +383,8 @@ export function findOrder(no) {
 }
 
 function demandPane(order) {
-  const rows = (order.covers || []).map((piece) =>
+  const { run, time } = state;
+  const rows = coversAt(order, run, time).map((piece) =>
     statRow(
       piece.kind +
         (piece.id ? " " + saleLink(piece.id) : "") +
@@ -390,7 +392,9 @@ function demandPane(order) {
       formatNumber(piece.q) + " " + UNITS[order.m],
     ),
   );
+  const isThere = ({ id }) => run.orders.some((job) => job.no === id && orderStatus(job, time));
   const parents = (order.feeds || [])
+    .filter((piece) => !run.config.world || isThere(piece))
     .slice(0, 8)
     .map((piece) => button("order:" + piece.id, piece.id, "link"))
     .join(" ");
@@ -436,10 +440,16 @@ export function orderDialog(no) {
   const unit = " " + UNITS[order.m];
   const { time } = state;
   const minute = shortTime;
-  const late = lateText(order, time);
+  const { world } = state.config; // then nothing that happens after the clock is told
+  const late = lateText(order, time, !!state.config.world);
+  const done = order.finishAt != null && order.finishAt <= time;
   const placed = order.placed != null && order.placed <= time;
   let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
   html += late ? '<p class="blocked-text">' + late + "</p>" : "";
+  const gap = order.ops || done ? null : gapSince(state.run, order.m, order.vendor ?? 0, time);
+  if (gap != null) {
+    html += `<p class="blocked-text">Supplier ${order.vendor ? "B" : "A"} delivers nothing since ${dayCode(gap)}.</p>`;
+  }
   html += pane(
     "<h3>Now · " +
       minute(time) +
@@ -453,7 +463,6 @@ export function orderDialog(no) {
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
         : ""),
   );
-  const done = order.finishAt != null && order.finishAt <= time;
   const started = order.startAt != null && order.startAt <= time;
   const end = order.ops
     ? [done ? "Finished" : "Expected finish", "Not by day 28"]
@@ -462,10 +471,14 @@ export function orderDialog(no) {
     "<h3>Plan</h3>" +
       statRow("Due", dayCode(order.d)) +
       (placed ? "" : statRow("Release", order.release == null ? "Fixed" : dayCode(order.release))) +
-      (order.ops && order.startAt != null
+      (order.ops && order.startAt != null && (started || !world)
         ? statRow(started ? "Started" : "Starts", minute(order.startAt))
         : "") +
-      statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt)) +
+      (world && !done
+        ? order.ops
+          ? ""
+          : statRow("Expected arrival", end[1])
+        : statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt))) +
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
@@ -494,10 +507,13 @@ export function orderDialog(no) {
           ),
         )
         .join("") +
-      note("Component issue · " + (order.start == null ? "Pending" : dayCode(order.start))) +
+      note(
+        "Component issue · " +
+          (order.start == null || (world && !started) ? "Pending" : dayCode(order.start)),
+      ) +
       pane(order.ops.map((op) => statRow(LINE_NAMES[op.line], formatNumber(op.hrs) + " h")).join(""));
   }
-  if (order.shortage) {
+  if (order.shortage && (!world || order.shortage.d < state.day)) {
     html += note(
       "First starved on " +
         dayCode(order.shortage.d) +
@@ -510,7 +526,7 @@ export function orderDialog(no) {
         ".",
     );
   }
-  if (order.block != null) {
+  if (order.block != null && !world) {
     html += note("Still waiting for " + MATERIAL_NAMES[order.block] + ".");
   }
   if (order.invalid) {
@@ -881,8 +897,8 @@ function truckVisit({ kind, no, in: come, t, out, arrive, state: how }) {
     return from + '<small class="bad">Did not come</small>';
   }
   return kind === "Outbound"
-    ? `${from}<small>Left ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
-    : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
+    ? `${from}<small>${state.config.world && t > state.time ? "Leaves" : "Left"} ${shortTime(t)}, at the customers ${shortTime(arrive)}</small>`
+    : `${from}<small>${kind === "Returns" ? "Returned packs" : "Delivery"}, ${state.config.world && out > state.time ? "being unloaded" : out === Infinity ? "not empty by the end of D28" : "empty " + shortTime(out)}</small>`;
 }
 
 /** One entry per material: a truck to customers has one per order. */
@@ -921,7 +937,7 @@ export function eventsDialog(tab = 0, page = 0) {
     ["Blocks", "Shortages", "Trucks", "Stock", ...(site ? ["Moves"] : [])],
     Math.min(tab, MOVES),
   );
-  const all = {
+  const list = {
     0: () => timeline.blocks,
     1: () => timeline.breaks,
     2: () =>
@@ -936,6 +952,9 @@ export function eventsDialog(tab = 0, page = 0) {
     [WAITS]: () => [...timeline.waits].sort((a, b) => a.a - b.a),
   }[tab]();
   const timeKey = tab < 2 || tab >= MOVES ? "a" : "t";
+  // In a world the list ends at the clock.
+  const begin = tab === 2 ? "in" : timeKey;
+  const all = state.config.world ? list.filter((entry) => entry[begin] <= state.time) : list;
   let shown = tab < 2 ? all.filter((stop) => stop.b - stop.a >= 10) : all;
   if (!shown.length) {
     shown = all;
@@ -1051,7 +1070,7 @@ export function eventsDialog(tab = 0, page = 0) {
         : "<span></span>") +
       "</div>";
   } else {
-    html += pane("None recorded in this run.");
+    html += pane(state.config.world ? "None so far." : "None recorded in this run.");
   }
   html += dialogActions(
     tab >= MOVES

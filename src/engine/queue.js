@@ -1,7 +1,7 @@
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, madeOn } from "./catalog.js";
 import { runFactory } from "./simulate.js";
 import { lastDue } from "./site.js";
-import { clone, dayCode, formatNumber, round6, sum } from "./util.js";
+import { clone, dayCode, formatNumber, gapSince, pickupsAt, round6, salesAt, sum } from "./util.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -37,6 +37,29 @@ function doing(run, line, t) {
   return { ...list[last], since };
 }
 
+/** Suppliers that deliver nothing of a material at `t` although a purchase should have come, in words. */
+export function gapNote(run, m, t) {
+  if (!run.config.world) {
+    return "";
+  }
+  const isOverdue = (order) =>
+    order.m === m &&
+    !order.ops &&
+    order.placed <= t &&
+    order.placed != null &&
+    order.arrival <= dayOf(t) &&
+    (order.dropped ?? Infinity) > t &&
+    (order.finishAt ?? Infinity) > t;
+  return [0, 1]
+    .map((vendor) => {
+      const since = gapSince(run, m, vendor, t);
+      return since != null && run.orders.some((order) => isOverdue(order) && (order.vendor ?? 0) === vendor)
+        ? ` Supplier ${"AB"[vendor]} delivers nothing since ${dayCode(since)}.`
+        : "";
+    })
+    .join("");
+}
+
 /** What the line does, in words, when it is not blocked: then this is the cause. */
 function cause(run, line, { state, since, m, job }, t, full) {
   const name = LINE_NAMES[line];
@@ -47,7 +70,7 @@ function cause(run, line, { state, since, m, job }, t, full) {
     const states = batches.map(({ log }) => log.findLast((entry) => entry.t <= t)?.state);
     const open = ["Filling", "Testing", "Rework"].some((one) => states.includes(one));
     const why = !inTest
-      ? "."
+      ? "." + gapNote(run, m, t)
       : (states.includes("Failed") || states.includes("Held")) && !open
         ? ". The batch in the tank failed its test or is on hold, and waits for your decision."
         : ". The batch in the tank is not released yet.";
@@ -155,7 +178,8 @@ const truckName = ({ d, extra }) => `The ${extra ? "second truck" : "truck"} of 
 
 /** Why nothing has left a full dock. */
 function whyDockStays(run, t) {
-  const { pickups, siteAt } = run.des;
+  const { siteAt } = run.des;
+  const pickups = pickupsAt(run, t);
   const { room } = run.config.site.pickup;
   const step = (truck, at, text) => ({ t: at, place: truck.no, text });
   const here = pickups.find(({ state, come, leave }) => state !== "Missed" && come <= t && t < leave);
@@ -234,17 +258,22 @@ function whyNotPicked(run, m, t) {
       text: `${who} busy until ${until}.`,
     };
   }
-  if (!des.pickups.some(({ state, leave }) => state !== "Missed" && leave > t)) {
+  const pickups = pickupsAt(run, t); // in a world nobody knows yet which truck will not come
+  if (!pickups.some(({ state, leave }) => state !== "Missed" && leave > t)) {
     return { t, place: "Dock", text: NO_MORE };
   }
   // The dock picks for the next truck of the timetable; it does not know yet that one will not come.
-  const truck = des.pickups.find(({ state, come, leave }) => (state === "Missed" ? come : leave) > t);
-  const { orders } = run.rules.findLast((rule) => rule.t <= t).config; // later orders were not known then
+  const truck = pickups.find(({ state, come, leave }) => (state === "Missed" ? come : leave) > t);
+  // Later orders were not known then: those of the player are in the rules, those of a world came by themselves.
+  const orders = [
+    ...run.rules.findLast((rule) => rule.t <= t).config.orders.filter(({ type }) => type === 0),
+    ...salesAt(run, t).filter(({ known }) => known !== undefined),
+  ];
   const picked = (product) =>
     sum(des.moves, (move) => (move.m === product && move.to === "Dock" && move.a <= t ? move.q : 0));
   const wanting = (product) =>
-    sum(orders, ({ type, m: wanted, d, q }) =>
-      type === 0 && wanted === product && d <= lastDue(truck.d, delivery.early) ? q : 0,
+    sum(orders, ({ m: wanted, d, q }) =>
+      wanted === product && d <= lastDue(truck.d, delivery.early) ? q : 0,
     ) - picked(product);
   const others = MATERIALS.slice(0, config.mats.length).flatMap(({ finished }, other) =>
     finished && other !== m && wanting(other) >= 1 && des.stockAt(other, t) < 1 ? [other] : [],

@@ -9,7 +9,8 @@ import {
   SCENARIO_NAMES,
   UNITS,
 } from "../engine/catalog.js";
-import { byLevel, dayCode, formatNumber } from "../engine/util.js";
+import { bufferZones } from "../engine/planning.js";
+import { byLevel, dayCode, formatNumber, salesAt } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
@@ -31,7 +32,7 @@ import {
   table,
   tableRow,
 } from "./parts.js";
-import { siteDecision, storeLabel } from "./dock.js";
+import { downHours, siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -157,6 +158,54 @@ export function weekCheck() {
   );
 }
 
+/** The three zones of a buffer as they are in the draft, and where the plan stood this morning. */
+export function bufferBar() {
+  const { material, day, run, draft } = state;
+  const { red, yellow, green } = bufferZones(draft.mats[material]);
+  const unit = UNITS[material];
+  const top = red + yellow + green;
+  const morning = run.buffers?.find((entry) => entry.m === material && entry.d === day);
+  const zone = (name, q) => `<i class="${name}" style="flex-grow:${q}"></i>`;
+  const at = morning && Math.max(0, Math.min(100, (100 * morning.flow) / top));
+  const limit = draft.limits[material];
+  return (
+    `<div class="zones" role="img" aria-label="Red ${formatNumber(red)}, yellow ${formatNumber(yellow)}, green ${formatNumber(green)} ${unit}">` +
+    zone("red", red) +
+    zone("yellow", yellow) +
+    zone("green", green) +
+    (morning ? `<u style="left:${at.toFixed(1)}%"></u>` : "") +
+    "</div>" +
+    statRow("Red · reserve", formatNumber(red)) +
+    statRow("Yellow · delivery time", formatNumber(yellow)) +
+    statRow("Green · order size", formatNumber(green)) +
+    note(
+      morning
+        ? `Flow on the morning of ${dayCode(day)}: ${formatNumber(morning.flow)} ${unit}. That is stock ${formatNumber(morning.onHand)} plus on order ${formatNumber(morning.open)} minus needs ${formatNumber(morning.demand)}. ` +
+            (morning.flow <= morning.red + morning.yellow
+              ? `At or below ${formatNumber(morning.red + morning.yellow)}, so the plan orders.`
+              : `Above ${formatNumber(morning.red + morning.yellow)}, so nothing is ordered.`)
+        : `The plan orders at ${formatNumber(red + yellow)} or less, up to ${formatNumber(top)}. Run MRP to use it.`,
+    ) +
+    (limit != null && top > limit
+      ? `<p class="blocked-text">Up to ${formatNumber(top)} ${unit}, the store holds ${formatNumber(limit)}. Some will wait in the yard.</p>`
+      : "")
+  );
+}
+
+const bufferFields = (path, unit) =>
+  pair(
+    numberField("Average use per day", path + "use", unit, 0.1, 0.1, 99999, "buffer", 10),
+    field("From the plan", button("suggestUse", "Suggest", "secondary wide")),
+  ) +
+  pair(
+    numberField("Lead time factor", path + "factor", "", 0.1, 0.1, 2),
+    numberField("Extra for ups and downs", path + "spread", "", 0.1, 0, 2),
+  ) +
+  numberField("Days between orders", path + "cycle", "days", 1, 1, 14) +
+  '<div id="bufferBar">' +
+  bufferBar() +
+  "</div>";
+
 export function materialTab() {
   const mat = state.draft.mats[state.material];
   const path = "mats." + state.material + ".";
@@ -178,13 +227,23 @@ export function materialTab() {
     );
   }
   const { finished } = MATERIALS[state.material];
+  const canBuffer = MATERIALS[state.material].level === 3 && mat.source === "F";
+  const types = [
+    ["PD", "PD · Demand"],
+    ["VB", "VB · Reorder"],
+    ...(finished ? [["M0", "M0 · Weekly"]] : []),
+    ...(mat.mrp === "DD" || (state.draft.world && canBuffer) ? [["DD", "DD · Buffer"]] : []),
+  ];
   html += segmentField(
     "MRP type",
     path + "mrp",
-    finished ? ["PD · Demand", "VB · Reorder", "M0 · Weekly"] : ["PD · Demand", "VB · Reorder"],
-    finished ? ["PD", "VB", "M0"] : ["PD", "VB"],
+    types.map(([, name]) => name),
+    types.map(([type]) => type),
     "mrp",
   );
+  if (mat.mrp === "DD") {
+    html += bufferFields(path + "buffer.", unit);
+  }
   if (mat.mrp === "M0") {
     html += masterFields(path, unit);
   }
@@ -356,6 +415,27 @@ export function materialTab() {
   );
 }
 
+/** In a world: the customer orders that have come in by now, the newest first. Redrawn with the clock. */
+export function customerOrders() {
+  const orders = salesAt(state.run, state.time).filter(
+    ({ m, known }) => known !== undefined && (state.orderFilter < 0 || m === state.orderFilter),
+  );
+  return table(
+    ["Order", "Came in", "Due", "Packs"],
+    orders
+      .sort((a, b) => b.known - a.known || a.d - b.d)
+      .map(({ id, known, m, d, q }) =>
+        tableRow([
+          `<b>${id}</b><br><small>${MATERIALS[m].flavour}</small>`,
+          timestamp(known).slice(0, -3),
+          dayCode(d),
+          formatNumber(q),
+        ]),
+      ),
+    "None so far.",
+  );
+}
+
 export function ordersTab() {
   const rows = state.draft.orders
     .map((order, index) => ({ ...order, i: index }))
@@ -385,7 +465,70 @@ export function ordersTab() {
           "listitem",
         ),
       )
-      .join("") || pane("No entries match this filter."))
+      .join("") || pane("No entries match this filter.")) +
+    (state.config.world && !state.orderTab
+      ? DIVIDER +
+        "<h3>Orders that have come in</h3>" +
+        note("Customers order a few days ahead. Each order appears here when it comes in.") +
+        '<div id="customerOrders">' +
+        customerOrders() +
+        "</div>"
+      : "")
+  );
+}
+
+/** What the future is drawn from. Any change draws it again; see writeDraft() in actions.js. */
+function futureFields() {
+  const { dial } = state.draft.world;
+  const path = "world.dial.";
+  return section(
+    "future",
+    "Future " + state.draft.world.seed,
+    "CalendarDays",
+    pair(
+      numberField("Future", "world.seed", "", 1, 1, 9999, "world"),
+      field("Another one", button("nextFuture", "Next future", "secondary wide")),
+    ) +
+      note("A new future needs a run from day 1. The same number always brings the same events.") +
+      DIVIDER +
+      "<h3>Customers</h3>" +
+      pair(
+        numberField("One order differs by up to", path + "swing", "%", 1, 0, 90, "", 5),
+        numberField("All orders differ by up to", path + "level", "%", 1, 0, 50, "", 5),
+      ) +
+      pair(
+        numberField("Shortest notice", path + "notice.0", "days", 1, 0, 27),
+        numberField("Longest notice", path + "notice.1", "days", 1, 0, 27),
+      ) +
+      DIVIDER +
+      "<h3>Suppliers that stop</h3>" +
+      field(
+        "Materials",
+        '<div class="segments">' +
+          materialNames()
+            .flatMap((name, m) =>
+              MATERIALS[m].level === 3
+                ? [button("gapOf:" + m, name, dial.gapOf.includes(m) ? "selected" : "")]
+                : [],
+            )
+            .join("") +
+          "</div>",
+      ) +
+      pair(
+        numberField("Supplier A stops", path + "gapChance.0", "% a week", 1, 0, 100, "", 5),
+        numberField("Supplier B stops", path + "gapChance.1", "% a week", 1, 0, 100, "", 5),
+      ) +
+      pair(
+        numberField("Shortest stop", path + "gapDays.0", "days", 1, 1, 14),
+        numberField("Longest stop", path + "gapDays.1", "days", 1, 1, 14),
+      ) +
+      selectField("Not before", path + "gapFrom", ["Week 1", "Week 2", "Week 3", "Week 4"]) +
+      DIVIDER +
+      "<h3>Breakdowns and trucks</h3>" +
+      pair(
+        numberField("Breakdowns", path + "stops", "", 1, 0, 5),
+        numberField("Trucks that do not come", path + "missed", "", 1, 0, 5),
+      ),
   );
 }
 
@@ -535,8 +678,10 @@ export function linesTab() {
       statRow("Blocked", duration(stats.blocked * 3600)) +
       statRow("Starved", duration(stats.starved * 3600)) +
       (state.config.site
-        ? statRow("Repair and service", duration(stats.down * 3600)) +
-          statRow("Without power", duration(stats.noPower * 3600))
+        ? statRow(
+            "Repair and service",
+            duration(downHours(state.run, state.line, state.day, state.time) * 3600),
+          ) + statRow("Without power", duration(stats.noPower * 3600))
         : "") +
       (stats.blocked > 1e-5 ? button("replayLine:" + state.line, "Replay a blockage", "link wide") : ""),
   );
@@ -622,6 +767,9 @@ export function linesTab() {
   }
   if (state.draft.site) {
     html += siteFields();
+  }
+  if (state.draft.world) {
+    html += futureFields();
   }
   html += DIVIDER + "<h3>Operations</h3>";
   state.draft.mats.forEach((mat, material) => {

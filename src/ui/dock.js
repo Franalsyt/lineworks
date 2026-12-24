@@ -1,6 +1,6 @@
 // What the records of a run say about the dock, its trucks and the technicians at a moment. Only reads.
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
-import { dayCode, formatNumber, minus, sum } from "../engine/util.js";
+import { dayCode, formatNumber, minus, pickupsAt, salesAt, sum } from "../engine/util.js";
 import { DAY, STORE_NAMES, duration, money, percent, shortTime, euroGap } from "./format.js";
 
 const EPS = 1e-6;
@@ -11,11 +11,11 @@ const lasts = (time) => (entry) => entry.a <= time && time < (entry.b ?? Infinit
 const isWeekday = (day) => day % 7 < 5;
 const customerTrucks = ({ des }) => des.trucks.filter(({ kind }) => kind === "Outbound");
 
-/** What all customers together ordered, by where it is: every pack is in exactly one of the four places. */
+/** What all customers together have ordered so far, by where it is: every pack is in exactly one of the four places. */
 export function packsByPlace(run, time) {
   const all = customerTrucks(run).filter(({ t }) => t <= time);
   const packs = (trucks) => sum(trucks, ({ items }) => sum(items, ({ q }) => q));
-  const ordered = sum(run.sales, ({ q }) => q);
+  const ordered = sum(salesAt(run, time), ({ q }) => q);
   const taken = sum(run.des.moves, ({ to, a, q }) => (to === "Dock" && a <= time ? q : 0));
   const arrived = packs(all.filter(({ arrive }) => arrive <= time));
   return {
@@ -152,9 +152,9 @@ export const missedTruckAt = (run, time) =>
   run.des.pickups.find(({ state, come, leave }) => state === "Missed" && come <= time && time < leave) ??
   null;
 
-/** The next customer truck that will come, or null. */
+/** The next customer truck that will come, or null. In a world: that should come. */
 export const nextTruck = (run, time) =>
-  run.des.pickups.find(({ state, come }) => state !== "Missed" && come > time) ?? null;
+  pickupsAt(run, time).find(({ state, come }) => state !== "Missed" && come > time) ?? null;
 
 const bookedDays = ({ des }) => des.pickups.filter(({ extra }) => extra).map(({ d }) => d);
 
@@ -198,19 +198,21 @@ function hoursWorn(run, line, time) {
  * has not begun. after: running hours at which the line stops.
  */
 export function wearAt(run, time, decisions = []) {
-  return run.config.site.repair.after.flatMap((after, line) => {
-    if (!after || !run.des.periods[line]) {
-      return [];
-    }
+  const { site, world } = run.config;
+  return site.repair.after.flatMap((after, line) => {
     const mine = run.repairs.filter((entry) => entry.line === line);
+    const now = mine.find(lasts(time)) ?? null;
+    if (!run.des.periods[line] || (!after && !(world && now))) {
+      return []; // a world can break a line that does not wear
+    }
     const asked = decisions.findLast((one) => one.type === "service" && one.line === line && one.t <= time);
     return [
       {
         line,
         hours: hoursWorn(run, line, time),
         after,
-        now: mine.find(lasts(time)) ?? null,
-        next: mine.find(({ a }) => a > time) ?? null,
+        now,
+        next: world ? null : (mine.find(({ a }) => a > time) ?? null), // a world does not tell
         planned: !!asked && !mine.some(({ a }) => a >= asked.t - EPS && a <= time),
       },
     ];
@@ -233,6 +235,20 @@ export const isStop = (period) => STOPS.includes(period.state);
 export const stoppedLines = (run, time) =>
   run.des.at(time).stations.flatMap((station, line) => (isStop(station) ? [line] : []));
 
+/** Hours of repair and service on a day. In a world those after the clock are not known yet. */
+export function downHours(run, line, day, time) {
+  if (!run.config.world || day < Math.floor(time / DAY)) {
+    return run.snap[day].lines[line].down ?? 0;
+  }
+  return (
+    sum(run.des.periods[line], ({ d, state, a, b }) =>
+      d === day && ["Repair", "Service", "No technician"].includes(state)
+        ? Math.max(0, Math.min(b, time) - a)
+        : 0,
+    ) / HOUR
+  );
+}
+
 /** The next time a line stops for `least` seconds or more: { line, t }, or null. */
 export function nextStop(run, time, least = 600) {
   const first = run.des.periods.flatMap((list, line) => {
@@ -252,7 +268,8 @@ export const loadText = ({ sales, order, pno }, orderNo) =>
   sales ? "for " + sales.join(", ") : order ? "order " + orderNo(order) : "returned pallet " + pno;
 
 /** Customer trucks that did not come. */
-export const missedTrucks = (run) => run.des.pickups.filter(({ state }) => state === "Missed");
+export const missedTrucks = (run, time = Infinity) =>
+  pickupsAt(run, time).filter(({ state }) => state === "Missed");
 
 /** One entry of `waits`: { title, detail }. */
 export function waitText({ what, why, m, q, a, b }) {

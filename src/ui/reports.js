@@ -1,6 +1,7 @@
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { bufferZones } from "../engine/planning.js";
-import { byLevel, dayCode, formatNumber, openQty } from "../engine/util.js";
+import { orderStatus } from "../engine/prepare.js";
+import { byLevel, dayCode, formatNumber, openQty, salesAt } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
 import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap } from "./format.js";
@@ -12,6 +13,7 @@ import {
   daySelect,
   demandSummary,
   legend,
+  bufferBands,
   lineChart,
   note,
   pageHeading,
@@ -22,7 +24,7 @@ import {
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
 import { batchSheet } from "./batches.js";
-import { placesOn, rentedAt, stockMoves } from "./dock.js";
+import { downHours, placesOn, rentedAt, stockMoves } from "./dock.js";
 import { missButton, siteSheet } from "./site.js";
 import { saleLink } from "./sale.js";
 import { costSheet } from "./costs.js";
@@ -69,7 +71,10 @@ export function lateOrdersSheet() {
         ]);
       }),
       site ? "All orders arrived on time." : "All sales shipped on time.",
-    ),
+    ) +
+      (state.config.world && late.length
+        ? '<div class="helper">Seen from the end of D28, so also orders that have not come in yet at the clock.</div>'
+        : ""),
     late.length ? missButton() : "",
   )}</div>`;
 }
@@ -133,6 +138,23 @@ function dayFill({ used, blocked, cap, down = 0 }) {
   return `linear-gradient(to top,#84d2bd ${green},#f4a48c ${green} ${red},${repair}#eff4f1 ${dark})`;
 }
 
+/** The hours of a line on a day. In a world the stops after the clock are not known yet. */
+function statsAt(line, day) {
+  const stats = state.run.snap[day].lines[line];
+  if (!state.config.world || (day + 1) * DAY <= state.time) {
+    return stats;
+  }
+  const short = state.run.des.periods[line].some(
+    (period) => period.d === day && period.state === "Starved" && period.a <= state.time,
+  );
+  return {
+    ...stats,
+    down: downHours(state.run, line, day, state.time),
+    wait: short ? stats.wait : [],
+    ...(day > state.day && { blocked: 0 }),
+  };
+}
+
 export function scheduleView() {
   const { site } = state.config;
   let grid =
@@ -141,7 +163,7 @@ export function scheduleView() {
   lineNames().forEach((name, line) => {
     grid += button("line:" + line, name, "link");
     DAY_LABELS.forEach((label, day) => {
-      const stats = state.run.snap[day].lines[line];
+      const stats = statsAt(line, day);
       const hours = state.scheduleMode ? state.run.load[line][day] : stats.used;
       const ratio = stats.cap ? hours / stats.cap : 0;
       const color = state.scheduleMode
@@ -173,7 +195,8 @@ export function scheduleView() {
     ]) +
     (state.scheduleMode ? "" : note("Number = hours used")) +
     "</div>";
-  const rows = state.run.snap[state.day].lines.map((stats, line) => {
+  const rows = lineNames().map((_, line) => {
+    const stats = statsAt(line, state.day);
     const shortage = stats.wait[0];
     return tableRow([
       button("line:" + line, LINE_NAMES[line], "link"),
@@ -238,11 +261,31 @@ export function scheduleView() {
     "Production orders",
     '<div class="helper">Late here means after the planned date. Late customer orders are listed above.</div>' +
       receiptsTable(
-        state.run.plan.filter((order) => order.ops || order.invalid),
+        planNow().filter((order) => order.ops || order.invalid),
         true,
       ),
   );
   return html;
+}
+
+/**
+ * The plan as it is known at the clock. In a world without the orders that an event still to come will
+ * bring, and without what will become of the others.
+ */
+function planNow() {
+  const { run, time, config } = state;
+  if (!config.world) {
+    return run.plan;
+  }
+  const until = (moment, value) => (moment != null && moment <= time ? value : null);
+  return run.plan
+    .filter((order) => orderStatus(order, time))
+    .map((order) => ({
+      ...order,
+      placed: until(order.placed, order.placed),
+      finish: until(order.finishAt, order.finish),
+      isOver: order.d < state.day,
+    }));
 }
 
 export function receiptsTable(receipts, showMaterial) {
@@ -256,7 +299,9 @@ export function receiptsTable(receipts, showMaterial) {
           : receipt.placed == null
             ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
             : receipt.finish == null
-              ? chip("Open")
+              ? receipt.isOver
+                ? chip(daysText(state.day - receipt.d) + " late", "bad")
+                : chip("Open")
               : receipt.finish > receipt.d
                 ? chip(daysText(receipt.finish - receipt.d) + " late", "bad")
                 : chip("On time", "ok");
@@ -294,6 +339,24 @@ function placesText(material) {
   );
 }
 
+/** The needs of a material as they are known at the clock: customer orders in a world with their number. */
+function needsNow(material) {
+  const { run, time, config } = state;
+  const needs = run.req.filter((need) => need.m === material);
+  if (!config.world) {
+    return needs;
+  }
+  const isThere = ({ ref }) =>
+    !ref.startsWith("Order ") ||
+    run.orders.some((order) => order.no === ref.slice(6) && orderStatus(order, time));
+  return [
+    ...salesAt(run, time)
+      .filter(({ m }) => m === material)
+      .map(({ m, d, q, id }) => ({ m, d, q, why: "Sales order", ref: id })),
+    ...needs.filter((need) => !need.why.startsWith("Sales order") && isThere(need)),
+  ];
+}
+
 export function ledgerView() {
   const material = state.material;
   const mat = state.config.mats[material];
@@ -321,7 +384,7 @@ export function ledgerView() {
   }
   html += sheet(
     MATERIAL_NAMES[material] + " · " + UNITS[material],
-    lineChart(lines) +
+    lineChart(lines, bufferBands(state.run, material)) +
       '<div class="helper">Opening stock ' +
       formatNumber(mat.stock) +
       " · In quality " +
@@ -369,8 +432,7 @@ export function ledgerView() {
   if (state.ledgerTab === 1) {
     content = table(
       ["Due", "Requirement", "Reference", "Quantity"],
-      state.run.req
-        .filter((need) => need.m === material)
+      needsNow(material)
         .sort((a, b) => a.d - b.d)
         .map((need) =>
           tableRow([
@@ -384,7 +446,7 @@ export function ledgerView() {
   }
   if (state.ledgerTab === 2) {
     content = receiptsTable(
-      state.run.plan.filter((receipt) => receipt.m === material),
+      planNow().filter((receipt) => receipt.m === material),
       false,
     );
   }

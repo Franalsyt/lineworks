@@ -178,6 +178,7 @@ footer .primary{width:100%;min-height:46px}
 .listitem .chip{font-size:.71rem}
 .meter{height:6px;margin:10px 0;background:#dfe9e6;border-radius:40px;overflow:hidden}
 .meter i{height:100%;background:#21a98c;display:block;border-radius:40px}
+.zones{position:relative;display:flex;height:14px;margin:12px 0 10px;border-radius:4px}.zones i{display:block;height:100%}.zones .red{background:#f4a48c;border-radius:4px 0 0 4px}.zones .yellow{background:#f8d77e}.zones .green{background:#84d2bd;border-radius:0 4px 4px 0}.zones u{position:absolute;top:-4px;bottom:-4px;width:3px;margin-left:-1px;background:#17342d;border-radius:2px}
 dialog{border:none;padding:24px;box-shadow:0 20px 70px #16282629;border-radius:19px;width:min(470px,94vw);max-height:88dvh;color:var(--ink);scrollbar-width:thin}
 dialog.wide{width:min(680px,94vw)}
 dialog.welcome{width:min(540px,94vw)}

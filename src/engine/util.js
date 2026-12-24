@@ -15,6 +15,36 @@ export const times = (count, make = () => 0) => Array.from({ length: count }, (_
 /** Packs a customer still waits for. With a site a customer has only what has arrived, not what has left. */
 export const openQty = (sale, site) => (site ? minus(sale.q, sale.arrived ?? 0) : (sale.left ?? 0));
 
+/**
+ * Customer orders that have come in by `t`. In a world more come in later: until then no screen that shows
+ * the plant at the clock may name them. The results of the 28 days count all of `run.sales`.
+ */
+export const salesAt = (run, t) => run.sales.filter(({ known }) => known === undefined || known <= t);
+
+/** The day since when a supplier has delivered nothing of a material, or null if he delivers at `t`. */
+export function gapSince({ config }, m, vendor, t) {
+  const isClosed = (day) =>
+    !!config.world?.gaps.some(
+      (gap) => gap.m === m && gap.v === vendor && day >= gap.d && day < gap.d + gap.days,
+    );
+  let day = Math.floor(t / 86400);
+  if (!isClosed(day)) {
+    return null;
+  }
+  while (isClosed(day - 1)) {
+    day--;
+  }
+  return day;
+}
+
+/** The customer trucks as one can know them at `t`: in a world, nobody knows yet which one will not come. */
+export const pickupsAt = (run, t) =>
+  run.config.world
+    ? run.des.pickups.map((truck) =>
+        truck.state === "Missed" && truck.come > t ? { ...truck, state: "Due" } : truck,
+      )
+    : run.des.pickups;
+
 export const minus = (a, b) => round6(a - b);
 
 /** Planned by its level, not by single needs: reorder level (VB) and buffer (DD). */

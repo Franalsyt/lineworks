@@ -1,10 +1,18 @@
-import { formatNumber } from "../engine/util.js";
+import { formatNumber, round6, salesAt } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, options } from "./dom.js";
 import { DAY_LABELS } from "./format.js";
 import { readPath, state } from "./state.js";
 
 export const HINTS = {
+  buffer: [
+    "Buffer",
+    "The plan orders when free stock, plus what is on order, minus the need that is certain, is at or below red plus yellow. It then orders up to the top of green. Red is the reserve for ups and downs, yellow covers the delivery time, green is the usual order size. A larger lead time factor or extra makes red larger.",
+  ],
+  world: [
+    "Future",
+    "A future is everything that happens outside the plant in one game: when customers order and how much, when suppliers stop, when a line breaks down and which trucks do not come. The same number always gives the same future, whatever you plan. You only see these things once they happen.",
+  ],
   mrp: [
     "MRP type",
     "PD looks ahead to sales, net forecasts, safety stock and component requirements. VB checks free stock plus open receipts each morning. It ignores future demand and reorders only below the threshold. M0, for finished products, makes what you set for each week and ignores sales.",
@@ -103,9 +111,26 @@ export const pane = (content) => '<div class="pane">' + content + "</div>";
 
 export const orderLink = (no) => button("order:" + no, "Order " + no, "link");
 
+/**
+ * The demand an order is for. A run links it to customer orders that come in later: at the clock those are
+ * "Demand to come", in one piece.
+ */
+export function coversAt(order, run, time) {
+  const covers = order.covers ?? [];
+  const known = new Set(salesAt(run, time).map(({ id }) => id));
+  const isHidden = ({ kind, id }) => kind === "Sales order" && !known.has(id);
+  const hidden = run.config.world ? covers.filter(isHidden) : [];
+  return hidden.length
+    ? [
+        ...covers.filter((piece) => !isHidden(piece)),
+        { kind: "Demand to come", id: null, d: null, q: round6(hidden.reduce((qty, { q }) => qty + q, 0)) },
+      ]
+    : covers;
+}
+
 /** "SO-3, SO-4 +2" or "Safety stock": the demand an order is for, in a few words. */
 export function demandSummary(order, limit = 2) {
-  const names = (order.covers || [])
+  const names = coversAt(order, state.run, state.time)
     .filter((piece) => piece.kind !== "Already received")
     .map((piece) => piece.id || piece.kind);
   const more = names.length - limit;
@@ -140,12 +165,45 @@ export const TARGET_COLOR = "#e9a14d";
 
 export const BASELINE_COLOR = "#809ba8";
 
-export function lineChart(series) {
-  const max = Math.max(1, ...series.flatMap((line) => line[1]));
+const ZONES = [
+  ["Red zone", "#f4c4b8", "red"],
+  ["Yellow zone", "#fbe6b0", "yellow"],
+  ["Green zone", "#cdeadd", "green"],
+];
+
+/** The zones of a buffer day by day, for lineChart(): [name, colour, lowest, highest per day]. */
+export function bufferBands(run, material) {
+  const days = Array.from({ length: 28 }, (_, d) =>
+    run.buffers?.find((entry) => entry.m === material && entry.d === d),
+  );
+  if (!days.some(Boolean)) {
+    return [];
+  }
+  let floor = Array(28).fill(0);
+  return ZONES.map(([name, color, key]) => {
+    const low = floor;
+    floor = low.map((qty, d) => qty + (days[d]?.[key] ?? 0));
+    return [name, color, low, floor];
+  });
+}
+
+/** series: [name, value per day, colour, dashed]. bands lie behind the lines, see bufferBands(). */
+export function lineChart(series, bands = []) {
+  const max = Math.max(1, ...series.flatMap((line) => line[1]), ...bands.flatMap(([, , , high]) => high));
   const min = Math.min(0, ...series.flatMap((line) => line[1]));
   const toX = (day) => 61 + (day * 665) / 27;
   const toY = (value) => 167 - ((value - min) / (max - min)) * 159;
-  let svg = "";
+  let svg = bands
+    .map(([, color, low, high]) =>
+      high
+        .map((top, day) =>
+          top > low[day]
+            ? `<rect class="zone" fill="${color}" x="${Math.max(56, toX(day) - 12.4)}" width="24.8" y="${toY(top)}" height="${toY(low[day]) - toY(top)}"/>`
+            : "",
+        )
+        .join(""),
+    )
+    .join("");
   for (let k = 0; k < 5; k++) {
     const value = min + ((max - min) * k) / 4;
     svg += `<path d="M56 ${toY(value)}H730" stroke="#e0e9e6"/><text x="49" y="${toY(value) + 4}" text-anchor="end">${formatNumber(Math.round(value))}</text>`;
@@ -161,7 +219,7 @@ export function lineChart(series) {
   for (let day = 0; day < 28; day++) {
     svg += `<rect data-action="day:${day}" style="cursor:pointer" x="${toX(day) - 12}" y="0" height="172" width="24" fill="#17896c" opacity="${state.day === day ? 0.09 : 0}"><title>Day ${day + 1} · ${series.map(([name, values]) => name + " " + formatNumber(values[day])).join(" · ")}</title></rect>`;
   }
-  return `<div class="chart"><svg viewBox="0 0 740 198">${svg}</svg>${legend(series.map(([name, _values, color]) => [name, color]))}</div>`;
+  return `<div class="chart"><svg viewBox="0 0 740 198">${svg}</svg>${legend([...series.map(([name, _values, color]) => [name, color]), ...bands.map(([name, color]) => [name, color])])}</div>`;
 }
 
 export const segments = (action, labels, selected) =>
