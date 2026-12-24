@@ -136,7 +136,8 @@ test("the labels under the order boards make room for each other and for the res
       }
     });
   }
-  const apart = row.map((chip, k) => ({ ...chip, x: 100 * k }));
+  // As on a wide screen, where they just touch.
+  const apart = row.map((chip, k) => ({ ...chip, x: 80 * k, width: 82 }));
   assert.deepEqual(
     placeChips(apart, [], 400),
     apart.map(({ y }) => y),

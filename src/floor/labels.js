@@ -1,5 +1,6 @@
 // Where the labels of the machines go, so that they cover neither each other nor the machines.
 const GAP = 8;
+const TOUCH = 2.5; // pixels that two small labels may share: only their borders
 const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low, high));
 
 /**
@@ -48,10 +49,10 @@ export function placeChips(chips, taken, stageHeight) {
       const spot = at(top);
       return placed.every(
         (other) =>
-          spot.left >= other.right + 2 ||
-          other.left >= spot.right + 2 ||
-          spot.top >= other.bottom + 2 ||
-          other.top >= spot.bottom + 2,
+          spot.left >= other.right - TOUCH ||
+          other.left >= spot.right - TOUCH ||
+          spot.top >= other.bottom - TOUCH ||
+          other.top >= spot.bottom - TOUCH,
       );
     };
     const cost = (top) => (top < y ? 2 * (y - top) : top - y);
