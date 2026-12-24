@@ -1222,3 +1222,19 @@ test("a kept plan and the month plan survive a reload, and month 1 goes into the
   assert.equal((await saved(app)).months, undefined, "another scenario starts without them");
   await app.healthy("back in the sandbox");
 });
+
+test("the choices after a missed truck can be checked from almost equal starts", async (t) => {
+  const app = await open(t, 390);
+  await app.scene(7);
+  await app.press("goal");
+  await app.press("waysMiss");
+  await app.page.waitForSelector('#nearby [data-action="nearby"]', { timeout: 20000 });
+  await app.press("nearby");
+  await app.page.waitForFunction(() => /Run [3-9] of 80/.test(document.querySelector("#nearby").innerText));
+  assert.doesNotMatch(await app.page.evaluate(() => document.querySelector("#nearby").innerText), /Best/);
+  await app.page.waitForSelector("#nearby table", { timeout: 90000 });
+  const text = await app.page.evaluate(() => document.querySelector("#nearby").innerText);
+  assert.match(text, /From 20 almost equal starts/);
+  assert.match(text, /Best on average: Both/);
+  await app.healthy("nearby starts");
+});

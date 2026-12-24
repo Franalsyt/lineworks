@@ -1,6 +1,6 @@
 // "Which plan is better?": plays the plans over many futures, beside the page, and shows what that says.
 import { configAt } from "../engine/prepare.js";
-import { CAUSES, scorecard } from "../engine/review.js";
+import { CAUSES } from "../engine/review.js";
 import {
   COSTS,
   COUNTS,
@@ -12,7 +12,6 @@ import {
   describePlan,
   futures,
   inFuture,
-  playCard,
   refusePlans,
   sameStart,
 } from "../engine/study.js";
@@ -23,6 +22,7 @@ import { confirmDialog, dialogActions, openDialog, toast } from "./dialogs.js";
 import { downloadTable } from "./exports.js";
 import { money, oneDecimal, percent } from "./format.js";
 import { note, section, segments, sheet, table, tableRow } from "./parts.js";
+import { playAll } from "./player.js";
 import { renderReport, showView } from "./reports.js";
 import { keepSession, refreshAll } from "./run.js";
 import { recompute, sameData, state } from "./state.js";
@@ -69,63 +69,28 @@ const codeOf = (plans) =>
 
 // ---- Playing ----
 
-/** Plays the runs of a study one by one. A worker keeps the page free; without one the page does it. */
 function play(entry) {
   const { study } = entry;
-  let worker = null;
-  let waiting = null; // the run the worker has now
-  const isOver = () => asked !== entry || !entry.running;
-  const finish = () => {
-    entry.running = false;
-    worker?.terminate();
-    if (state.view === 3) {
-      renderReport();
-    } else {
-      toast("The futures are played", { compare: "See the result" });
-    }
-  };
-  const next = () => {
-    if (isOver()) {
-      return;
-    }
-    showProgress();
-    waiting = study.next();
-    if (!waiting) {
-      finish();
-    } else if (worker) {
-      worker.postMessage({ id: waiting.key, config: waiting.config });
-    } else {
-      setTimeout(() => !isOver() && answered(waiting.key, playCard(waiting.config, scorecard)), 15);
-    }
-  };
-  const answered = (key, answer) => {
-    study.take(key, answer);
-    next();
-  };
-  const withoutWorker = () => {
-    worker?.terminate();
-    worker = null;
-    next();
-  };
+  entry.running = true;
+  const stop = playAll({
+    next() {
+      showProgress();
+      return study.next();
+    },
+    take: study.take,
+    done() {
+      entry.running = false;
+      if (state.view === 3) {
+        renderReport();
+      } else {
+        toast("The futures are played", { compare: "See the result" });
+      }
+    },
+  });
   entry.stop = () => {
     entry.running = false;
-    worker?.terminate();
+    stop();
   };
-  entry.running = true;
-  try {
-    const url = URL.createObjectURL(new Blob([byId("engine").textContent], { type: "text/javascript" }));
-    worker = new Worker(url);
-    worker.onmessage = ({ data: { id, ...answer } }) => !isOver() && answered(id, answer);
-    worker.onerror = (event) => {
-      event.preventDefault();
-      if (!isOver()) {
-        withoutWorker();
-      }
-    };
-  } catch {
-    worker = null;
-  }
-  next();
 }
 
 function start(fresh) {
