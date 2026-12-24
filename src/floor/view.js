@@ -20,7 +20,7 @@ import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
 import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS, WASH_BLUE } from "./colors.js";
 import { createCalm } from "./calm.js";
-import { placeLabels, stemOf } from "./labels.js";
+import { placeChips, placeLabels, stemOf } from "./labels.js";
 import { BOARD, buildPlant } from "./plant.js";
 
 /**
@@ -287,6 +287,10 @@ export async function createFloorView(firstCanvas, onPick) {
       lookSoon();
     }
   }
+  const bars = [...stage.querySelectorAll("#camera, #notice")]; // buttons over the lower edge
+  const edgesOf = ({ offsetLeft: left, offsetTop: top, offsetWidth, offsetHeight }) => {
+    return { left, top, right: left + offsetWidth, bottom: top + offsetHeight };
+  };
   const offsets = []; // per line: from its point on the machine to the middle of its label
   let tagFrame = 0;
   let tagClock = 0;
@@ -304,11 +308,25 @@ export async function createFloorView(firstCanvas, onPick) {
       const beside = BESIDE[line] && renderer.project(...BESIDE[line]);
       return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
     });
-    placeLabels(points, { width, height }).forEach((spot, k) => {
+    const taken = bars.map(edgesOf);
+    const boardPoints = chips.map((chip, board) => {
+      const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
+      return { chip, x, y, width: chip.offsetWidth, height: chip.offsetHeight };
+    });
+    placeLabels(points, { width, height, bar: taken[0].top }).forEach((spot, k) => {
       const line = lines[k];
       const label = labels[line];
       const { x, y } = points[k];
       const goal = [spot.left - x, spot.top - y];
+      const isSeen = tagsVisible && x > 0 && x < width && y > 0 && y < height;
+      if (isSeen) {
+        taken.push({
+          left: spot.left - spot.width / 2,
+          right: spot.left + spot.width / 2,
+          top: spot.top - spot.height / 2,
+          bottom: spot.top + spot.height / 2,
+        });
+      }
       const at = (offsets[line] ??= [...goal]);
       goal.forEach((value, axis) => {
         at[axis] += (value - at[axis]) * share;
@@ -334,8 +352,18 @@ export async function createFloorView(firstCanvas, onPick) {
           transform: `rotate(${line.turn}rad)`,
         });
       }
-      label.style.visibility =
-        tagsVisible && x > 0 && x < width && y > 0 && y < height ? "visible" : "hidden";
+      label.style.visibility = isSeen ? "visible" : "hidden";
+    });
+    const seenChips = boardPoints.filter(({ chip, x, y, width: size }) => {
+      const isSeen = tagsVisible && x > 0 && x < width && y > 0 && y < height;
+      chip.style.visibility = isSeen ? "visible" : "hidden";
+      return isSeen && size;
+    });
+    const under = seenChips.map((spot) => ({ ...spot, y: spot.y + 17 }));
+    placeChips(under, taken, height).forEach((top, k) => {
+      const { chip, x } = under[k];
+      chip.style.left = Math.round(x) + "px";
+      chip.style.top = Math.round(top) + "px";
     });
   }
   // A longer word or number makes a label wider: it must still fit beside its neighbours and the edge.
@@ -344,7 +372,7 @@ export async function createFloorView(firstCanvas, onPick) {
       placeTags();
     }
   });
-  labels.forEach((label) => resized.observe(label));
+  [...labels, ...chips].forEach((label) => resized.observe(label));
   function draw(quick = false) {
     if (hidden || !canvas.clientWidth) {
       return;
@@ -352,15 +380,6 @@ export async function createFloorView(firstCanvas, onPick) {
     renderer.render(quick);
     ready = true;
     placeTags();
-    chips.forEach((chip, board) => {
-      const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
-      chip.style.left = Math.round(x) + "px";
-      chip.style.top = Math.round(y + 17) + "px";
-      chip.style.visibility =
-        tagsVisible && x > 0 && x < stage.clientWidth && y > 0 && y < stage.clientHeight
-          ? "visible"
-          : "hidden";
-    });
     drawMoving();
   }
   /** Blend that has just been released keeps its paler colour for a moment and fades out of it. */

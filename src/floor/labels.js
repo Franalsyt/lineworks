@@ -5,10 +5,10 @@ const clamp = (value, low, high) => Math.min(Math.max(value, low), Math.max(low,
 /**
  * Each label is { x, y, width, height, beside? }: the point it belongs to, and for some a better
  * place on empty floor. Tried in order: beside, above the point, then above and below the others.
- * Returns the middle of each label.
+ * Returns the middle of each label. `stage.bar` is the top of the camera buttons.
  */
 export function placeLabels(labels, stage) {
-  const lowest = stage.height - 62; // the buttons of the stage are below
+  const lowest = Math.min(stage.height - 62, (stage.bar ?? stage.height) - 6); // the buttons are below
   const rise = stage.width < 660 ? 58 : 82;
   const placed = [];
   for (const { x, y, width, height, beside } of labels) {
@@ -33,6 +33,36 @@ export function placeLabels(labels, stage) {
     placed.push(places.find(isFree) ?? above);
   }
   return placed;
+}
+
+/**
+ * The top of each small label under an order board: at its board, or the nearest place that is free,
+ * rather below than above, where the board is. `chips` are { x, y, width, height }: the middle of the
+ * upper edge. `taken` are { left, right, top, bottom }.
+ */
+export function placeChips(chips, taken, stageHeight) {
+  const placed = [...taken];
+  return chips.map(({ x, y, width, height }) => {
+    const at = (top) => ({ left: x - width / 2, right: x + width / 2, top, bottom: top + height });
+    const isFree = (top) => {
+      const spot = at(top);
+      return placed.every(
+        (other) =>
+          spot.left >= other.right + 2 ||
+          other.left >= spot.right + 2 ||
+          spot.top >= other.bottom + 2 ||
+          other.top >= spot.bottom + 2,
+      );
+    };
+    const cost = (top) => (top < y ? 2 * (y - top) : top - y);
+    const places = placed
+      .flatMap((other) => [other.bottom + 3, other.top - height - 3])
+      .filter((top) => top >= 0 && top + height <= stageHeight)
+      .sort((a, b) => cost(a) - cost(b));
+    const top = [y, ...places].find(isFree) ?? y;
+    placed.push(at(top));
+    return top;
+  });
 }
 
 /** The line from a label to its point: where it starts from the label's middle, length and turn. */

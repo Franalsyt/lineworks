@@ -1,4 +1,5 @@
 // How the camera of both renderers fits the plant to the screen and zooms.
+const [FARTHEST, NEAREST] = [0.6, 3.8]; // from a focused machine four steps of the wheel fit
 export const START = { yaw: 0.55, pitch: 0.565, zoomLevel: 1, panX: 0, panY: 0 };
 
 /** Pixels per metre and the middle of the plant on the screen, for a rotation from viewMatrix. */
@@ -11,7 +12,7 @@ export function frameOf({ zoomLevel, panX, panY }, view, width, height) {
 
 /** The camera after a zoom. What is at the point x, y stays there; without a point the pan stays. */
 export function zoomed(camera, factor, view, width, height, x, y) {
-  const zoomLevel = Math.max(0.6, Math.min(3.2, camera.zoomLevel * factor));
+  const zoomLevel = Math.max(FARTHEST, Math.min(NEAREST, camera.zoomLevel * factor));
   if (x == null) {
     return { ...camera, zoomLevel };
   }

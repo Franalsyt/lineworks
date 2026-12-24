@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCalm, mostIn } from "../src/floor/calm.js";
 import { START, frameOf, zoomed } from "../src/floor/camera.js";
-import { placeLabels, stemOf } from "../src/floor/labels.js";
+import { placeChips, placeLabels, stemOf } from "../src/floor/labels.js";
 import { nameOf } from "../src/floor/names.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { simulate } from "../src/engine/simulate.js";
@@ -44,7 +44,9 @@ test("a zoom keeps the point under the pointer where it is, and back again", () 
     for (const key of Object.keys(start)) {
       assert.ok(Math.abs(camera[key] - start[key]) < 1e-6, key);
     }
-    assert.equal(zoomed(start, 100, view, width, height, x, y).zoomLevel, 3.2);
+    assert.equal(zoomed(start, 100, view, width, height, x, y).zoomLevel, 3.8);
+    const step = Math.exp(0.18); // of the wheel; focus on a machine zooms to 1.82
+    assert.ok(1.82 * step ** 4 < 3.8, "four steps in and back give the same view");
     const plain = zoomed(start, 1.1, view, width, height);
     assert.deepEqual([plain.panX, plain.panY], [start.panX, start.panY]); // focus depends on this
   }
@@ -111,4 +113,38 @@ test("labels never cover each other while there is room, and stay on the stage",
       });
     }
   }
+});
+
+test("the labels under the order boards make room for each other and for the rest", () => {
+  const size = { width: 50, height: 28 };
+  const row = [0, 1, 2, 3].map((k) => ({ x: 100 + 33 * k, y: 240 + 15 * k, ...size }));
+  const bar = { left: 180, right: 380, top: 330, bottom: 370 };
+  for (const [chips, taken] of [
+    [row, []],
+    [row, [bar]],
+    [row.toReversed(), [bar]],
+  ]) {
+    const spots = placeChips(chips, taken, 400).map((top, k) => {
+      const { x, width, height } = chips[k];
+      return { left: x - width / 2, right: x + width / 2, top, bottom: top + height };
+    });
+    const all = [...taken, ...spots];
+    all.forEach((a, k) => {
+      assert.ok(a.top >= 0 && a.bottom <= 400);
+      for (const b of all.slice(k + 1)) {
+        assert.ok(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top);
+      }
+    });
+  }
+  const apart = row.map((chip, k) => ({ ...chip, x: 100 * k }));
+  assert.deepEqual(
+    placeChips(apart, [], 400),
+    apart.map(({ y }) => y),
+  );
+});
+
+test("no label goes under the camera buttons", () => {
+  const point = { x: 330, y: 340, width: 120, height: 50, beside: [330, 440] };
+  const [{ top }] = placeLabels([point], { width: 390, height: 460, bar: 370 });
+  assert.ok(top + 25 < 370);
 });
