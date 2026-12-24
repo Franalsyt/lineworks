@@ -131,8 +131,11 @@ export function createScenario(scene = 0) {
   if (scene >= 5) {
     addScarceLines(config);
   }
-  if (scene === 6) {
+  if (scene >= 6) {
     addQuality(config);
+  }
+  if (scene === 7) {
+    addSite(config);
   }
   return config;
 }
@@ -260,7 +263,7 @@ function addQuality(config) {
  * Bought materials get a store of their own here. Hours of a day are clock hours; `pallet` and
  * `limits` have one entry per material, `after` and `needs` one per line.
  */
-export function addSite(config) {
+function addSite(config) {
   config.shifts.forEach((shift) => (shift.hours = 10));
   config.limits = config.mats.map(
     (_, m) => ({ 0: 160, 3: 800, 4: 4800, 5: 960, 6: 200, 9: 400, 10: 640 })[m] ?? config.limits[m],

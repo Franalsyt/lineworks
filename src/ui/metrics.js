@@ -24,4 +24,4 @@ export const COMPARE_MEASURES = [
   ["Blend scrapped (L)", "scrapped", formatNumber],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90];
+export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90];

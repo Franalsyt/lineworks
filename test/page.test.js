@@ -74,7 +74,7 @@ async function open(t, width = 1440) {
 for (const width of [1440, 390]) {
   test(`every scenario, view and tab works at ${width} pixels wide`, async (t) => {
     const app = await open(t, width);
-    for (let scene = 0; scene < 7; scene++) {
+    for (let scene = 0; scene < 8; scene++) {
       await app.scene(scene);
       await app.clock(2, 36000);
       for (let view = 0; view < 4; view++) {
@@ -190,11 +190,12 @@ test("a table with HTML in it is shown as text, and a session that cannot be rea
 
 /** Presses random buttons and changes random fields. Nothing may break, and a reload keeps the game. */
 test("random clicks never break the page", async (t) => {
-  const seeds = (process.env.CLICKERS ?? "11,12,13").split(",").map(Number);
+  // Numbers from 100 on play the scenario with the dock.
+  const seeds = (process.env.CLICKERS ?? "11,12,13,101").split(",").map(Number);
   for (const seed of seeds) {
     const { whole, pick } = dice(seed);
     const app = await open(t, pick(1440, 390));
-    await app.scene(pick(4, 5, 6));
+    await app.scene(seed >= 100 ? 7 : pick(4, 5, 6));
     const done = [];
     for (let k = 0; k < 70; k++) {
       if (k % 10 === 0) {

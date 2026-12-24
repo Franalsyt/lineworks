@@ -26,6 +26,10 @@ export function prepareConfig(config) {
         const what = "The opening stock of " + MATERIALS[m].name + " does not fit in its store.";
         throw Error(what + " Enter " + formatNumber(limit) + " or less.");
       }
+      if (config.site.pallet[m] > limit) {
+        const what = "The store for " + MATERIALS[m].name + " holds less than one pallet.";
+        throw Error(what + " Enter " + formatNumber(config.site.pallet[m]) + " or more.");
+      }
     });
   }
   for (const line of config.orders) {

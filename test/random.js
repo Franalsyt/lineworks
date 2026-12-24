@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { MATERIALS } from "../src/engine/catalog.js";
 import { configAt, prepareConfig } from "../src/engine/prepare.js";
 import { movedPromises } from "../src/engine/promises.js";
-import { addSite, createScenario } from "../src/engine/scenarios.js";
+import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
 import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
@@ -94,10 +94,7 @@ function changeSite({ site, mats, limits, shifts }, { whole, chance, pick }) {
 
 function randomOpening(random, hasSite) {
   const { whole, chance, pick, share } = random;
-  const config = createScenario(hasSite ? 6 : pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6));
-  if (hasSite) {
-    addSite(config);
-  }
+  const config = createScenario(hasSite ? 7 : pick(0, 1, 2, 3, 4, 5, 5, 6, 6, 6));
   changeRules(config, random);
   for (const shift of config.shifts.filter(() => chance(0.15))) {
     Object.assign(shift, { out: whole(0, 25), span: whole(1, 4) });

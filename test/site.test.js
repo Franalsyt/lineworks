@@ -36,6 +36,14 @@ test("opening stock has to fit in its store", () => {
   assert.ok(siteOpening(({ mats }) => (mats[4].stock = 4800)));
 });
 
+test("a store has to hold a pallet", () => {
+  assert.throws(
+    () => siteOpening(({ mats, limits }) => (mats[0].stock = limits[0] = 39)),
+    /^Error: The store for Citrus six-pack holds less than one pallet\. Enter 40 or more\.$/,
+  );
+  assert.ok(siteOpening(({ mats, limits }) => (mats[0].stock = limits[0] = 40)));
+});
+
 test("a replan may change the forklifts and technicians, and nothing else about the site", () => {
   const replan = (change) =>
     runFactory(siteOpening(), { decisions: [{ t: TEN, type: "replan", config: siteOpening(change) }] });
