@@ -69,9 +69,9 @@ test("the queue leads from the filler over the racks and the dock to the trucks 
     steps.map(({ place, text }) => [place, text.replace(/ since D.*/, "")]),
     [
       ["Filling", "Filling has been blocked"],
-      ["Orange bottle rack", "The orange bottle rack has been full"],
+      ["Antibiotic vial rack", "The antibiotic vial rack has been full"],
       ["Packing", "Packing has been blocked"],
-      ["Orange rack", "The orange rack has been full"],
+      ["Antibiotic rack", "The antibiotic rack has been full"],
       ["Dock", "The dock has been full"],
       ["OUT-D11", "The truck of D11 did not come."],
       ["OUT-D10", "The truck of D10 did not come."],
@@ -80,9 +80,9 @@ test("the queue leads from the filler over the racks and the dock to the trucks 
   for (const [k, { t, text }] of steps.slice(0, 5).entries()) {
     assert.ok(t > MISS && t < at(12, 10) && (!k || k % 2 || t <= steps[k - 1].t), text);
   }
-  const blending = places(asItIs, 0, at(12, 10));
-  assert.deepEqual(blending.slice(0, 3), ["Blending", "Lemon tank", "Filling"]);
-  assert.deepEqual(blending.slice(-2), ["OUT-D11", "OUT-D10"]);
+  const purification = places(asItIs, 0, at(12, 10));
+  assert.deepEqual(purification.slice(0, 3), ["Purification", "Vitamin tank", "Filling"]);
+  assert.deepEqual(purification.slice(-2), ["OUT-D11", "OUT-D10"]);
 });
 
 /** The run with other records, for what is rare: the explanation reads nothing else. */
@@ -115,7 +115,7 @@ test("a place that is kept free is no room: for a pallet on the forklift, or for
 test("since when: over the night, and through the moment in which a batch is released", () => {
   assert.equal(texts(asItIs, FILLING, at(25, 6, 2))[0], "Filling has been blocked since D24 07:46.");
   const tank = texts(asItIs, 0, at(3, 6, 2))[1];
-  assert.equal(tank, "The orange tank has been full since D02 10:35.");
+  assert.equal(tank, "The antibiotic tank has been full since D02 10:35.");
   const released = asItIs.des.events.some(
     ({ why, m, t }) => why === "Batch released" && m === 2 && t > at(2, 10, 35) && t < at(3, 6),
   );
@@ -130,7 +130,7 @@ test("of two lines that pack, the blocked one shows the way", () => {
 
 test("a filler under repair is the cause itself, and no truck is blamed", () => {
   assert.deepEqual(texts(asItIs, FILLING, at(11, 8)), ["Filling has been under repair since D11 06:06."]);
-  // The blend waits behind it, with the trucks already missing.
+  // The bulk waits behind it, with the trucks already missing.
   const steps = texts(asItIs, 0, at(11, 8));
   assert.equal(steps.length, 3);
   assert.match(steps[2], /^Filling has been under repair/);
@@ -140,16 +140,16 @@ test("with room on the dock the packs were made early, and no truck is blamed", 
   const steps = whyStopped(asItIs, PACKING, at(19, 12));
   assert.deepEqual(
     steps.map(({ place }) => place),
-    ["Packing", "Lemon rack", "Dock"],
+    ["Packing", "Vitamin rack", "Dock"],
   );
-  assert.equal(steps[2].text, "No more lemon packs are due for the truck of D19.");
+  assert.equal(steps[2].text, "No more vitamin packs are due for the truck of D19.");
 });
 
 test("a slow packing line is named with what both lines can do in a day", () => {
-  // Hand packing: 10 packs of 6 an hour for 10 hours. The filler: 180 bottles an hour.
+  // Hand packing: 10 packs of 6 an hour for 10 hours. The filler: 180 vials an hour.
   const { a, b } = asItIs.des.periods[FILLING].find((p) => p.state === "Blocked" && p.a > at(4, 8));
   const t = (a + b) / 2;
-  const answer = "Hand packing can take 600 bottles a day. Filling can make 1,800.";
+  const answer = "Hand packing can take 600 vials a day. Filling can make 1,800.";
   assert.equal(texts(asItIs, FILLING, t).at(-1), answer);
   // The same if the job went on on the other line later: its record then names that one first.
   const orders = asItIs.orders.map((order) =>
@@ -236,7 +236,7 @@ test("a line under repair is named, also while another line works on the same ma
   const run = play([truck]);
   assert.equal(run.des.at(at(24, 9, 20)).stations[PACKING].state, "Repair");
   assert.deepEqual(texts(run, FILLING, at(24, 9, 20)).slice(-2), [
-    "Hand packing can take 600 bottles a day. Filling can make 1,800.",
+    "Hand packing can take 600 vials a day. Filling can make 1,800.",
     "Packing has been under repair since D24 08:05.",
   ]);
 });
@@ -257,7 +257,7 @@ test("a missed truck for which nothing stood on the dock is not blamed", () => {
 test("a full rack beside a free dock: what is due, for which truck, and what it holds up", () => {
   assert.equal(
     texts(asItIs, PACKING, at(25, 10)).at(-1),
-    "No more lemon packs are due for the truck of D25. Orange orders are due, but the full rack holds up the lines.",
+    "No more vitamin packs are due for the truck of D25. Antibiotic orders are due, but the full rack holds up the lines.",
   );
   const long = play([], ({ shifts }) => shifts.forEach((shift) => (shift.hours = 14)));
   assert.equal(texts(long, PACKING, at(26, 17)).at(-1), "No more truck comes before the end of D28.");

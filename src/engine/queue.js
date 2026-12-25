@@ -18,8 +18,8 @@ function when(t) {
   const two = (value) => String(value).padStart(2, "0");
   return `${dayCode(Math.floor(minutes / 1440))} ${two(Math.floor(minutes / 60) % 24)}:${two(minutes % 60)}`;
 }
-const flavourOf = (m) => MATERIALS[m].flavour.toLowerCase();
-const storeName = (m) => flavourOf(m) + [" rack", " bottle rack", " tank"][MATERIALS[m].level];
+const medicineOf = (m) => MATERIALS[m].medicine.toLowerCase();
+const storeName = (m) => medicineOf(m) + [" rack", " vial rack", " tank"][MATERIALS[m].level];
 const capital = (text) => text[0].toUpperCase() + text.slice(1);
 
 /** What a line does at `t`, and since when. A night in between does not end a stop. */
@@ -153,7 +153,7 @@ function rates(run, maker, using, m) {
     return (perDay(run, user) * bom.find((item) => item.m === m).q) / q;
   });
   const makes = perDay(run, maker);
-  const unit = MATERIALS[m].level === 2 ? "L" : "bottles";
+  const { unit } = MATERIALS[m];
   return makes > takes
     ? `${names} can take ${formatNumber(Math.round(takes))} ${unit} a day. ${LINE_NAMES[maker.line]} can make ${formatNumber(Math.round(makes))}.`
     : `${names} ${using.length > 1 ? "are" : "is"} working and will make room.`;
@@ -279,7 +279,7 @@ function whyNotPicked(run, m, t) {
     finished && other !== m && wanting(other) >= 1 && des.stockAt(other, t) < 1 ? [other] : [],
   );
   const behind = others.map(
-    (other) => ` ${capital(flavourOf(other))} orders are due, but the full rack holds up the lines.`,
+    (other) => ` ${capital(medicineOf(other))} orders are due, but the full rack holds up the lines.`,
   );
   const due = wanting(m);
   const text =
@@ -287,7 +287,7 @@ function whyNotPicked(run, m, t) {
       ? "The next pallet is about to go to the dock."
       : due > EPS
         ? `The rest due for the truck of ${dayCode(truck.d)}, ${formatNumber(due)} packs, is less than a pallet of ${pallet[m]}.`
-        : `No more ${flavourOf(m)} packs are due for the truck of ${dayCode(truck.d)}.${behind.join("")}`;
+        : `No more ${medicineOf(m)} packs are due for the truck of ${dayCode(truck.d)}.${behind.join("")}`;
   return { t, place: "Dock", text };
 }
 

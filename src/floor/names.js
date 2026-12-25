@@ -4,8 +4,6 @@ import { formatNumber } from "../engine/util.js";
 import { BOARD_NAMES } from "./boards.js";
 import { pickedStore } from "./loads.js";
 
-const unitWord = (material) => ({ btls: "bottles" })[MATERIALS[material].unit] ?? MATERIALS[material].unit;
-
 /** `hit` is a pick number or the thing itself; `stock` is the free stock per material now. */
 export function nameOf(hit, stock) {
   if (typeof hit == "object") {
@@ -24,13 +22,13 @@ export function nameOf(hit, stock) {
     const { j: order, index } = hit;
     const { level } = MATERIALS[order.m];
     return (
-      "Order " + order.no + (level < 2 ? (level ? " · bottle " : " · pack ") + formatNumber(index + 1) : "")
+      "Order " + order.no + (level < 2 ? (level ? " · vial " : " · pack ") + formatNumber(index + 1) : "")
     );
   }
   const material = pickedStore(hit);
   if (material != null) {
     const name = MATERIALS[material].store ?? MATERIALS[material].name;
-    return name + " · " + formatNumber(stock[material]) + " " + unitWord(material);
+    return name + " · " + formatNumber(stock[material]) + " " + MATERIALS[material].unit;
   }
   return hit === 20 ? "Trucks and deliveries" : (LINE_NAMES[hit - 1] ?? "");
 }

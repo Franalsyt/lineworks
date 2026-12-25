@@ -143,7 +143,7 @@ function findCause(before, after, time, sale) {
     (order) => order.ops && order.dropped == null && order.covers?.some((cover) => cover.id === sale.id),
   );
   const isBehind = lag(before, after);
-  // From the packs down to the blend: what stopped the packs is the nearest cause.
+  // From the packs down to the bulk: what stopped the packs is the nearest cause.
   let first = null;
   for (const job of jobs) {
     before.des.periods.forEach((list, line) => {

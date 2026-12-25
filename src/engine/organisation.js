@@ -2,10 +2,10 @@
 // and codes are made up.
 import { MATERIALS } from "./catalog.js";
 
-export const COMPANY = { code: "1000", name: "Lineworks Drinks" };
-export const PLANT = { code: "1000", name: "Bottling plant" };
+export const COMPANY = { code: "1000", name: "Lineworks Pharma" };
+export const PLANT = { code: "1000", name: "Medicine plant" };
 export const SALES = { organisation: "1000", channel: "10", division: "00" };
-export const SALES_AREA = { code: Object.values(SALES).join(" / "), name: "Drinks, direct sales" };
+export const SALES_AREA = { code: Object.values(SALES).join(" / "), name: "Medicines, direct sales" };
 export const PURCHASING = { code: "1000", name: "Plant purchasing" };
 export const BUYER = { code: "001", name: "Plant buyer" };
 export const SHIPPING_POINT = { code: "1000", name: "Shipping dock" };
@@ -32,15 +32,15 @@ export const ORGANISATION = [
 
 export const LOCATIONS = {
   RM01: "Raw materials",
-  TK01: "Blend tanks",
-  BB01: "Bottle buffer",
+  TK01: "Bulk tanks",
+  BB01: "Vial buffer",
   FG01: "Pack warehouse",
   SH01: "Shipping dock",
 };
 
 /** Where costs arise. The first four are the lines, in their order. */
 export const COST_CENTERS = {
-  4100: "Blending",
+  4100: "Purification",
   4200: "Filling",
   4300: "Packing",
   4400: "Hand packing",
@@ -52,7 +52,7 @@ export const lineCenter = (line) => String(4100 + 100 * line);
 /** Who takes the stock that is reserved by hand. */
 export const OWN_USE = "4900";
 
-const BY_LEVEL = ["FG01", "BB01", "TK01", "RM01"]; // packs, bottles, blend, bought
+const BY_LEVEL = ["FG01", "BB01", "TK01", "RM01"]; // packs, vials, bulk, bought
 
 /** Where a material is stored. Packs that wait for a truck move on to SH01. */
 export const locationOf = (m) => BY_LEVEL[MATERIALS[m].level];

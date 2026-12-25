@@ -2,7 +2,7 @@ import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { round6 } from "./util.js";
 import { drawWorld, withWorld } from "./world.js";
 
-const LEMON_SALES = [
+const VITAMIN_SALES = [
   [2, 60],
   [5, 80],
   [8, 110],
@@ -12,7 +12,7 @@ const LEMON_SALES = [
   [22, 130],
   [24, 90],
 ];
-const LEMON_FORECAST = [
+const VITAMIN_FORECAST = [
   [4, 80],
   [11, 90],
   [18, 110],
@@ -127,7 +127,7 @@ export function createScenario(scene = 0) {
   }
   const config = { mats, orders, shifts, scene, limits: [320, 720, 640] };
   if (scene >= 4) {
-    addLemon(config, addOrder);
+    addVitamin(config, addOrder);
   }
   if (scene >= 5) {
     addScarceLines(config);
@@ -145,11 +145,11 @@ export function createScenario(scene = 0) {
 }
 
 /**
- * The second product. Each lemon material starts as a copy of its orange counterpart, so both
- * follow the same rules; only the figures below differ. Empty bottles are shared.
+ * The second medicine. Each vitamin material starts as a copy of its antibiotic counterpart, so both
+ * follow the same rules; only the figures below differ. Empty vials are shared.
  */
-function addLemon({ mats, limits }, addOrder) {
-  const BOTTLE = 4;
+function addVitamin({ mats, limits }, addOrder) {
+  const VIAL = 4;
   const rows = [
     // like, stock, safety, lot, rate, price, recipe
     [
@@ -173,7 +173,7 @@ function addLemon({ mats, limits }, addOrder) {
       0.75,
       () => [
         [8, 0.5],
-        [BOTTLE, 1],
+        [VIAL, 1],
       ],
     ],
     [2, 160, 20, 200, 95, 0.95, (fast) => [[9, fast ? 0.21 : 0.25]]],
@@ -191,14 +191,14 @@ function addLemon({ mats, limits }, addOrder) {
     mats.push(mat);
   }
   limits.push(null, null, null, 320, 480, 320); // only made materials have a store of their own
-  const lemon = MATERIALS.findIndex((material) => material.flavour === "Lemon" && material.finished);
-  LEMON_SALES.forEach(([day, qty]) => addOrder(0, lemon, day, qty));
-  LEMON_FORECAST.forEach(([day, qty]) => addOrder(1, lemon, day, qty));
+  const vitamin = MATERIALS.findIndex((material) => material.medicine === "Vitamin" && material.finished);
+  VITAMIN_SALES.forEach(([day, qty]) => addOrder(0, vitamin, day, qty));
+  VITAMIN_FORECAST.forEach(([day, qty]) => addOrder(1, vitamin, day, qty));
 }
 
 /**
- * Stage 3: what the lines share. `plant` holds the cleaning hours per line (from flavour, to
- * flavour), the number of cleaning units, the crew on site and the people each line needs. A
+ * Stage 3: what the lines share. `plant` holds the cleaning hours per line (from this medicine, to
+ * that one), the number of cleaning units, the crew on site and the people each line needs. A
  * fourth line packs by hand: slower, with a short setup, and one person is enough.
  */
 function addScarceLines(config) {
@@ -236,18 +236,18 @@ function addScarceLines(config) {
 }
 
 /**
- * Stage 4: blend is made in batches that stay in quarantine until their test is over, every so
- * many batches one fails, and every so many bottles one is rejected and made again.
+ * Stage 4: bulk is made in batches that stay in quarantine until their test is over, every so
+ * many batches one fails, and every so many vials one is rejected and made again.
  */
 function addQuality(config) {
   config.plant.crew = 6;
-  // The vessel is cleaned after every batch, also between two of the same flavour.
+  // The vessel is cleaned after every batch, also between two of the same medicine.
   config.plant.clean[0] = [
     [0.25, 0.75],
     [1, 0.25],
   ];
   config.quality = {
-    most: 320, // litres per batch
+    most: 320, // grams per batch
     least: 80,
     hours: 4, // from the end of the batch to the result of its test
     failEvery: 5,
@@ -274,7 +274,7 @@ function addSite(config) {
   );
   config.site = {
     lanes: 8, // pallet places on the dock
-    pallet: [40, 0, 0, 200, 600, 240, 40, 0, 0, 100, 160], // bottles and blend stay on the lines
+    pallet: [40, 0, 0, 200, 600, 240, 40, 0, 0, 100, 160], // vials and bulk stay on the lines
     forklifts: 1,
     minutes: 6, // per move
     hours: [6, 18], // dock and technicians
@@ -312,8 +312,8 @@ function addSite(config) {
  */
 function addCustomers(config) {
   config.customers = [
-    { price: { 0: 24, 6: 19 }, late: 4, missing: 16 }, // the supermarket fines every late pack
-    { price: { 0: 31, 6: 25 }, late: 0.5, missing: 4 }, // cafés pay well and wait
+    { price: { 0: 24, 6: 19 }, late: 4, missing: 16 }, // the hospital group fines every late pack
+    { price: { 0: 31, 6: 25 }, late: 0.5, missing: 4 }, // clinics pay well and wait
     { price: { 0: 25, 6: 20 }, late: 1, missing: 8 },
   ];
   config.site.rank = [1, 1, 1];
@@ -350,7 +350,7 @@ function addWorld(config, addOrder) {
     swing: 35, // percent, one order
     level: 10, // percent, all orders of a product
     notice: [2, 7], // days before the due day
-    gapOf: [4], // empty bottles
+    gapOf: [4], // empty vials
     gapChance: [60, 20], // percent per week, supplier A and B
     gapDays: [3, 5],
     gapFrom: 1, // the first week is calm

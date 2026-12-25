@@ -137,11 +137,11 @@ test("Compare names the rules, and a saved game keeps them", () => {
     Object.assign(mats[1], { lot: "WB", round: 240, most: 720, early: 1, fence: 3 }),
   );
   assert.deepEqual(describePlan(base, plan), [
-    "Filled bottle: lot size Weekly instead of Lot-for-lot",
-    "Filled bottle: largest lot 720 instead of none",
-    "Filled bottle: rounding value 240 instead of 0",
-    "Filled bottle: safety time 1 workdays instead of 0 workdays",
-    "Filled bottle: time fence 3 workdays instead of 0 workdays",
+    "Antibiotic vial: lot size Weekly instead of Lot-for-lot",
+    "Antibiotic vial: largest lot 720 instead of none",
+    "Antibiotic vial: rounding value 240 instead of 0",
+    "Antibiotic vial: safety time 1 workdays instead of 0 workdays",
+    "Antibiotic vial: time fence 3 workdays instead of 0 workdays",
   ]);
   const game = { opening: plan, decisions: [] };
   const file = () => JSON.parse(JSON.stringify(packGames({ game, base: game, checkpoints: [] })));
@@ -165,6 +165,6 @@ test("Compare names the rules, and a saved game keeps them", () => {
 test("limits that contradict each other are refused in words", () => {
   const refuse = (settings, what) =>
     assert.throws(() => sandbox(({ mats }) => Object.assign(mats[1], settings)), what);
-  refuse({ most: 100, round: 240 }, /Filled bottle: The rounding value is larger/);
+  refuse({ most: 100, round: 240 }, /Antibiotic vial: The rounding value is larger/);
   refuse({ most: 300, round: 240, least: 250 }, /smallest lot, rounded up/);
 });

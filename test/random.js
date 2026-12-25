@@ -216,7 +216,7 @@ function randomDecision(run, config, t, random) {
     };
   }
   if (type === "reject") return { type, orders: some(proposals, whole(1, 3)) };
-  if (type === "dispatch") return { type, rule: pick("due", "campaign", "orange", "lemon", "short") };
+  if (type === "dispatch") return { type, rule: pick("due", "campaign", "antibiotic", "vitamin", "short") };
   if (type === "sequence") {
     const line = whole(0, config.shifts.length - 1);
     const can = jobs.filter(({ ops: [op] }) => op.line === line || op.alt?.line === line);

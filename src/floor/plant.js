@@ -1,29 +1,36 @@
 import { BoxGeometry, CylinderGeometry, IcosahedronGeometry, SphereGeometry } from "three";
 import { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 import {
-  BLEND,
-  BLEND_WAITS,
+  ANTIBIOTIC,
+  BOARD_BLUE,
+  BOX,
+  BULK,
+  BULK_WAITS,
   CARD,
+  COAT,
+  CRIMP,
   FROST,
   GLASS,
+  GLOVE,
+  GOWN,
   GREEN,
   INK,
   LEAF,
-  LEMON,
-  LEMON_LIGHT,
-  LEMON_WAITS,
-  LIGHT_MINT,
   MINT,
   ORANGE,
   PALE,
   PEACH,
   PI,
   RED,
+  SKIN,
   SLATE,
   STEEL,
   STEEL_BLUE,
   TAPE,
   TYRE,
+  VIAL_GLASS,
+  VITAMIN,
+  VITAMIN_WAITS,
   WASH_BLUE,
   WHITE,
   WOOD,
@@ -36,6 +43,13 @@ import { OUTFEED, ROBOT, slot } from "./motion.js";
 
 const ROAD = 0xa6c2c8;
 const YARD = 0xc7d8d9;
+/** Where the two purification columns stand, and between which heights their resin is. */
+export const COLUMNS = [
+  { x: -5.32, z: 0.42 },
+  { x: -4.72, z: 0.42 },
+];
+export const COLUMN_FOOT = 0.65;
+export const COLUMN_TOP = 1.95;
 /** The order boards lean back a little; their middle is at this height. */
 export const BOARD = { y: 0.62, tilt: -0.45 };
 
@@ -134,39 +148,43 @@ export function buildPlant() {
       );
     }
   }
-  function carton(x, y, z, w = 0.63, h = 0.52, d = 0.57) {
-    box(x, y + h / 2, z, w, h, d, CARD, 0.025);
-    box(x, y + h + 0.004, z, 0.115, 0.014, d + 0.002, TAPE);
-    box(x, y + h * 0.89, z + d / 2, 0.115, h * 0.2, 0.01, TAPE);
-    box(x + w * 0.16, y + h * 0.43, z + d / 2 + 0.006, w * 0.34, h * 0.32, 0.012, WHITE);
-    for (let k = 0; k < 3; k++) {
-      box(x + w * 0.1 + 0.029 * k, y + h * 0.44, z + d / 2 + 0.013, 0.012, h * 0.18, 0.005, SLATE);
+  /** A pack of vials, standing on y = 0: a white box with a band and a cross. */
+  function carton(w, h, d, color) {
+    box(0, h / 2, 0, w, h, d, BOX, 0.025);
+    box(0, h * 0.24, 0, w + 0.008, h * 0.3, d + 0.008, color, 0.012);
+    box(0, h + 0.002, 0, w * 0.9, 0.006, d * 0.2, color);
+    // The cross on the front and on the side, and lines of text beside it.
+    for (const [along, up] of [
+      [0.15, 0.05],
+      [0.05, 0.15],
+    ]) {
+      box(-w * 0.2, h * 0.67, d / 2 + 0.003, along, up, 0.008, GREEN);
+      box(w / 2 + 0.003, h * 0.67, d * 0.2, 0.008, up, along, GREEN);
     }
-    box(x + w * 0.5, y + h * 0.45, z - d * 0.17, 0.01, h * 0.25, d * 0.25, TAPE);
+    for (const line of [0.73, 0.62]) {
+      box(w * 0.2, h * line, d / 2 + 0.002, w * 0.36, 0.028, 0.006, STEEL);
+      box(w / 2 + 0.002, h * line, -d * 0.2, 0.006, 0.028, d * 0.36, STEEL);
+    }
   }
-  function pallet(x, y, z, layers = 1) {
+  function pallet(x, y, z) {
     for (let k = -1; k <= 1; k++) {
       box(x + k * 0.58, y + 0.066, z, 0.135, 0.13, 1.26, WOOD);
     }
     for (let k = -2; k <= 2; k++) {
       box(x, y + 0.158, z + k * 0.263, 1.42, 0.066, 0.235, CARD);
     }
-    for (let layer = 0; layer < layers; layer++) {
-      for (const side of [-1, 1]) {
-        for (const end of [-1, 1]) {
-          carton(x + 0.337 * side, y + 0.19 + layer * 0.535, z + 0.3 * end);
-        }
-      }
-    }
   }
+  /** A steel container of broth with a band in the colour of its medicine. */
   function drum(x, y, z, color) {
-    cylinder(x, y + 0.46, z, 0.34, 0.92, color);
-    for (const band of [0.04, 0.32, 0.61, 0.89]) {
-      cylinder(x, y + band, z, 0.357, 0.044, band === 0.89 ? WHITE : color);
+    cylinder(x, y + 0.46, z, 0.34, 0.92, 0xd7e3e8);
+    for (const band of [0.04, 0.89]) {
+      cylinder(x, y + band, z, 0.357, 0.044, STEEL);
     }
+    cylinder(x, y + 0.47, z, 0.352, 0.3, color);
     cylinder(x, y + 0.924, z, 0.31, 0.02, PALE);
-    cylinder(x + 0.19, y + 0.945, z, 0.05, 0.024, INK);
-    box(x, y + 0.47, z + 0.333, 0.27, 0.15, 0.02, WHITE);
+    cylinder(x, y + 0.96, z, 0.1, 0.07, STEEL);
+    cylinder(x, y + 1, z, 0.13, 0.03, SLATE);
+    box(x, y + 0.47, z + 0.35, 0.2, 0.16, 0.02, WHITE);
   }
   function tree(x, z, size) {
     box(x, 0.15, z, size * 1.6, 0.3, size * 1.65, PALE, 0.065);
@@ -203,10 +221,19 @@ export function buildPlant() {
   function torso(color, hat = YELLOW) {
     box(0, 0.55, 0, 0.36, 0.42, 0.252, color, 0.069);
     box(0, 0.545, 0, 0.37, 0.06, 0.259, TAPE, 0.018);
-    cylinder(0, 0.843, 0, 0.147, 0.219, 0xda976a);
+    cylinder(0, 0.843, 0, 0.147, 0.219, SKIN);
     box(0, 0.86, 0.121, 0.254, 0.073, 0.06, INK, 0.018);
     ball(0, 0.958, 0, 0.182, hat, 0.139, 0.182);
     cylinder(0, 0.934, 0.025, 0.202, 0.048, hat);
+  }
+  /** The same in clean-room clothes: hood, goggles and mask. The stripe tells the lines apart. */
+  function gowned(color, stripe) {
+    box(0, 0.55, 0, 0.38, 0.44, 0.27, color, 0.08);
+    box(0, 0.635, 0, 0.388, 0.055, 0.278, stripe, 0.018);
+    ball(0, 0.9, 0, 0.182, color, 0.2, 0.18);
+    box(0, 0.905, 0.125, 0.22, 0.15, 0.1, SKIN, 0.04);
+    box(0, 0.94, 0.15, 0.25, 0.066, 0.08, INK, 0.02);
+    box(0, 0.86, 0.15, 0.18, 0.082, 0.075, 0x9fd3ea, 0.02);
   }
   /** A floor from x0 to x1 and from z0 to z1, like that of the plant. */
   function slab(x0, x1, z0, z1, top = ROAD) {
@@ -258,7 +285,7 @@ export function buildPlant() {
     }
     for (const [m, x, z] of [3, 5, 9, 10].map((m) => [m, GOODS[m].x, GOODS[m].z])) {
       mesh.tag(storePick(m));
-      box(x, 0.026, z, 1.24, 0.03, 1.4, { 3: PEACH, 5: CARD, 9: LEMON_LIGHT, 10: LEMON_LIGHT }[m]);
+      box(x, 0.026, z, 1.24, 0.03, 1.4, { 3: PEACH, 5: BOARD_BLUE, 9: 0xfbec7a, 10: BOARD_BLUE }[m]);
       outline(x, z, 1.28, 1.44);
     }
     mesh.tag(20);
@@ -281,7 +308,7 @@ export function buildPlant() {
     for (const [x, z, w, d, color] of [
       [-5.01, 0.17, 5.67, 5.81, 0xc1e0d8],
       [0.08, 0.54, 3.98, 4.7, 0xc9dfe4],
-      [5.16, 0.6, 5.6, 4.55, 0xeee2cf],
+      [5.16, 0.6, 5.6, 4.55, 0xe3e6e2],
     ]) {
       box(x, 0.017, z, w, 0.013, d, color);
       for (const side of [-1, 1]) {
@@ -322,7 +349,7 @@ export function buildPlant() {
       box(0.06, level, -3.59, 5.33, 0.102, 1.52, STEEL);
       box(0.06, level, -2.836, 5.33, 0.128, 0.09, ORANGE);
       for (let k = 0; k < 3; k++) {
-        pallet(-1.68 + 1.74 * k, level + 0.062, -3.61, 0);
+        pallet(-1.68 + 1.74 * k, level + 0.062, -3.61);
       }
     }
     mesh.tag(1);
@@ -411,13 +438,36 @@ export function buildPlant() {
         -0.7,
       );
     }
+    /** A purification column: resin between two steel plates, held by four rods. */
+    function column({ x, z }) {
+      cylinder(x, 0.54, z, 0.27, 0.08, SLATE);
+      cylinder(x, 0.62, z, 0.24, 0.07, STEEL);
+      cylinder(x, (COLUMN_FOOT + COLUMN_TOP) / 2, z, 0.175, COLUMN_TOP - COLUMN_FOOT, 0xeef3ee);
+      cylinder(x, COLUMN_TOP, z, 0.24, 0.07, STEEL);
+      cylinder(x, COLUMN_TOP + 0.06, z, 0.09, 0.07, SLATE);
+      for (const side of [-1, 1]) {
+        for (const end of [-1, 1]) {
+          rod(x + side * 0.15, COLUMN_FOOT, z + end * 0.15, 0, COLUMN_TOP - COLUMN_FOOT, 0, 0.018, SLATE);
+        }
+      }
+    }
     for (const [x, height, color] of [
       [-6.38, 1.84, MINT],
       [-4.12, 1.84, MINT],
     ]) {
       tank(x, -0.95, 0.927, height, color);
     }
-    tank(-6.34, 0.88, 0.697, 0.991, PEACH);
+    tank(-6.34, 0.88, 0.697, 0.991, STEEL);
+    column(COLUMNS[0]);
+    column(COLUMNS[1]);
+    pipe(
+      [COLUMNS[0], COLUMNS[1]].flatMap(({ x, z }, k) => {
+        const top = [x, COLUMN_TOP + 0.22, z];
+        return k ? [top, [x, COLUMN_TOP, z]] : [[x, COLUMN_TOP, z], top];
+      }),
+      0.045,
+      SLATE,
+    );
     railing(-7.6, 0.53, 1.52, 2.56, 0.59);
     railing(-7.46, 0.51, -2.22, 4.51, 0.61);
     pipe(
@@ -500,10 +550,11 @@ export function buildPlant() {
       const x = -1.24 + 0.38 * k;
       box(x, 1.95, 0.858, 0.198, 0.145, 1.019, FROST, 0.021);
       cylinder(x, 1.848, 1.31, 0.106, 0.363, GREEN);
-      cylinder(x, 1.625, 1.31, 0.047, 0.149, INK);
+      cylinder(x, 1.57, 1.31, 0.03, 0.26, STEEL);
     }
-    box(-0.491, 2.3, 0.784, 2.49, 0.412, 2.57, GREEN, 0.109);
-    box(-0.491, 2.536, 0.784, 2.43, 0.101, 2.501, MINT, 0.041);
+    box(-0.491, 2.3, 0.784, 2.49, 0.412, 2.57, 0xe4eff3, 0.109);
+    box(-0.491, 2.2, 0.784, 2.51, 0.11, 2.59, GREEN, 0.05);
+    box(-0.491, 2.536, 0.784, 2.43, 0.101, 2.501, WHITE, 0.041);
     box(-0.491, 2.277, 2.064, 1.27, 0.063, 0.026, WHITE);
     cylinder(-0.07, 2.657, 0.477, 0.523, 0.184, SLATE);
     cylinder(-0.07, 2.791, 0.477, 0.445, 0.13, PALE);
@@ -517,28 +568,29 @@ export function buildPlant() {
     controlPanel(0.639, 1.433, 2.073, 0.571);
     mesh.tag(11);
     for (const x of [1.32, 2.77, 4.22]) {
-      pallet(x, 0.04, -0.73, 0);
+      pallet(x, 0.04, -0.73);
     }
     mesh.tag(3);
     box(4.128, 0.391, 1.29, 1.84, 0.76, 1.408, PALE, 0.058);
     box(4.127, 1.268, 0.712, 1.81, 1.115, 0.273, STEEL_BLUE, 0.05);
     for (const x of [3.382, 4.874]) {
       box(x, 1.108, 1.872, 0.163, 1.721, 0.162, WHITE, 0.04);
-      box(x, 0.602, 1.872, 0.163, 0.821, 0.166, PEACH, 0.04);
+      box(x, 0.602, 1.872, 0.17, 0.821, 0.173, GLASS, 0.04);
     }
-    box(4.125, 1.983, 1.299, 1.951, 0.415, 1.684, PEACH, 0.118);
+    box(4.125, 1.983, 1.299, 1.951, 0.415, 1.684, 0xd3e6f0, 0.118);
+    box(4.125, 1.89, 1.299, 1.965, 0.11, 1.698, WASH_BLUE, 0.05);
     box(4.125, 2.21, 1.299, 1.78, 0.108, 1.409, WHITE, 0.044);
     for (let k = 0; k < 5; k++) {
       box(4.371 + k * 0.091, 2.266, 1.28, 0.046, 0.023, 0.765, SLATE);
     }
-    box(4.12, 0.411, 2.005, 1.334, 0.524, 0.071, ORANGE, 0.03);
+    box(4.12, 0.411, 2.005, 1.334, 0.524, 0.071, FROST, 0.03);
     controlPanel(3.76, 1.28, 1.981);
     cylinder(5.65, 0.33, -0.148, 0.571, 0.639, WHITE);
     cylinder(5.65, 0.721, -0.148, 0.49, 0.156, INK);
     cylinder(5.65, 0.91, -0.148, 0.382, 0.314, YELLOW);
     railing(5.15, 0.04, 2.371, 2.638, 0.618);
     mesh.tag(10);
-    pallet(OUTFEED.x, 0.04, OUTFEED.z, 0);
+    pallet(OUTFEED.x, 0.04, OUTFEED.z);
     mesh.tag(20);
     if (site) {
       dockSide();
@@ -569,10 +621,10 @@ export function buildPlant() {
     tree(7.716, 3.981, 0.523);
     if (!site) {
       mesh.tag(15);
-      pallet(-7.089, 0.046, 2.392, 0);
+      pallet(-7.089, 0.046, 2.392);
     }
     mesh.tag(14);
-    pallet(-1.6, 0.04, -1.304, 0);
+    pallet(-1.6, 0.04, -1.304);
     return mesh.finish();
   }
   const main = scenery(false);
@@ -581,25 +633,30 @@ export function buildPlant() {
     draw();
     return mesh.finish();
   }
-  const bottleOf = (color, shoulder) =>
-    part(() => {
-      cylinder(0, 0.172, 0, 0.113, 0.344, color, 0, 0, 0.113, 12);
-      cylinder(0, 0.393, 0, 0.113, 0.098, shoulder, 0, 0, 0.059, 12);
-      cylinder(0, 0.465, 0, 0.053, 0.069, color);
-      cylinder(0, 0.517, 0, 0.067, 0.059, GREEN);
-      cylinder(0, 0.201, 0, 0.116, 0.184, WHITE, 0, 0, 0.116, 12);
-      cylinder(0, 0.223, 0.114, 0.047, 0.013, color, PI / 2);
-    });
-  const bottle = bottleOf(ORANGE, PEACH);
-  const lemonBottle = bottleOf(LEMON, LEMON_LIGHT);
-  const pack = part(() => carton(0, 0, 0, 0.677, 0.538, 0.649));
-  // Four bottles instead of six: narrower, with a yellow band.
-  const lemonCarton = (w, h, d) => {
-    carton(0, 0, 0, w, h, d);
-    box(0, h * 0.5, 0, w + 0.012, h * 0.3, d + 0.012, LEMON, 0.02);
+  /** Glass, standing on y = 0, up to where the stopper sits. */
+  const glassware = () => {
+    cylinder(0, 0.15, 0, 0.12, 0.3, VIAL_GLASS, 0, 0, 0.12, 14);
+    cylinder(0, 0.33, 0, 0.12, 0.06, VIAL_GLASS, 0, 0, 0.066, 14);
+    cylinder(0, 0.385, 0, 0.062, 0.06, VIAL_GLASS, 0, 0, 0.062, 12);
   };
-  const lemonPack = part(() => lemonCarton(0.47, 0.538, 0.649));
-  const drawTruck = (cab, disc) => {
+  /** The neck with the stopper, its metal ring and the cap in the colour of the medicine. */
+  const seal = (x, y, z, radius, color) => {
+    cylinder(x, y, z, radius, 0.06, CRIMP, 0, 0, radius, 12);
+    cylinder(x, y + 0.05, z, radius * 0.96, 0.045, color, 0, 0, radius * 0.9, 12);
+  };
+  const vialOf = (color, liquid) =>
+    part(() => {
+      glassware();
+      cylinder(0, 0.105, 0, 0.123, 0.2, liquid, 0, 0, 0.123, 14);
+      cylinder(0, 0.15, 0, 0.126, 0.13, WHITE, 0, 0, 0.126, 14);
+      cylinder(0, 0.105, 0, 0.128, 0.04, color, 0, 0, 0.128, 14);
+      seal(0, 0.43, 0, 0.085, color);
+    });
+  const vial = vialOf(ANTIBIOTIC, BULK);
+  const vitaminVial = vialOf(VITAMIN, 0xfbec7a);
+  const pack = part(() => carton(0.677, 0.538, 0.649, ANTIBIOTIC));
+  const vitaminPack = part(() => carton(0.47, 0.538, 0.649, VITAMIN)); // four vials instead of six
+  const drawTruck = (cab, sign) => {
     box(0, 0.481, 0, 4.588, 0.362, 1.464, INK, 0.055);
     for (const x of [-1.611, -0.786, 1.533]) {
       for (const side of [-1, 1]) {
@@ -611,8 +668,9 @@ export function buildPlant() {
     box(-0.784, 1.553, 0, 3.158, 1.786, 1.816, WHITE, 0.104);
     box(-0.784, 1.082, 0, 3.185, 0.186, 1.836, MINT, 0.033);
     for (const side of [-1, 1]) {
-      cylinder(-0.744, 1.788, 0.922 * side, 0.353, 0.021, disc, PI / 2);
-      ball(-0.559, 2.105, 0.938 * side, 0.166, GREEN, 0.087, 0.013);
+      cylinder(-0.744, 1.788, 0.922 * side, 0.4, 0.021, sign, PI / 2);
+      box(-0.744, 1.788, 0.934 * side, 0.5, 0.16, 0.02, WHITE);
+      box(-0.744, 1.788, 0.934 * side, 0.16, 0.5, 0.02, WHITE);
     }
     box(1.615, 0.994, 0, 1.494, 0.807, 1.744, cab, 0.117);
     box(1.586, 1.602, 0, 1.323, 0.64, 1.652, STEEL_BLUE, 0.134);
@@ -626,19 +684,17 @@ export function buildPlant() {
     box(2.365, 1.095, 0, 0.11, 0.232, 0.73, INK, 0.024);
     box(2.357, 0.656, 0, 0.181, 0.18, 1.809, PALE, 0.028);
   };
-  const truck = part(() => mesh.group(5.607, 0.04, -3.375, 0, () => drawTruck(GREEN, ORANGE)));
+  const truck = part(() => mesh.group(5.607, 0.04, -3.375, 0, () => drawTruck(GREEN, GREEN)));
   // ---- Only with a dock ----
   const made = new Map();
   /** A model that is built when it is needed first. */
   const once = (key, draw) => made.get(key) ?? made.set(key, part(draw)).get(key);
-  const [CAB, DISC] = [
-    { Outbound: GREEN, Inbound: 0x3f8fd0, Returns: YELLOW },
-    { Outbound: ORANGE, Inbound: PEACH, Returns: RED },
-  ];
+  const CAB = { Outbound: GREEN, Inbound: 0x3f8fd0, Returns: YELLOW };
+  const SIGN = { ...CAB, Returns: RED };
   const site = {
     scenery: () => made.get("site") ?? made.set("site", scenery(true)).get("site"),
     truck: (kind) =>
-      once("truck" + kind, () => mesh.group(0, 0.04, 0, 0, () => drawTruck(CAB[kind], DISC[kind]))),
+      once("truck" + kind, () => mesh.group(0, 0.04, 0, 0, () => drawTruck(CAB[kind], SIGN[kind]))),
     /** The open end of a truck that stands at the gate: dark inside, both doors folded back. */
     opening: once("opening", () => {
       box(-2.372, 1.55, 0, 0.03, 1.6, 1.62, INK);
@@ -646,14 +702,14 @@ export function buildPlant() {
         box(-2.03, 1.55, side * 0.95, 0.68, 1.62, 0.05, PALE);
       }
     }),
-    /** A pallet with so many cartons of a product. */
+    /** A pallet with so many cartons of a medicine. */
     stack: (m, cartons) =>
       once("stack" + m + "." + cartons, () => {
-        pallet(0, 0, 0, 0);
+        pallet(0, 0, 0);
         for (let k = 0; k < cartons; k++) {
           const { x, y, z } = slot(k);
           mesh.group(x, 0.19 + y, z, 0, () =>
-            m === 0 ? carton(0, 0, 0, 0.677, 0.538, 0.649) : lemonCarton(0.47, 0.538, 0.649),
+            m === 0 ? carton(0.677, 0.538, 0.649, ANTIBIOTIC) : carton(0.47, 0.538, 0.649, VITAMIN),
           );
         }
       }),
@@ -661,25 +717,20 @@ export function buildPlant() {
     load: (m) =>
       once("load" + m, () => {
         if (m === 4) {
-          box(0, 0.12, 0, 1.32, 0.24, 1.12, STEEL, 0.05);
-          box(0, 0.17, 0, 1.345, 0.05, 1.135, WHITE);
+          trays(0.24);
         } else if (m === 5 || m === 10) {
-          pallet(0, 0, 0, 0);
-          box(0, 0.335, 0, 1.23, 0.29, 1.09, CARD, 0.02);
-          for (const x of [-0.34, 0.34]) {
-            box(x, 0.34, 0, 0.064, 0.305, 1.111, m === 5 ? TAPE : LEMON);
-          }
+          pallet(0, 0, 0);
+          mesh.group(0, 0.19, 0, 0, () => flatCartons(0.29, m === 5 ? ANTIBIOTIC : VITAMIN));
         } else if (m === 1 || m === 7) {
-          pallet(0, 0, 0, 0);
+          pallet(0, 0, 0);
           for (const x of [-0.337, 0.337]) {
             for (const z of [-0.3, 0.3]) {
-              box(x, 0.38, z, 0.635, 0.37, 0.571, GREEN, 0.027);
-              box(x, 0.6, z, 0.5, 0.1, 0.44, m === 1 ? ORANGE : LEMON, 0.04);
+              mesh.group(x, 0.19, z, 0, () => tray(m === 1 ? ANTIBIOTIC : VITAMIN));
             }
           }
         } else {
-          for (const z of [-0.36, 0.36]) {
-            drum(z, 0, 0, m > 6 ? LEMON : PEACH);
+          for (const x of [-0.36, 0.36]) {
+            drum(x, 0, 0, m > 6 ? VITAMIN : PEACH);
           }
         }
       }),
@@ -765,7 +816,7 @@ export function buildPlant() {
     }
     box(0.668, 0.3, 0, 0.083, 0.3, 0.723, SLATE);
   });
-  const palletObj = part(() => pallet(0, 0, 0, 0));
+  const palletObj = part(() => pallet(0, 0, 0));
   /** A robot arm segment along x, turning around its thick end. */
   const armSegment = (length, width) =>
     part(() => {
@@ -785,26 +836,36 @@ export function buildPlant() {
       box(side * 0.375, -0.57, 0, 0.061, 0.3, 0.522, INK);
     }
   });
-  const bodies = [GREEN, ORANGE, GREEN, 0x3f8fd0].map((color) => part(() => torso(color)));
-  const arms = [GREEN, ORANGE, GREEN, 0x3f8fd0].map((color) =>
+  // One worker per line: in white where the medicine is open to the air, in blue where it is packed.
+  const CLOTHES = [
+    [GOWN, GREEN],
+    [GOWN, ORANGE],
+    [COAT, GREEN],
+    [COAT, 0x3f8fd0],
+  ];
+  const bodies = CLOTHES.map(([color, stripe]) => part(() => gowned(color, stripe)));
+  const arms = CLOTHES.map(([color]) =>
     part(() => {
-      cylinder(0, -0.15, 0, 0.061, 0.32, color);
-      ball(0, -0.32, 0, 0.064, 0xc9855c);
+      cylinder(0, -0.15, 0, 0.063, 0.32, color);
+      ball(0, -0.32, 0, 0.066, GLOVE);
     }),
   );
-  const leg = part(() => {
-    box(0, -0.17, 0, 0.132, 0.36, 0.15, INK, 0.029);
-    box(0, -0.31, 0.03, 0.146, 0.11, 0.21, TYRE, 0.026);
-  });
+  const legOf = (trousers, shoe) =>
+    part(() => {
+      box(0, -0.17, 0, 0.132, 0.36, 0.15, trousers, 0.029);
+      box(0, -0.31, 0.03, 0.146, 0.11, 0.21, shoe, 0.026);
+    });
+  const leg = legOf(INK, TYRE);
+  const legs = CLOTHES.map(([color]) => legOf(color, GLOVE));
   const bench = part(() => {
     for (const x of [-0.6, 0.6]) {
       for (const z of [-0.24, 0.24]) {
         box(x, 0.4, z, 0.07, 0.8, 0.07, SLATE);
       }
     }
-    box(0, 0.82, 0, 1.36, 0.07, 0.62, WOOD, 0.015);
+    box(0, 0.82, 0, 1.36, 0.07, 0.62, WHITE, 0.015);
     box(0, 0.25, 0, 1.22, 0.04, 0.48, STEEL);
-    box(-0.48, 1.0, -0.12, 0.28, 0.28, 0.24, CARD, 0.02);
+    box(-0.48, 1.0, -0.12, 0.28, 0.28, 0.24, BOARD_BLUE, 0.02);
     box(0, 1.12, -0.29, 1.3, 0.05, 0.05, SLATE);
     box(0.52, 0.99, -0.29, 0.05, 0.28, 0.05, SLATE);
     box(-0.62, 0.99, -0.29, 0.05, 0.28, 0.05, SLATE);
@@ -830,65 +891,71 @@ export function buildPlant() {
       ],
     ),
   );
-  const juiceOf = (color) =>
+  const bulkOf = (color) =>
     part(() => {
       cylinder(0, 0.5, 0, 0.941, 1, color, 0, 0, 0.941, 40);
     });
-  const juice = juiceOf(BLEND);
-  const juiceWait = juiceOf(BLEND_WAITS); // in test or on hold
-  // With two products the small tank in front holds the lemon blend; its band becomes a window.
+  const bulk = bulkOf(BULK);
+  const bulkWait = bulkOf(BULK_WAITS); // in test or on hold
+  // The medicine on its way down a column.
+  const [bulkBand, vitaminBand] = [BULK, VITAMIN].map((color) =>
+    part(() => cylinder(0, 0, 0, 0.18, 0.16, color)),
+  );
+  // With both medicines the small tank in front holds the vitamin; its band becomes a window.
   const smallTank = part(() => {
     cylinder(0, 0.5, 0, 0.711, 1, 0xc1ddd9, 0, 0, 0.711, 40);
     box(0, 0.5, 0.774, 0.13, 0.9, 0.02, WHITE);
   });
-  const lemonJuiceOf = (color, window) =>
+  const vitaminBulkOf = (color, window) =>
     part(() => {
       cylinder(0, 0.5, 0, 0.717, 1, color, 0, 0, 0.717, 40);
       box(0, 0.5, 0.788, 0.09, 0.9, 0.02, window);
     });
-  const lemonJuice = lemonJuiceOf(LEMON, 0xd9b800);
-  const lemonJuiceWait = lemonJuiceOf(LEMON_WAITS, 0xe9dd9a);
+  const vitaminBulk = vitaminBulkOf(VITAMIN, 0xd9b800);
+  const vitaminBulkWait = vitaminBulkOf(VITAMIN_WAITS, 0xe9dd9a);
   const gaugeOf = (color) => part(() => box(0, 0.5, 0, 0.125, 1, 0.024, color));
   const gauge = gaugeOf(0xef791d);
   const gaugeWait = gaugeOf(0xf7c391);
-  /** Hangs in front of a tank with blend that nobody may use yet: a pause sign on yellow. */
+  /** Hangs in front of a tank with bulk that nobody may use yet: a pause sign on yellow. */
   const waitPlate = part(() => {
     box(0, 0, 0, 0.36, 0.36, 0.03, YELLOW, 0.014);
     for (const x of [-0.065, 0.065]) {
       box(x, 0, 0.018, 0.055, 0.19, 0.012, INK);
     }
   });
-  const crateOf = (color) =>
-    part(() => {
-      box(0, 0.19, 0, 0.635, 0.37, 0.571, GREEN, 0.027);
-      box(0, 0.343, 0, 0.651, 0.058, 0.582, MINT);
-      box(0, 0.21, 0.286, 0.22, 0.102, 0.016, LIGHT_MINT);
-      for (const x of [-0.2, 0, 0.2]) {
-        for (const z of [-0.139, 0.139]) {
-          cylinder(x, 0.408, z, 0.081, 0.101, color, 0, 0, 0.058, 8);
-          cylinder(x, 0.48, z, 0.055, 0.052, GREEN, 0, 0, 0.055, 8);
-        }
+  /** Six filled vials in a tray; their caps look out of it. */
+  function tray(color) {
+    box(0, 0.17, 0, 0.635, 0.33, 0.571, BOARD_BLUE, 0.027);
+    box(0, 0.315, 0, 0.651, 0.05, 0.582, WHITE);
+    box(0, 0.17, 0.287, 0.24, 0.12, 0.012, color);
+    for (const x of [-0.2, 0, 0.2]) {
+      for (const z of [-0.139, 0.139]) {
+        cylinder(x, 0.365, z, 0.09, 0.05, VIAL_GLASS, 0, 0, 0.06, 10);
+        seal(x, 0.42, z, 0.07, color);
       }
-    });
-  const crate = crateOf(ORANGE);
-  const lemonCrate = crateOf(LEMON);
-  const cases = part(() => carton(0, 0, 0));
-  const lemonCases = part(() => lemonCarton(0.5, 0.52, 0.57));
+    }
+  }
+  const vialTray = part(() => tray(ANTIBIOTIC));
+  const vitaminTray = part(() => tray(VITAMIN));
+  const cases = part(() => carton(0.63, 0.52, 0.57, ANTIBIOTIC));
+  const vitaminCases = part(() => carton(0.5, 0.52, 0.57, VITAMIN));
   const drumObj = part(() => drum(0, 0, 0, PEACH));
-  const lemonDrum = part(() => drum(0, 0, 0, LEMON));
-  const cartonsOf = (tape) =>
-    part(() => {
-      box(0, 0.084, 0, 1.23, 0.158, 1.09, CARD, 0.02);
-      for (const x of [-0.34, 0.34]) {
-        box(x, 0.09, 0, 0.064, 0.175, 1.111, tape);
-      }
-    });
-  const cartons = cartonsOf(TAPE);
-  const lemonCartons = cartonsOf(LEMON);
-  const empties = part(() => {
-    box(0, 0.25, 0, 1.32, 0.483, 1.12, STEEL, 0.055);
-    box(0, 0.362, 0, 1.345, 0.075, 1.135, WHITE);
-  });
+  const vitaminDrum = part(() => drum(0, 0, 0, VITAMIN));
+  /** Folding boxes that lie flat, in two straps. */
+  function flatCartons(height, strap) {
+    box(0, height / 2, 0, 1.23, height, 1.09, BOX, 0.02);
+    for (const x of [-0.34, 0.34]) {
+      box(x, height / 2, 0, 0.07, height + 0.015, 1.106, strap);
+    }
+  }
+  const cartons = part(() => flatCartons(0.163, ANTIBIOTIC));
+  const vitaminCartons = part(() => flatCartons(0.163, VITAMIN));
+  /** Empty vials, wrapped and sterile. */
+  function trays(height) {
+    box(0, height / 2, 0, 1.32, height, 1.12, VIAL_GLASS, 0.05);
+    box(0, height * 0.72, 0, 1.345, 0.06, 1.135, WHITE);
+  }
+  const empties = part(() => trays(0.483));
   const beacons = [GREEN, RED, YELLOW, SLATE, WASH_BLUE].map((color) =>
     part(() => {
       cylinder(0, 0.153, 0, 0.041, 0.302, INK);
@@ -936,25 +1003,21 @@ export function buildPlant() {
       box(Math.sin(angle) * 0.3, 0, Math.cos(angle) * 0.3, 0.115, 0.014, 0.05, ORANGE, 0, 0, angle);
     }
   });
-  const empty = part(() => {
-    cylinder(0, 0.184, 0, 0.113, 0.368, 0xacd3db, 0, 0, 0.113, 12);
-    cylinder(0, 0.403, 0, 0.113, 0.097, FROST, 0, 0, 0.051, 12);
-    cylinder(0, 0.488, 0, 0.051, 0.08, STEEL);
-  });
+  const empty = part(glassware);
   const motor = part(() => {
     box(0, 0, 0, 0.115, 0.058, 0.072, YELLOW);
   });
   return {
     main,
     site,
-    bottle,
-    lemonBottle,
-    lemonPack,
-    lemonCrate,
-    lemonCases,
-    lemonDrum,
-    lemonCartons,
-    lemonJuice,
+    vial,
+    vitaminVial,
+    vitaminPack,
+    vitaminTray,
+    vitaminCases,
+    vitaminDrum,
+    vitaminCartons,
+    vitaminBulk,
     smallTank,
     empty,
     pack,
@@ -972,13 +1035,16 @@ export function buildPlant() {
     cards,
     arms,
     leg,
-    juice,
-    juiceWait,
-    lemonJuiceWait,
+    legs,
+    bulk,
+    bulkWait,
+    bulkBand,
+    vitaminBand,
+    vitaminBulkWait,
     gauge,
     gaugeWait,
     waitPlate,
-    crate,
+    vialTray,
     cases,
     drumObj,
     cartons,

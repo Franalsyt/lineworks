@@ -1,19 +1,17 @@
 // The units of the company on the screens, and the storage locations with what is in them at the clock.
-import { MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { MATERIAL_NAMES } from "../engine/catalog.js";
 import { COMPANY, LOCATIONS, ORGANISATION, PLANT, locationText } from "../engine/organisation.js";
-import { formatNumber } from "../engine/util.js";
 import { button } from "./dom.js";
 import { note, sheet, table, tableRow } from "./parts.js";
 import { state } from "./state.js";
+import { quantity } from "./format.js";
 import { stockByLocation } from "./stock.js";
 
 const HEADS = ["Unrestricted", "In quality", "Of which reserved"];
 const RESERVED = "Reserved stock stays unrestricted until it is issued, as in SAP.";
 
 const figures = (m, { unrestricted, quality, reserved }) =>
-  [unrestricted, quality, reserved].map((q) =>
-    q ? formatNumber(Math.round(q * 10) / 10) + " " + UNITS[m] : "—",
-  );
+  [unrestricted, quality, reserved].map((q) => (q ? quantity(m, Math.round(q * 10) / 10) : "—"));
 
 /** For the Data flow view: the units of the company, and every storage location with what is in it. */
 export function organisationSheet() {

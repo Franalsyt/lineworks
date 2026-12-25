@@ -9,20 +9,20 @@ import { DAY, HOUR, checkRun, past, sitePast } from "./checks.js";
 import { siteOpening } from "./helpers.js";
 
 const TEN = 2 * DAY + 10 * HOUR;
-const BOTTLES = 4;
+const VIALS = 4;
 
-/** A small store for empty bottles, so that trucks cannot unload at once. */
-const smallStore = ({ limits }) => (limits[BOTTLES] = 3000);
+/** A small store for empty vials, so that trucks cannot unload at once. */
+const smallStore = ({ limits }) => (limits[VIALS] = 3000);
 /** Runs a game and checks every rule of the factory and the site. */
 function play(opening, options) {
   const run = runFactory(opening, options);
   checkRun(run, () => run.config);
   return run;
 }
-/** An opening whose only bought bottles are one delivery of `qty` on day `d`. */
+/** An opening whose only bought vials are one delivery of `qty` on day `d`. */
 const oneDelivery = (d, qty, change = () => {}) =>
   siteOpening((config) => {
-    config.orders = [{ type: 3, m: BOTTLES, d, q: qty, locked: true }];
+    config.orders = [{ type: 3, m: VIALS, d, q: qty, locked: true }];
     config.site.pickup.missed = [];
     config.mats.forEach((mat) => Object.assign(mat, { ss: 0, quality: 0 }));
     change(config);
@@ -31,7 +31,7 @@ const oneDelivery = (d, qty, change = () => {}) =>
 test("opening stock has to fit in its store", () => {
   assert.throws(
     () => siteOpening(({ mats }) => (mats[4].stock = 4801)),
-    /^Error: The opening stock of Empty bottle does not fit in its store\. Enter 4,800 or less\.$/,
+    /^Error: The opening stock of Empty vial does not fit in its store\. Enter 4,800 or less\.$/,
   );
   assert.ok(siteOpening(({ mats }) => (mats[4].stock = 4800)));
 });
@@ -39,7 +39,7 @@ test("opening stock has to fit in its store", () => {
 test("a store has to hold a pallet", () => {
   assert.throws(
     () => siteOpening(({ mats, limits }) => (mats[0].stock = limits[0] = 39)),
-    /^Error: The store for Citrus six-pack holds less than one pallet\. Enter 40 or more\.$/,
+    /^Error: The store for Antibiotic pack holds less than one pallet\. Enter 40 or more\.$/,
   );
   assert.ok(siteOpening(({ mats, limits }) => (mats[0].stock = limits[0] = 40)));
 });
@@ -87,16 +87,16 @@ test("a delivery becomes stock pallet by pallet, only when the forklift has brou
   assert.deepEqual(
     run.des.moves.map(({ a, b, m, q, from, to }) => [(a - six) / 60, (b - six) / 60, m, q, from, to]),
     [
-      [0, 6, BOTTLES, 600, "IN-D03", "Store"],
-      [6, 12, BOTTLES, 600, "IN-D03", "Store"],
-      [12, 18, BOTTLES, 300, "IN-D03", "Store"],
+      [0, 6, VIALS, 600, "IN-D03", "Store"],
+      [6, 12, VIALS, 600, "IN-D03", "Store"],
+      [12, 18, VIALS, 300, "IN-D03", "Store"],
     ],
   );
-  const stock = (minutes) => run.des.stockAt(BOTTLES, six + minutes * 60);
+  const stock = (minutes) => run.des.stockAt(VIALS, six + minutes * 60);
   assert.deepEqual([0, 5.9, 6, 12, 18].map(stock), [2350, 2350, 2950, 3550, 3850]);
   const truck = run.des.trucks.find(({ kind }) => kind === "Inbound");
   assert.deepEqual([truck.no, truck.in, truck.out], ["IN-D03", six, six + 18 * 60]);
-  const order = run.orders.find(({ vendor, m, finishAt }) => m === BOTTLES && finishAt);
+  const order = run.orders.find(({ vendor, m, finishAt }) => m === VIALS && finishAt);
   assert.equal(order.docked, six);
   assert.equal(order.finishAt, six + 18 * 60);
   assert.equal(orderStatus(order, six + 15 * 60), "Unloading");
@@ -124,15 +124,15 @@ test("two forklifts bring two pallets at once, also when the second one comes wi
   ]);
   checkRun(late, (time) => (time < t ? opening : config));
   // Seven minutes later the third pallet is in and the fourth, the last one, is still on its way.
-  const { order } = late.captured[0].state.orders.find(({ order: { m, posted } }) => m === BOTTLES && posted);
+  const { order } = late.captured[0].state.orders.find(({ order: { m, posted } }) => m === VIALS && posted);
   assert.deepEqual([order.posted, order.finish], [1800, null]);
 });
 
 test("trucks get the door in order of arrival, and only when the one before has finished", () => {
   const config = oneDelivery(5, 1200, ({ site, orders }) => {
     site.forklifts = 2;
-    site.pallet[BOTTLES] = 1200;
-    orders.push({ type: 3, m: BOTTLES, d: 6, q: 600, locked: true });
+    site.pallet[VIALS] = 1200;
+    orders.push({ type: 3, m: VIALS, d: 6, q: 600, locked: true });
   });
   const run = play(config); // both come on the weekend and wait for Monday
   const six = 7 * DAY + 6 * HOUR;
@@ -144,15 +144,15 @@ test("trucks get the door in order of arrival, and only when the one before has 
     ],
   );
   assert.deepEqual(run.des.waits, [
-    { a: six, b: six + 360, what: "IN-D07", m: BOTTLES, q: 600, why: "No free door" },
+    { a: six, b: six + 360, what: "IN-D07", m: VIALS, q: 600, why: "No free door" },
   ]);
 });
 
 test("a reservation takes its goods from the first pallet that is in", () => {
   const run = play(
     oneDelivery(2, 1200, ({ mats, orders }) => {
-      mats[BOTTLES].stock = 0;
-      orders.push({ type: 2, m: BOTTLES, d: 1, q: 180, locked: true });
+      mats[VIALS].stock = 0;
+      orders.push({ type: 2, m: VIALS, d: 1, q: 180, locked: true });
     }),
   );
   const [first] = run.des.events.filter(({ why }) => why === "Reserved");
@@ -161,7 +161,7 @@ test("a reservation takes its goods from the first pallet that is in", () => {
 
 test("goods without a place stay on their truck, with the reason, and come in later", () => {
   const run = play(siteOpening(smallStore));
-  const full = run.des.waits.filter(({ m, b, why }) => m === BOTTLES && b && why.includes("No free place"));
+  const full = run.des.waits.filter(({ m, b, why }) => m === VIALS && b && why.includes("No free place"));
   assert.ok(full.filter(({ a, b }) => b - a > HOUR).length > 4);
   for (const { what, a, b } of full) {
     const truck = run.des.trucks.find(({ no }) => no === what);
@@ -197,7 +197,7 @@ test("a place that comes free at the same moment is no wait", () => {
     oneDelivery(0, 600, ({ mats, orders, limits }) => {
       Object.assign(mats[1], { stock: 0, make: 0 });
       mats[1].versions[0].ops[0].setup = 0;
-      mats[BOTTLES].stock = limits[BOTTLES] - 599; // the filler takes the bottle that is in the way
+      mats[VIALS].stock = limits[VIALS] - 599; // the filler takes the vial that is in the way
       orders.push({ type: 7, m: 1, d: 0, q: 300, locked: true });
     }),
   );
@@ -217,8 +217,8 @@ test("trucks unload only while the site is open", () => {
 test("goods without a pallet size come in a quarter of their store at a time", () => {
   const buy = ({ mats }) => Object.assign(mats[1], { source: "X", buy: true });
   const run = play(siteOpening(buy));
-  const bottles = run.des.moves.filter(({ m }) => m === 1);
-  assert.ok(bottles.length && bottles.every(({ q }) => q <= 180));
+  const vials = run.des.moves.filter(({ m }) => m === 1);
+  assert.ok(vials.length && vials.every(({ q }) => q <= 180));
   assert.ok(run.kpi.packed > 1000);
 });
 
@@ -281,7 +281,7 @@ test("a checkpoint in the middle of a move gives back the same state and the sam
   assert.equal(past(second, 28 * DAY), past(original, 28 * DAY));
 });
 
-/** Nothing but these customer orders, [day, packs], for orange packs that are in the rack already. */
+/** Nothing but these customer orders, [day, packs], for antibiotic packs that are in the rack already. */
 const onlySales = (stock, sales, change = () => {}) =>
   siteOpening((config) => {
     config.orders = sales.map(([d, q]) => ({ type: 0, m: 0, d, q, locked: true }));
@@ -497,7 +497,7 @@ test("the customer truck gets the door before a delivery, but not in the middle 
       site.hours = [13, 18];
       site.pickup.extra = 13;
       site.pickup.stay = 1;
-      orders.push({ type: 3, m: BOTTLES, d: 0, q: 2400, locked: true });
+      orders.push({ type: 3, m: VIALS, d: 0, q: 2400, locked: true });
     }),
   );
   const minutes = (list) => list.map(({ no, a, b }) => [no, (a % DAY) / 60 - 780, (b % DAY) / 60 - 780]);
@@ -519,8 +519,8 @@ test("the customer truck gets the door before a delivery, but not in the middle 
 
 test("two forklifts that take turns at a delivery do not keep the customer truck waiting", () => {
   const opening = onlySales(40, [[0, 40]], ({ site, orders }) => {
-    site.pallet[BOTTLES] = 20;
-    orders.push({ type: 3, m: BOTTLES, d: 0, q: 2400, locked: true });
+    site.pallet[VIALS] = 20;
+    orders.push({ type: 3, m: VIALS, d: 0, q: 2400, locked: true });
   });
   const config = structuredClone(opening);
   config.site.forklifts = 2;
@@ -604,11 +604,11 @@ test("packs that wait in the yard overnight are not made again in the morning", 
     const { mats, site } = config;
     mats.forEach((mat) => Object.assign(mat, { ss: 0, quality: 0 }));
     Object.assign(mats[0], { stock: 120, ss: 40 });
-    mats[3].stock = mats[BOTTLES].stock = 0;
+    mats[3].stock = mats[VIALS].stock = 0;
     config.orders = [
       { type: 0, m: 0, d: 0, q: 80, locked: true },
       { type: 3, m: 3, d: 1, q: 800, locked: true },
-      { type: 3, m: BOTTLES, d: 1, q: 4800, locked: true },
+      { type: 3, m: VIALS, d: 1, q: 4800, locked: true },
     ];
     // Twelve moves a day, all for the delivery. The pallet that came back has to wait for D03.
     Object.assign(site, { minutes: 60, returns: { every: 2, days: 1 } });
@@ -731,7 +731,7 @@ test("lines share the power, and the one nearest to the customer gets it first",
   assert.ok(run.kpi.noPower > 20);
   const running = (line, t) => run.des.at(t).stations[line].state === "Running";
   const dark = run.des.periods.flatMap((list, l) => list.filter(({ state }) => state === "No power"));
-  // Packing (15) and filling (25) fit together, blending (30) with neither packing nor filling.
+  // Packing (15) and filling (25) fit together, purification (30) with neither packing nor filling.
   assert.ok(dark.some(({ a, l }) => l === 0 && running(FILLING, a + 0.01)));
   for (const { a, l } of dark) {
     const busy = run.des
@@ -916,9 +916,9 @@ test("a service is refused where it cannot help", () => {
   const opening = siteOpening(weakLines);
   const service = (line, t = TEN) => ({ t, type: "service", line });
   const [{ line, a }] = play(opening).repairs;
-  const name = ["Blending", "Filling", "Packing", "Hand packing"][line];
+  const name = ["Purification", "Filling", "Packing", "Hand packing"][line];
   refuses(opening, service(line, a + 60), name + " is already being repaired\\.");
-  refuses(siteOpening(), service(0), "Blending never needs a service\\.");
+  refuses(siteOpening(), service(0), "Purification never needs a service\\.");
   refuses(
     siteOpening(({ site }) => (site.repair.teams = 0)),
     service(1),

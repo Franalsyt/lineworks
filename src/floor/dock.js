@@ -34,7 +34,7 @@ export const dockPlace = (index) => {
     face: side < 0 ? WEST : EAST,
   };
 };
-/** Bought goods stand here, but for the empty bottles: material to place, and to loads side by side. */
+/** Bought goods stand here, but for the empty vials: material to place, and to loads side by side. */
 export const GOODS = {
   3: { x: 9.25, z: CROSS - FORKS, wide: 2, high: 0.945, base: 0.04, most: 4 },
   5: { x: 10.65, z: CROSS - FORKS, wide: 1, high: 0.49, base: 0.04, most: 4 },
@@ -239,13 +239,13 @@ function createDriver(home, index) {
       step(...atRack({ x, h }).slice(1), { h }, drop);
       out = fromRack;
     },
-    /** Bought bottles stand with those of the filler. */
+    /** Bought vials stand with those of the filler. */
     toCrates(x) {
       travel("aisle", { x });
       step({ turn: SOUTH, h: 0.4 }, { z: -2.1 }, { h: 0.02 }, drop);
       out = [{ z: AISLE }, { turn: EAST, h: LOW }];
     },
-    /** Bought blend is pumped away next to the filler. */
+    /** Bulk that was bought is pumped away next to the filler. */
     toPump() {
       travel("aisle", { x: 0.9 });
       step({ turn: WEST, h: 0.02 }, drop);

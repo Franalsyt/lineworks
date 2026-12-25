@@ -1,6 +1,5 @@
-import { UNITS } from "../engine/catalog.js";
-import { dayCode, formatNumber } from "../engine/util.js";
-import { DAY, STORE_NAMES } from "./format.js";
+import { dayCode } from "../engine/util.js";
+import { DAY, STORE_NAMES, quantity } from "./format.js";
 import { lineNames, secondsIntoDay, state, storesOf } from "./state.js";
 import { daySelect, legend, segments, sheet } from "./parts.js";
 
@@ -85,9 +84,7 @@ export function inventorySheet() {
         ["Blocked", "#facac0"],
         [
           "Capacity · " +
-            stores
-              .map((store) => formatNumber(state.run.des.limitAt(store, state.time)) + " " + UNITS[store])
-              .join(" and "),
+            stores.map((store) => quantity(store, state.run.des.limitAt(store, state.time))).join(" and "),
           "#dd8975",
         ],
       ]) +

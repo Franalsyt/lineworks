@@ -18,6 +18,6 @@ for (const [lot, cartons, stop, shipped, buffer] of [
     const out = run.events.filter((event) => event.d === 0 && event.why === "Shipped");
     assert.equal(block ? clock(block.a) : null, stop, "first filler stop");
     assert.equal(-out.reduce((total, event) => total + event.q, 0), shipped, "packs shipped on day 1");
-    assert.equal(run.snap[0].stock[1], buffer, "bottles stored at the end of day 1");
+    assert.equal(run.snap[0].stock[1], buffer, "vials stored at the end of day 1");
   });
 }

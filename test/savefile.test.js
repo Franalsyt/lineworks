@@ -45,6 +45,18 @@ test("a version 4 file still loads, as a game without decisions", () => {
   assert.ok(saved.game.opening.orders.every((line) => line.id));
 });
 
+test("a file that calls the dispatching rules by their old names still loads", () => {
+  const rules = (names) => names.map((rule, k) => ({ t: k * 3600, type: "dispatch", rule }));
+  const saved = (names) => {
+    const one = { opening, decisions: rules(names) };
+    return unpackGames(JSON.parse(JSON.stringify(packGames({ game: one, base: one, checkpoints: [] }))));
+  };
+  const now = rules(["antibiotic", "vitamin", "campaign"]);
+  assert.deepEqual(saved(["orange", "lemon", "campaign"]).game.decisions, now);
+  assert.deepEqual(saved(["antibiotic", "vitamin", "campaign"]).game.decisions, now);
+  assert.throws(() => saved(["constructor"]), /Not a valid Lineworks file/);
+});
+
 test("damaged and malicious files are refused", () => {
   const bad = {
     "no switches": (saved) => delete saved.pool[saved.game.opening].manual,
@@ -69,17 +81,17 @@ test("damaged and malicious files are refused", () => {
   for (const saved of [null, {}, { v: 5 }, { v: 6 }, []]) assert.throws(() => unpackGames(saved));
 });
 
-test("a two-flavour game is saved and comes back; mismatched materials are refused", () => {
+test("a two-medicine game is saved and comes back; mismatched materials are refused", () => {
   const opening = prepareConfig(createScenario(4));
   Object.assign(opening.mats[0], { mrp: "M0", weeks: [600, 700, 800, 500] });
   const mixed = { opening, decisions: [] };
   const packed = () => JSON.parse(JSON.stringify(packGames({ game: mixed, base: mixed, checkpoints: [] })));
   assert.deepEqual(unpackGames(packed()).game, mixed);
   const bad = {
-    "lemon materials in an orange scenario": (config) => (config.scene = 0),
+    "vitamin materials in an antibiotic scenario": (config) => (config.scene = 0),
     "a missing material": (config) => config.mats.pop(),
     "a limit on bought material": (config) => (config.limits[4] = 5),
-    "no limit on lemon bottles": (config) => (config.limits[7] = null),
+    "no limit on vitamin vials": (config) => (config.limits[7] = null),
     "a recipe that uses itself": (config) => (config.mats[7].versions[0].bom[0].m = 7),
     "a recipe that uses its own product": (config) => (config.mats[8].versions[0].bom[0].m = 1),
     "a weekly schedule on a component": (config) =>
@@ -239,7 +251,7 @@ test("a game with a dock is saved and comes back; one bad value in any field is 
     mats.forEach(({ versions }) => versions.forEach(({ ops: [op] }) => delete op.alt));
     [shifts, plant.needs, plant.clean, site.repair.after, site.power.needs].forEach((list) => list.pop());
   }, "three lines");
-  refused((config) => (config.limits[4] = null), "no limit on empty bottles");
+  refused((config) => (config.limits[4] = null), "no limit on empty vials");
   refused((config) => config.limits.pop(), "a limit too few");
   refused((config) => (config.mats[4].stock = 4801), "opening stock that does not fit");
 });
@@ -343,7 +355,7 @@ test("a buffer is saved and comes back; one bad value in any field is refused", 
     "a buffer without values": ({ mats }) => delete mats[4].buffer,
     "an empty buffer": ({ mats }) => (mats[5].buffer = null),
     "a buffer on material that is made here too": ({ mats }) => (mats[4].source = "X"),
-    "a buffer on bottles that are filled": ({ mats }) =>
+    "a buffer on vials that are filled": ({ mats }) =>
       Object.assign(mats[1], { mrp: "DD", source: "F", buffer }),
     "a buffer kept on packs": ({ mats }) => (mats[0].buffer = buffer),
   };

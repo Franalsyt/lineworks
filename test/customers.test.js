@@ -120,7 +120,7 @@ test("a late order says who got its packs, and never names one whose turn is lat
 test("Compare tells the turn apart, gives the margin a verdict and refuses other prices", () => {
   const [base, plan] = [opening(), ranked(1, 3, 2)];
   assert.deepEqual(describePlan(base, plan), [
-    "Cafés: turn 3 instead of 1",
+    "Clinics: turn 3 instead of 1",
     "Wholesaler: turn 2 instead of 1",
   ]);
   assert.equal(refusePlans([base, plan]), null);
@@ -159,7 +159,7 @@ test("a saved game keeps its customers, and damaged ones are refused", () => {
     "a name": (config) => (config.customers[0].name = "<b>"),
     "a price as text": (config) => (config.customers[0].price[0] = "<b>"),
     "a price below 0": (config) => (config.customers[0].price[6] = -1),
-    "no price for lemon": (config) => delete config.customers[1].price[6],
+    "no price for vitamin": (config) => delete config.customers[1].price[6],
     "a fee that is missing": (config) => delete config.customers[2].late,
     "no turn": (config) => delete config.site.rank,
     "turn 4": (config) => (config.site.rank[1] = 4),

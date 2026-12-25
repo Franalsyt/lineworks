@@ -15,7 +15,7 @@ const reason = (scene, id) => {
 
 test("the reason names what cost the line most of its time", () => {
   assert.deepEqual(reason(0, "SO-7"), ["FG100-D15-1", "Packing blocked 4.9 h, warehouse full"]);
-  assert.match(reason(2, "SO-3")[1], /^Packing waited [\d.]+ h for Filled bottle$/);
+  assert.match(reason(2, "SO-3")[1], /^Packing waited [\d.]+ h for Antibiotic vial$/);
   assert.equal(reason(4, "SO-8")[1], "Packing was busy with other orders");
   assert.match(reason(5, "SO-27")[1], /^No crew for packing, /);
 });

@@ -25,7 +25,7 @@ export function startLotExperiment() {
   if (!sameData(state.draft, state.config)) {
     confirmDialog(
       "Run with your edits?",
-      "This experiment sets the filled bottle to FX with a fixed lot of 1,440 units. Your other pending edits will also be applied.",
+      "This experiment sets the filled vial to FX with a fixed lot of 1,440 units. Your other pending edits will also be applied.",
       "demoNow",
       "Run experiment",
     );

@@ -9,7 +9,7 @@ export const AISLE = -1.8;
 export const HOME = { x: 4.4, z: AISLE, turn: 0, h: 0 };
 export const BAYS = [1.8, 0.06, -1.68]; // the rack fills from the dock side
 
-/** The finished products of a run: [0], or [0, 6] with two flavours. */
+/** The finished products of a run: [0], or [0, 6] with two medicines. */
 export const productsOf = (des) =>
   MATERIALS.flatMap((material, m) => (material.finished && m < des.units.length ? [m] : []));
 
@@ -68,7 +68,7 @@ export function liftAt(trips, time, home = HOME) {
 
 /**
  * The free place in the rack for a given number of packs. One product has the whole rack; with
- * two, orange has the lower level and lemon the upper one.
+ * two, antibiotic has the lower level and vitamin the upper one.
  */
 export function rackPlace(des, m, packs) {
   const products = productsOf(des);

@@ -170,7 +170,7 @@ function checkBatches(run, configAt, automatic) {
     return;
   }
   const rejected = run.des.units.flat().reduce((sum, unit) => sum + (unit.rejected ? unit.q : 0), 0);
-  near(rejected, run.kpi.rejected, "bottles rejected");
+  near(rejected, run.kpi.rejected, "vials rejected");
   for (const { no, log } of run.batches) {
     log.forEach(({ t, state }, k) => {
       const next = log[k + 1];
@@ -183,10 +183,10 @@ function checkBatches(run, configAt, automatic) {
       }
     });
   }
-  // Two batches of one blend that are both half full, for more than a week, never get finished.
+  // Two batches of one bulk that are both half full, for more than a week, never get finished.
   for (const m of [2, 8]) {
     const stuck = run.batches.filter(
-      ({ m: blend, log }) => blend === m && log.at(-1).state === "Filling" && log.at(-1).t < 19 * DAY,
+      ({ m: bulk, log }) => bulk === m && log.at(-1).state === "Filling" && log.at(-1).t < 19 * DAY,
     );
     assert.ok(!automatic || stuck.length < 2, stuck.map(({ no }) => no).join(" and ") + " lock the tank");
   }
@@ -573,8 +573,8 @@ function checkReasons(run) {
         const truck = pickups.find(({ no }) => no === place);
         assert.ok(since <= t || (truck?.come === since && /^The next truck/.test(said)), name);
         const store = MATERIALS.findIndex(
-          ({ flavour, level }) =>
-            place === flavour + [" rack", " bottle rack", " tank"][level] && /full since/.test(said),
+          ({ medicine, level }) =>
+            place === medicine + [" rack", " vial rack", " tank"][level] && /full since/.test(said),
         );
         if (store >= 0) {
           const inside = run.des.stockAt(store, t) + (run.des.at(t).quarantine[store] ?? 0);

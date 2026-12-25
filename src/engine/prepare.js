@@ -36,7 +36,7 @@ export function prepareConfig(config) {
     throw Error("The smallest batch is larger than the largest one.");
   }
   if (quality?.rejectEvery === 1) {
-    throw Error("If every bottle is rejected, no order can finish. Reject at most one in two.");
+    throw Error("If every vial is rejected, no order can finish. Reject at most one in two.");
   }
   if (config.site) {
     // Everything that enters a store comes by forklift, so nothing may wait outside on day 1.
@@ -81,7 +81,7 @@ export function orderStatus(order, time) {
   }
   if (order.ops) {
     if (order.aside?.some(({ from, to }) => from <= time && time < (to ?? Infinity))) {
-      return "Put aside"; // the line works on the other flavour meanwhile
+      return "Put aside"; // the line works on the other medicine meanwhile
     }
     return order.startAt != null && order.startAt <= time ? "Running" : "Released";
   }

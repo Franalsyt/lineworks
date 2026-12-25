@@ -144,9 +144,9 @@ test("running hours reach the limit when the repair begins, and start again afte
 
 test("rented places count in the rack from the decision on", () => {
   const rented = play([{ t: MISS, type: "storage", m: 0, q: 160 }]);
-  const orange = (t) => racksAt(rented, t).find(({ m }) => m === 0);
-  assert.deepEqual([orange(MISS - 1).places, orange(MISS - 1).rented], [160, 0]);
-  assert.deepEqual([orange(MISS + 1).places, orange(MISS + 1).rented], [320, 160]);
+  const antibiotic = (t) => racksAt(rented, t).find(({ m }) => m === 0);
+  assert.deepEqual([antibiotic(MISS - 1).places, antibiotic(MISS - 1).rented], [160, 0]);
+  assert.deepEqual([antibiotic(MISS + 1).places, antibiotic(MISS + 1).rented], [320, 160]);
 });
 
 test("the reason for no power agrees with the limit", () => {
@@ -238,9 +238,9 @@ test("a promise counts what has arrived, not what has left", () => {
 });
 
 test("a batch on a truck is on the road until the truck arrives", () => {
-  const { t, arrive } = run.des.trucks.find(({ no }) => no === "OUT-D12"); // 90 lemon packs, 200 orange ones
-  const lemon = run.orders.filter(({ m }) => m === 8);
+  const { t, arrive } = run.des.trucks.find(({ no }) => no === "OUT-D12"); // 90 vitamin packs, 200 antibiotic ones
+  const vitamin = run.orders.filter(({ m }) => m === 8);
   const road = (time) =>
-    total(lemon, ({ id }) => total(traceBatch(run, id, time).sales, (sale) => sale.road));
+    total(vitamin, ({ id }) => total(traceBatch(run, id, time).sales, (sale) => sale.road));
   assert.deepEqual([road(t - 60), road(t + 60), road(arrive - 60), road(arrive)], [0, 90, 90, 0]);
 });

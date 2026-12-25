@@ -14,7 +14,7 @@ const plant = (change, scene = 0) => {
   change(config);
   return prepareConfig(config);
 };
-/** Filled bottles: version A for small lots, B for the rest. */
+/** Antibiotic vials: version A for small lots, B for the rest. */
 const byLot = (config) => {
   const [small, large] = Object.assign(config.mats[1], { anyVersion: true }).versions;
   small.max = 300;

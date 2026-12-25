@@ -138,8 +138,8 @@ export function createSite(env) {
     vehicle.truck.items.push(...items);
   }
   /**
-   * What one move brings. Bottles and blend have no pallets, but the player can buy them; a quarter
-   * of their store at a time. Whatever just fits would be one bottle per trip once the store is full.
+   * What one move brings. Vials and bulk have no pallets, but the player can buy them; a quarter
+   * of their store at a time. Whatever just fits would be one vial per trip once the store is full.
    */
   const loadOf = (m) => settings().pallet[m] || Math.ceil(limits[m] / 4);
   /** What a forklift can take off a vehicle now: a pallet, or the rest, that has its place. */

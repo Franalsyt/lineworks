@@ -56,12 +56,9 @@ const gap = ({ total: sum, standard }) => sum - standard;
 
 test("the reasons of a high cost agree with the hours of the lines", () => {
   const { more, free } = extras(run, order("SF210-D12-1"));
-  assert.deepEqual(
-    [more, free],
-    [["1.5 h of cleaning", "30 min more setup", "41 bottles made again"], false],
-  );
+  assert.deepEqual([more, free], [["1.5 h of cleaning", "30 min more setup", "41 vials made again"], false]);
   assert.match(extras(run, order("FG100-D05-1")).more.join(), /of packing by hand/);
-  assert.equal(extras(run, order("SF220-D11-1")).free, true, "its concentrate came from a free transfer");
+  assert.equal(extras(run, order("SF220-D11-1")).free, true, "its broth came from a free transfer");
   for (const { id } of furthestAbove(run)) {
     assert.ok(
       extras(run, id).more.length > 0,

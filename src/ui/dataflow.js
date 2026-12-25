@@ -10,7 +10,7 @@ import { masterSheet } from "./master.js";
 import { organisationSheet } from "./organisation.js";
 import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
-import { DAY, money, percent, timestamp } from "./format.js";
+import { DAY, money, percent, timestamp, quantity } from "./format.js";
 import { daySelect, note, pageHeading, sheet, table, tableRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -242,7 +242,7 @@ function chainSheet() {
   const item = ({ order, status, q }) =>
     button(
       "order:" + order.no,
-      `<span>${order.no}</span><b>${formatNumber(Math.round(q * 10) / 10)} ${UNITS[order.m]}</b><small>${MATERIAL_NAMES[order.m]}</small><small>${status} · due ${dayCode(order.d)}</small>`,
+      `<span>${order.no}</span><b>${quantity(order.m, Math.round(q * 10) / 10)}</b><small>${MATERIAL_NAMES[order.m]}</small><small>${status} · due ${dayCode(order.d)}</small>`,
       "node",
     );
   return sheet(
@@ -250,7 +250,7 @@ function chainSheet() {
     `<div class="field"><select data-flow aria-label="Customer order">${sales
       .map(
         ({ id, m, q, d }) =>
-          `<option value="${id}"${id === sale.id ? " selected" : ""}>${id} · ${formatNumber(q)} ${UNITS[m]} · ${dayCode(d)}</option>`,
+          `<option value="${id}"${id === sale.id ? " selected" : ""}>${id} · ${quantity(m, q)} · ${dayCode(d)}</option>`,
       )
       .join("")}</select></div>` +
       `<div class="path chain"><section><h4>${state.config.customers ? customerName(sale) : "Customer"}</h4><div><div class="node"><span>${sale.id}</span><b>${formatNumber(sale.q)} ${unit}</b><small>${MATERIAL_NAMES[sale.m]}</small><small>due ${dayCode(sale.d)}</small></div></div></section>` +

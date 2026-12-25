@@ -105,8 +105,8 @@ export function costEstimate(config, m) {
   }
   const { index } = versionFor(mat, 0, lot);
   const { bom, ops } = mat.versions[index];
-  const isBottle = !!config.quality && MATERIALS[m].level === 1 && ops.length === 1;
-  const scrap = isBottle ? 1 + config.quality.allowance / 100 : 1; // the plan expects some to be rejected
+  const isVial = !!config.quality && MATERIALS[m].level === 1 && ops.length === 1;
+  const scrap = isVial ? 1 + config.quality.allowance / 100 : 1; // the plan expects some to be rejected
   const item = (what, q, price) => ({ ...what, q, price, amount: q * price });
   const items = [
     ...bom.map((part) => item({ m: part.m }, part.q * lot * scrap, costEstimate(config, part.m).price)),

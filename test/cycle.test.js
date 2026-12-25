@@ -8,14 +8,14 @@ import { createScenario } from "../src/engine/scenarios.js";
 import { createStudy, futures, playCard } from "../src/engine/study.js";
 import { clone, sum } from "../src/engine/util.js";
 
-const BOTTLE = 4;
+const VIAL = 4;
 
-test("a buffer on bottles against nothing done, in 20 futures", () => {
+test("a buffer on vials against nothing done, in 20 futures", () => {
   const base = prepareConfig(createScenario(8));
   const buffer = clone(base);
-  Object.assign(buffer.mats[BOTTLE], {
+  Object.assign(buffer.mats[VIAL], {
     mrp: "DD",
-    buffer: { use: averageUse(base, BOTTLE), factor: 0.5, spread: 0.5, cycle: 2 },
+    buffer: { use: averageUse(base, VIAL), factor: 0.5, spread: 0.5, cycle: 2 },
   });
   const plans = [
     { name: "Baseline", config: base },

@@ -21,13 +21,13 @@ import {
 } from "../src/engine/study.js";
 import { worldOpening } from "./helpers.js";
 
-const BOTTLES = 4;
+const VIALS = 4;
 const REVIEW = new URL("../src/engine/review.js", import.meta.url);
 const skip = !existsSync(REVIEW) && "src/engine/review.js is not there yet";
 const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-3, `${a} instead of ${b}`);
 
 const buffer = ({ mats }) =>
-  Object.assign(mats[BOTTLES], { mrp: "DD", buffer: { use: 691, factor: 0.5, spread: 0.5, cycle: 2 } });
+  Object.assign(mats[VIALS], { mrp: "DD", buffer: { use: 691, factor: 0.5, spread: 0.5, cycle: 2 } });
 const opening = worldOpening();
 const edited = (change, from = opening) => {
   const copy = structuredClone(from);
@@ -65,22 +65,22 @@ const plans = [
   { name: "Baseline", config: opening },
   { name: "Current plan", config: edited(buffer) },
 ];
-const planC = { name: "Plan C", config: edited(({ mats }) => (mats[BOTTLES].ss = 1500)) };
+const planC = { name: "Plan C", config: edited(({ mats }) => (mats[VIALS].ss = 1500)) };
 
 // ---- Which plans can be compared ----
 test("two plans must start from the same plant, and the refusal names what differs", () => {
   const cases = {
-    "the opening stock of Carton differs": ({ mats }) => mats[5].stock++,
-    "the opening stock of Orange blend differs": ({ mats }) => (mats[2].quality = 5),
-    "the opening stock of Empty bottle differs": ({ mats }) => mats[4].release++,
-    "the delivery time of Carton differs": ({ mats }) => mats[5].lead++,
-    "the recipe or routing of Filled bottle differs": ({ mats }) => (mats[1].versions[1].ops[0].rate += 5),
-    "supplier A of Empty bottle differs": ({ mats }) => (mats[4].vendors[0].price = 1),
-    "supplier B of Empty bottle differs": ({ mats }) => mats[4].vendors[1].delay++,
-    "the store for Empty bottle differs": ({ limits }) => limits[4]++,
-    "the lines of type Sales order for Citrus six-pack differ": ({ orders }) =>
+    "the opening stock of Six-vial carton differs": ({ mats }) => mats[5].stock++,
+    "the opening stock of Antibiotic bulk differs": ({ mats }) => (mats[2].quality = 5),
+    "the opening stock of Empty vial differs": ({ mats }) => mats[4].release++,
+    "the delivery time of Six-vial carton differs": ({ mats }) => mats[5].lead++,
+    "the recipe or routing of Antibiotic vial differs": ({ mats }) => (mats[1].versions[1].ops[0].rate += 5),
+    "supplier A of Empty vial differs": ({ mats }) => (mats[4].vendors[0].price = 1),
+    "supplier B of Empty vial differs": ({ mats }) => mats[4].vendors[1].delay++,
+    "the store for Empty vial differs": ({ limits }) => limits[4]++,
+    "the lines of type Sales order for Antibiotic pack differ": ({ orders }) =>
       orders.push({ id: "SO-900", type: 0, m: 0, d: 3, q: 5, locked: true }),
-    "the lines of type Purchase order for Empty bottle differ": ({ orders }) =>
+    "the lines of type Purchase order for Empty vial differ": ({ orders }) =>
       orders.find(({ type }) => type === 3).d++,
     "the planned stop of Filling differs": ({ shifts }) => (shifts[1].out = 5),
     "cleaning or the people per line differ": ({ plant }) => plant.cleaners++,
@@ -100,30 +100,33 @@ test("two plans must start from the same plant, and the refusal names what diffe
   assert.equal(sameStart(opening, forecast), null);
   assert.equal(refusePlans([opening, forecast]), null);
   assert.match(refusePlans([opening, opening, edited(({ manual }) => (manual.buy = true))]), /are the same/);
-  assert.match(refusePlans([opening, planC.config, edited(cases[Object.keys(cases)[0]])]), /of Carton/);
+  assert.match(
+    refusePlans([opening, planC.config, edited(cases[Object.keys(cases)[0]])]),
+    /of Six-vial carton/,
+  );
   assert.match(refusePlans([edited((c) => delete c.world), edited((c) => delete c.world)]), /one future/);
 });
 
 test("a plan is described by what differs from the baseline", () => {
-  assert.deepEqual(describePlan(opening, plans[1].config), ["Empty bottle: Buffer instead of Demand"]);
+  assert.deepEqual(describePlan(opening, plans[1].config), ["Empty vial: Buffer instead of Demand"]);
   const many = edited(({ mats, shifts, plant, orders, site }) => {
-    mats[BOTTLES].ss = 1500;
-    mats[BOTTLES].rop = 77; // not in use
+    mats[VIALS].ss = 1500;
+    mats[VIALS].rop = 77; // not in use
     shifts[2].hours = 11;
     plant.crew = 7;
     site.repair.teams = 2;
     orders.filter(({ type, m }) => type === 1 && m === 6).forEach((line) => (line.d += 1));
   });
   assert.deepEqual(describePlan(opening, many), [
-    "Empty bottle: safety stock 1,500 instead of 180",
-    "Lemon four-pack: the same forecast in total, on other days",
+    "Empty vial: safety stock 1,500 instead of 180",
+    "Vitamin pack: the same forecast in total, on other days",
     "Packing: 11 h a day instead of 10 h a day",
     "Crew: 7 instead of 6",
     "Technicians: 2 instead of 1",
   ]);
-  const wider = edited(({ mats }) => (mats[BOTTLES].buffer.use = 800), plans[1].config);
+  const wider = edited(({ mats }) => (mats[VIALS].buffer.use = 800), plans[1].config);
   assert.deepEqual(describePlan(plans[1].config, wider), [
-    "Empty bottle: buffer, average use 800 instead of 691",
+    "Empty vial: buffer, average use 800 instead of 691",
   ]);
 });
 
@@ -131,7 +134,7 @@ test("no change of a plan goes unseen: it is refused or described", () => {
   // Every value is in use here, so that each of them counts.
   const all = edited(({ mats }) => {
     buffer({ mats });
-    Object.assign(mats[BOTTLES], { allocation: "Split", lot: "FX" });
+    Object.assign(mats[VIALS], { allocation: "Split", lot: "FX" });
     Object.assign(mats[0], { mrp: "M0", weeks: [700, 700, 700, 700], source: "X" });
     mats[6].mrp = "VB";
   });
@@ -139,7 +142,7 @@ test("no change of a plan goes unseen: it is refused or described", () => {
     rop: (m) => m === 6,
     size: (m) => all.mats[m].lot === "FX",
     buy: (m) => m === 0,
-    quota: (m) => m === BOTTLES,
+    quota: (m) => m === VIALS,
   };
   // The world is drawn again for each future, and in a study nothing is done by hand.
   const ignored = (path) =>
@@ -252,7 +255,7 @@ test("future 1 for all plans, then future 2, each plan in the same world and wit
     const same = worldOpening({ seed });
     assert.deepEqual([config.world, config.site.pickup.missed], [same.world, same.site.pickup.missed]);
     assert.deepEqual(config.manual, { buy: false, make: false });
-    assert.equal(config.mats[BOTTLES].mrp, ["PD", "DD"][plan]);
+    assert.equal(config.mats[VIALS].mrp, ["PD", "DD"][plan]);
   }
 });
 
@@ -387,7 +390,7 @@ test("a plan against itself: no difference at all", { skip }, async () => {
   }
 });
 
-test("a buffer on bottles against nothing done, in 20 futures", { skip }, async () => {
+test("a buffer on vials against nothing done, in 20 futures", { skip }, async () => {
   const scorecard = await load();
   const study = createStudy({ plans, seeds: futures(20) });
   for (let job; (job = study.next()); ) {

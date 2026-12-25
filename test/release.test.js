@@ -358,7 +358,7 @@ test("each proposal shows the demand it is for", () => {
       .map((order) => order.covers.map((piece) => `${piece.kind} ${piece.q}`));
   // 40 packs on hand: 20 stay as safety stock, 20 go to the sale of 120.
   assert.deepEqual(of(0), [["Sales order 100", "Forecast 80"]]);
-  // 120 bottles on hand go to the sale, two lots of 720 cover the other 960.
+  // 120 vials on hand go to the sale, two lots of 720 cover the other 960.
   assert.deepEqual(of(1), [
     ["Sales order 480", "Forecast 240"],
     ["Forecast 240", "Extra stock 480"],

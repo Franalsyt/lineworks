@@ -6,7 +6,7 @@ import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
 
 const DAY = 86400;
-const BOTTLE = 4;
+const VIAL = 4;
 const sum = (list, measure) => list.reduce((total, item) => total + measure(item), 0);
 
 test("rejected orders never hide more need than their job still has", () => {
@@ -21,11 +21,11 @@ test("rejected orders never hide more need than their job still has", () => {
   const { state } = runFactory(opening, { decisions: [reject, move], capture: [0] }).captured[0];
   const open = state.orders.filter((life) => life.dropped == null).map((life) => life.order);
   const needed =
-    sum(open, (order) => sum(order.bom ?? [], (item) => (item.m === BOTTLE ? item.q : 0))) +
-    sum(state.reservations, (entry) => (entry.m === BOTTLE ? entry.left : 0)) +
-    opening.mats[BOTTLE].ss;
+    sum(open, (order) => sum(order.bom ?? [], (item) => (item.m === VIAL ? item.q : 0))) +
+    sum(state.reservations, (entry) => (entry.m === VIAL ? entry.left : 0)) +
+    opening.mats[VIAL].ss;
   const supplied =
-    state.stock[BOTTLE] + sum(open, (order) => (order.m === BOTTLE && !order.invalid ? order.q : 0));
+    state.stock[VIAL] + sum(open, (order) => (order.m === VIAL && !order.invalid ? order.q : 0));
   const explained = sum(hidden, (order) => order.q - forJob(order)) + 600;
   assert.ok(needed - supplied <= explained + 1, `${needed - supplied} open, ${explained} explained`);
 });
@@ -34,22 +34,22 @@ for (const scene of [0, 4]) {
   for (const lot of ["EX", "FX"]) {
     test(`scenario ${scene}, ${lot}: replanning keeps the proposals of a reorder level`, () => {
       const config = createScenario(scene);
-      Object.assign(config.mats[BOTTLE], { mrp: "VB", lot });
+      Object.assign(config.mats[VIAL], { mrp: "VB", lot });
       const opening = prepareConfig(Object.assign(config, { manual: { buy: true, make: false } }));
       const t = 9 * DAY + 36000;
-      const bottles = (decisions) =>
+      const vials = (decisions) =>
         runFactory(opening, { decisions, capture: [t] })
-          .captured[0].state.orders.filter((life) => life.order.m === BOTTLE && life.dropped == null)
+          .captured[0].state.orders.filter((life) => life.order.m === VIAL && life.dropped == null)
           .map((life) => life.no + ":" + life.order.q);
-      const first = bottles([]);
+      const first = vials([]);
       assert.ok(first.length > 1);
-      assert.deepEqual(bottles([{ t, type: "replan", config: structuredClone(opening) }]), first);
+      assert.deepEqual(vials([{ t, type: "replan", config: structuredClone(opening) }]), first);
       const more = structuredClone(opening);
       more.orders.push({ type: 0, m: 0, d: 20, q: 90, locked: true });
-      assert.deepEqual(bottles([{ t, type: "replan", config: prepareConfig(more) }]), first);
+      assert.deepEqual(vials([{ t, type: "replan", config: prepareConfig(more) }]), first);
       const other = structuredClone(opening);
-      other.mats[BOTTLE].rop += 500;
-      assert.notDeepEqual(bottles([{ t, type: "replan", config: other }]), first);
+      other.mats[VIAL].rop += 500;
+      assert.notDeepEqual(vials([{ t, type: "replan", config: other }]), first);
     });
   }
 }

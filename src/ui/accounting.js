@@ -9,13 +9,13 @@ import {
   priceControl,
   stockValues,
 } from "../engine/accounting.js";
-import { MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { MATERIAL_NAMES } from "../engine/catalog.js";
 import { centerText } from "../engine/organisation.js";
 import { euros, formatNumber, sum, unitPrice } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { documentLink, documentsNow, isComplete, lineObject } from "./docs.js";
 import { button } from "./dom.js";
-import { shortTime } from "./format.js";
+import { shortTime, quantity } from "./format.js";
 import { amountTable, note, pane, segments, sheet, statRow, tableRow, totalRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -62,7 +62,7 @@ function stock(docs) {
           tableRow([
             MATERIAL_NAMES[m],
             priceControl(m) + " · " + unitPrice(price),
-            formatNumber(Math.round(q * 10) / 10) + " " + UNITS[m],
+            quantity(m, Math.round(q * 10) / 10),
             euros(value),
           ]),
         ),
@@ -105,9 +105,9 @@ function orders(docs) {
         (isPaid
           ? "The largest differences come first. " +
             (state.config.cleaning
-              ? "Cleaning between flavours is not in the standard price, so it ends up here. "
+              ? "Cleaning between medicines is not in the standard price, so it ends up here. "
               : "") +
-            "The bill in the Schedule view shows an order for packs without its bottles; here they are in it."
+            "The bill in the Schedule view shows an order for packs without its vials; here they are in it."
           : "Without a dock nobody is paid, so an order that follows its recipe has no difference."),
     )
   );

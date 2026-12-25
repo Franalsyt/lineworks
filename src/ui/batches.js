@@ -1,4 +1,4 @@
-// Batches of blend on the screens: where each one stands, what the player can do, where it went.
+// Bulk batches on the screens: where each one stands, what the player can do, where it went.
 import { MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { traceBatch } from "../engine/trace.js";
 import { formatNumber, dayCode } from "../engine/util.js";
@@ -21,7 +21,7 @@ const TEXT = {
 };
 const DONE = { hold: "on hold", release: "released from hold", rework: "sent to rework", scrap: "scrapped" };
 
-/** The state of a batch at the clock position, null before its first litre. */
+/** The state of a batch at the clock position, null before its first gram. */
 export function batchState(batch) {
   const entry = batch.log.findLast(({ t }) => t <= state.time);
   return entry ? { ...entry, name: entry.state } : null;
@@ -78,16 +78,16 @@ export function batchSheet() {
   known.sort((a, b) => open(batchState(b)) - open(batchState(a)));
   const { quality } = state.config;
   return sheet(
-    "Batches of blend at " + timestamp(state.time).slice(0, -3),
-    `<div class="helper">A batch takes up its tank from the first litre, but the filler can only use it once its test of ${formatNumber(quality.hours)} hours is over. Hold a batch to keep it back.</div>` +
+    "Bulk batches at " + timestamp(state.time).slice(0, -3),
+    `<div class="helper">A batch takes up its tank from the first gram, but the filler can only use it once its test of ${formatNumber(quality.hours)} hours is over. Hold a batch to keep it back.</div>` +
       table(
-        ["Batch", "Blend", "Litres", "State", "", "Trace"],
+        ["Batch", "Medicine", "Grams", "State", "", "Trace"],
         known
           .slice(0, 10)
           .map((batch) =>
             tableRow([
               button("order:" + batch.no, batch.no, "link"),
-              MATERIALS[batch.m].flavour,
+              MATERIALS[batch.m].medicine,
               formatNumber(state.run.orders[batch.id - 1].q),
               stateChip(batch) + `<small class="until">${until(batch, batchState(batch)) || ""}</small>`,
               actions(batch),
@@ -143,7 +143,7 @@ function traceDialog(no) {
       : note("None yet.");
   openDialog(
     "Batch " + no,
-    `<p>${MATERIAL_NAMES[batch.m]} · ${formatNumber(state.run.orders[batch.id - 1].q)} L · ${TEXT[batchState(batch).name][0].toLowerCase()} · seen at ${timestamp(state.time)}</p>` +
+    `<p>${MATERIAL_NAMES[batch.m]} · ${formatNumber(state.run.orders[batch.id - 1].q)} g · ${TEXT[batchState(batch).name][0].toLowerCase()} · seen at ${timestamp(state.time)}</p>` +
       "<h3>Customer orders</h3>" +
       (trace.sales.length
         ? pane(
@@ -156,21 +156,21 @@ function traceDialog(no) {
               )
               .join(""),
           )
-        : note("No pack with this blend has left the plant yet.")) +
+        : note("No pack with this bulk has left the plant yet.")) +
       (trace.inStock
-        ? note(formatNumber(trace.inStock) + " packs with this blend are still in the plant.")
+        ? note(formatNumber(trace.inStock) + " packs with this bulk are still in the plant.")
         : "") +
       (trace.returned
-        ? note(formatNumber(trace.returned) + " packs with this blend were sent back by customers.")
+        ? note(formatNumber(trace.returned) + " packs with this bulk were sent back by customers.")
         : "") +
       "<h3>Packed in</h3>" +
       orders(trace.packs, "packs") +
       "<h3>Filled in</h3>" +
-      orders(trace.bottles, "bottles") +
+      orders(trace.vials, "vials") +
       (trace.rejected
-        ? note(formatNumber(trace.rejected) + " more bottles were rejected at inspection.")
+        ? note(formatNumber(trace.rejected) + " more vials were rejected at inspection.")
         : "") +
-      note("A pack counts when at least one of its bottles holds blend of this batch.") +
+      note("A pack counts when at least one of its vials holds bulk of this batch.") +
       dialogActions(""),
   );
 }

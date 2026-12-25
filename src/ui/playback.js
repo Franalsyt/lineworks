@@ -61,8 +61,8 @@ export function beltCells(belt) {
               "unit:" + unit.id,
               "",
               "position " +
-                (belt ? "btl" : "case") +
-                (MATERIALS[unit.j.m].flavour === "Lemon" ? " lemon" : ""),
+                (belt ? "vial" : "case") +
+                (MATERIALS[unit.j.m].medicine === "Vitamin" ? " vitamin" : ""),
               "Order " + unit.j.no + " · #" + formatNumber(unit.index + 1),
             )
           : "<i></i>",
@@ -90,9 +90,7 @@ export const lineStatus = (line) => {
       : station.state === "Starved"
         ? note(
             "Missing " +
-              formatNumber(station.q) +
-              " " +
-              UNITS[station.m] +
+              quantity(station.m, station.q) +
               " of " +
               MATERIAL_NAMES[station.m] +
               " for the next cycle." +
@@ -142,10 +140,7 @@ export const lineStatus = (line) => {
       : "") +
     (limit != null
       ? '<div style="margin-top:12px">' +
-        statRow(
-          storeLabel(store, state.config.site),
-          formatNumber(qty) + " / " + formatNumber(limit) + " " + UNITS[store],
-        ) +
+        statRow(storeLabel(store, state.config.site), formatNumber(qty) + " / " + quantity(store, limit)) +
         (inTest ? statRow("Filling, in test or on hold", quantity(store, inTest)) : "") +
         '<div class="meter"><i style="background:' +
         (qty + inTest >= limit ? "#de6a4e" : "#27ad91") +
@@ -543,7 +538,7 @@ export function goToDay(day) {
 
 export function replayBlock(block) {
   if (!block) {
-    toast("No blockage in this run. Try the 1,440-bottle lot.");
+    toast("No blockage in this run. Try the 1,440-vial lot.");
     return;
   }
   stopPlayback();

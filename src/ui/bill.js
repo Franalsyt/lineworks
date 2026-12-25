@@ -1,8 +1,8 @@
 // What a run with a dock costs, in words and rows for the screens. Only reads; costs.js does the counting.
-import { LINE_NAMES, UNITS } from "../engine/catalog.js";
+import { LINE_NAMES } from "../engine/catalog.js";
 import { costs } from "../engine/costs.js";
-import { formatNumber, sum } from "../engine/util.js";
-import { duration, euroGap, money } from "./format.js";
+import { sum } from "../engine/util.js";
+import { duration, euroGap, money, quantity } from "./format.js";
 
 const EPS = 1e-6;
 const HOUR = 3600;
@@ -59,7 +59,7 @@ export const orderBill = (run, id) => billOf(run).orders.find((order) => order.i
 
 /**
  * Why an order did not cost its standard: { more, free }. more: what the standard does not hold, such as
- * ["1.5 h of cleaning", "41 bottles made again"]. free: some of its materials had no price.
+ * ["1.5 h of cleaning", "41 vials made again"]. free: some of its materials had no price.
  */
 export function extras(run, id) {
   const { m, ops, rejected = 0 } = run.orders[id - 1];
@@ -73,7 +73,7 @@ export function extras(run, id) {
     [hours("Cleaning"), (h) => duration(h * HOUR) + " of cleaning"],
     [hours("Setup") - planned, (h) => duration(h * HOUR) + " more setup"],
     [hours("Running", isByHand), (h) => duration(h * HOUR) + " of packing by hand"],
-    [rejected, (n) => `${formatNumber(n)} ${UNITS[m] === "btls" ? "bottles" : UNITS[m]} made again`],
+    [rejected, (n) => `${quantity(m, n)} made again`],
   ];
   const free = run.des.events.some(
     ({ why, lot, inputs }) =>

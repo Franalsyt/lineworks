@@ -144,7 +144,7 @@ test("the first purchase at another price, by hand", () => {
   near(now.value / now.q, average, "their price");
 });
 
-test("what differs from the standard price of a bought bottle is a price difference", () => {
+test("what differs from the standard price of a bought vial is a price difference", () => {
   const run = plant(0, ({ mats }) => {
     Object.assign(mats[1], { source: "F", allocation: "B" });
     Object.assign(mats[1].vendors[1], { allowed: true, from: 0, to: 27 });
@@ -226,7 +226,7 @@ test("a cost estimate adds up the recipe and the hours of the routing, level by 
     near(materials + paid + power, costEstimate(config, m).price, "components of material " + m);
     assert.ok(hoursShare(config, m) >= 0 && hoursShare(config, m) < 1);
   }
-  // Without a dock only materials have a price: 6 bottles and a carton.
+  // Without a dock only materials have a price: 6 vials and a carton.
   const free = prepareConfig(createScenario(0));
   assert.deepEqual(costComponents(free, 0).labor, 0);
   near(costEstimate(free, 0).price, 6 * (0.5 * 0.25 * 2.4 + 0.16) + 0.32, "by hand");

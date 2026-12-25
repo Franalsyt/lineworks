@@ -149,10 +149,10 @@ test("the check matches the plan, and the proposals cover demand", () => {
 });
 
 test("each product has its own schedule", () => {
-  const lemon = (qty) =>
+  const vitamin = (qty) =>
     plant((config) => Object.assign(config.mats[6], { mrp: "M0", weeks: [300, 300, qty, 200] }), 4);
   const own = (run) => lines({ orders: run.orders.filter((order) => [0, 1, 2, 3, 5].includes(order.m)) });
-  const [few, many] = [100, 400].map((qty) => runFactory(lemon(qty)));
+  const [few, many] = [100, 400].map((qty) => runFactory(vitamin(qty)));
   assert.deepEqual(own(few), own(many));
   assert.deepEqual(perWeek(many, 6), [300, 300, 400, 200]);
 });

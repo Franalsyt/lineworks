@@ -60,7 +60,7 @@ const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
  *   orders: per production order that has begun { id, no, m, q, made, materials, people, energy, total,
  *     unit, standard, dearer }. dearer: what its materials cost above the first supplier's price. unit: per good piece, null before the first one. standard: what its whole
  *     quantity should cost, from the recipe at the first supplier's price and the hours of the routing.
- *     The order for packs does not contain its bottles: those are on their own orders.
+ *     The order for packs does not contain its vials: those are on their own orders.
  *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
  *   centers: the same costs without materials by cost center, [{ key, center, days }]. A line has the people and
  *     the energy of its work; people who are paid and do not work on a line are plant overhead.

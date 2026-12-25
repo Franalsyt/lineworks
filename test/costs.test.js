@@ -249,15 +249,15 @@ test("packs that came back count as stock again, not as sold", () => {
     const trace = traceBatch(run, batch.id);
     const pack = batch.m === 2 ? 0 : 6;
     const packs = new Set();
-    const bottles = new Set();
+    const vials = new Set();
     for (const unit of run.des.units[pack ? 7 : 1]) {
       if (!unit.rejected && unit.inputs.some(({ m, lot }) => m === batch.m && lot === batch.id)) {
-        names({ lot: unit.j.id, index: unit.index, q: unit.q }).forEach((name) => bottles.add(name));
+        names({ lot: unit.j.id, index: unit.index, q: unit.q }).forEach((name) => vials.add(name));
       }
     }
     for (const unit of run.des.units[pack]) {
       const own = unit.inputs.filter(({ m }) => m === (pack ? 7 : 1)).flatMap(names);
-      if (own.some((name) => bottles.has(name))) {
+      if (own.some((name) => vials.has(name))) {
         names({ lot: unit.j.id, index: unit.index, q: unit.q }).forEach((name) => {
           packs.add(name);
           if (unit.out == null) {

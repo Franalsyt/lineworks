@@ -48,7 +48,7 @@ test("month 1 is read from the planning data", () => {
   assert.deepEqual(first, { volume: 19846, make: null, mix: 85, hours: 10, crew: 6 });
   const weekly = structuredClone(opening);
   Object.assign(weekly.mats[0], { mrp: "M0", weeks: [600, 700, 800, 500] });
-  assert.equal(monthOne(weekly).make, null, "lemon still follows demand");
+  assert.equal(monthOne(weekly).make, null, "vitamin still follows demand");
   Object.assign(weekly.mats[6], { mrp: "M0", weeks: [100, 100, 0, 50] });
   assert.equal(monthOne(weekly).make, 2600 * 6 + 250 * 4);
 });
@@ -86,10 +86,10 @@ test("a week in which the last line is closed makes nothing", () => {
 });
 
 test("a product without a share has no forecast lines, and gets some when its share comes back", () => {
-  const orange = monthConfig(opening, { ...first, mix: 100 });
-  assert.equal(forecast(orange, 6).length, 0);
-  assert.equal(monthOne(orange).mix, 100);
-  const both = publishMonth(orange, { ...monthOne(orange), volume: 20000, mix: 80 });
+  const antibiotic = monthConfig(opening, { ...first, mix: 100 });
+  assert.equal(forecast(antibiotic, 6).length, 0);
+  assert.equal(monthOne(antibiotic).mix, 100);
+  const both = publishMonth(antibiotic, { ...monthOne(antibiotic), volume: 20000, mix: 80 });
   assert.deepEqual([packs(both, 0), packs(both, 6)], [Math.round(16000 / 6), 1000]);
   assert.deepEqual(
     forecast(both, 6).map(({ d, q }) => [d, q]),
@@ -138,7 +138,7 @@ test("load, people, power, purchases and closing stock follow from the plan", ()
   config.quality.allowance = 0;
   const { weeks, buy, spend, end, peak, word } = roughCheck(config);
   const rate = (m) => config.mats[m].versions[0].ops[0];
-  // Blend for 1,440 bottles takes three batches of 240 L, each with its own setup.
+  // Bulk for 1,440 vials takes three batches of 240 L, each with its own setup.
   const hours = [
     3 * rate(2).setup + 720 / rate(2).rate,
     rate(1).setup + 1440 / rate(1).rate,
@@ -179,7 +179,7 @@ test("the lowest and highest planned stock of a week stand next to the places", 
   assert.ok(high > opening.limits[0]);
 });
 
-test("a reorder level on filled bottles does not hide the work on filling", () => {
+test("a reorder level on filled vials does not hide the work on filling", () => {
   const level = structuredClone(opening);
   level.mats[1].mrp = "VB";
   const load = (config) => roughCheck(monthConfig(config, first)).weeks[2].lines[1].load;

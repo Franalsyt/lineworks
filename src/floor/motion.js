@@ -119,7 +119,7 @@ function loadTruck(start, place, m, q) {
     HOME,
   ]);
 }
-function unloadBottles(start, level) {
+function unloadVials(start, level) {
   const h = 0.05 + level * 0.51;
   return drive(start, [
     { x: TRUCK_X },
@@ -137,21 +137,21 @@ function unloadBottles(start, level) {
   ]);
 }
 
-const STACK = 800; // empty bottles in one load
+const STACK = 800; // empty vials in one load
 const STACKS = 4;
 const LOADING = 240; // seconds: what no forklift fetches is on the truck by then
 
 function planLift(des, picks) {
   const trips = [];
   const shipments = []; // { t, goods: Map of material to { q, fetched: [times] } }
-  const deliveries = []; // { t, room, landed: [times] }: loads of bottles set down before t
+  const deliveries = []; // { t, room, landed: [times] }: loads of vials set down before t
   let free = -Infinity;
   const add = (keys) => {
     trips.push({ from: keys[0].t, to: keys.at(-1).t, keys });
     free = keys.at(-1).t;
   };
   for (const truck of des.trucks) {
-    // Goods are booked at truck.t: bottles come off the truck before that, packs go on after it.
+    // Goods are booked at truck.t: vials come off the truck before that, packs go on after it.
     const inbound = truck.kind === "Inbound";
     const sizes = new Map(); // quantity per material on this truck, for what the forklift moves
     for (const item of truck.items) {
@@ -167,14 +167,14 @@ function planLift(des, picks) {
     if (inbound) {
       pallets = Math.min(pallets, Math.max(1, room));
     }
-    const moments = []; // when the forklift takes packs from the rack, or sets bottles down
+    const moments = []; // when the forklift takes packs from the rack, or sets vials down
     const until = inbound ? truck.t : truck.t + 300;
     let start = Math.max(free, inbound ? truck.t - 600 : truck.t);
     for (let k = 0; k < pallets; k++) {
       const level = Math.max(0, Math.min(STACKS - 1, stacked + Math.min(k, room - 1)));
       const left = des.stockAt(material, truck.t);
       const keys = inbound
-        ? unloadBottles(start, level)
+        ? unloadVials(start, level)
         : loadTruck(
             start,
             rackPlace(des, material, left),
@@ -236,7 +236,7 @@ function waitingToGo({ shipments }, m, time) {
   return Math.round(q * (1 - gone));
 }
 
-/** Loads of empty bottles that stand on the floor although their truck is not booked yet. */
+/** Loads of empty vials that stand on the floor although their truck is not booked yet. */
 function landedAt({ deliveries }, time) {
   const next = deliveries[count(deliveries, time, "t")];
   return next ? Math.max(0, Math.min(next.room, next.landed.filter((t) => t <= time).length)) : 0;
@@ -468,7 +468,7 @@ export function motionAt(des, time, config) {
     lift,
     outfeed, // the packs on the robot's pallet: { m, slot }
     rack, // packs in the rack, per product
-    landed: dock ? 0 : landedAt(plan, time), // loads of empty bottles set down before their truck is booked
+    landed: dock ? 0 : landedAt(plan, time), // loads of empty vials set down before their truck is booked
     workers: plan.workers.map((moves) => workerAt(moves, time)),
     ...(dock && { dock, technicians: plan.teams.map((moves) => workerAt(moves, time)) }),
   };

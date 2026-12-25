@@ -37,7 +37,7 @@ export function resultSheet() {
         rows.map(({ m, day, opening, current, good, shortfall, removed, missed, added }) =>
           tableRow([
             dayCode(day),
-            MATERIALS[m].flavour,
+            MATERIALS[m].medicine,
             ...[opening, current, good].map(formatNumber),
             `<b>${formatNumber(shortfall)}</b>`,
             ...[removed, missed, added].map(formatNumber),

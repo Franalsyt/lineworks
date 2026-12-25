@@ -137,5 +137,5 @@ test("suppliers, customers and quotas follow the settings", () => {
   assert.equal(recordViews(plant(9), "source", "3").length, 1, "no quota without a split");
   assert.equal(recordsOf(split, "partner").length, 5, "two suppliers and three customers");
   assert.equal(recordsOf(plant(0), "partner").length, 3, "one customer without a name");
-  assert.match(valueOf(split, "partner", "1000001", "Price, Citrus six-pack"), /^€\d/);
+  assert.match(valueOf(split, "partner", "1000001", "Price, Antibiotic pack"), /^€\d/);
 });

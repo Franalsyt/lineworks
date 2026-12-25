@@ -1,4 +1,4 @@
-import { MATERIALS, UNITS, WEEKDAYS } from "../engine/catalog.js";
+import { MATERIALS, ONE, WEEKDAYS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 
 export const money = (value) => "€" + formatNumber(Math.round(value));
@@ -54,16 +54,11 @@ export const stateWords = (stationState) => STATE_WORDS[stationState] ?? station
 /** Per material; bought materials have no store of their own. */
 export const STORE_NAMES = MATERIALS.map((material) => material.store);
 
-export const quantity = (material, qty) =>
-  formatNumber(qty) +
-  " " +
-  (UNITS[material] === "btls"
-    ? qty === 1
-      ? "bottle"
-      : "bottles"
-    : MATERIALS[material].finished && qty === 1
-      ? "pack"
-      : UNITS[material]);
+export const quantity = (material, qty) => {
+  const { unit } = MATERIALS[material];
+  const isWord = unit === "packs" || unit === "vials"; // the others are short forms, the same for one
+  return formatNumber(qty) + " " + (isWord && Math.abs(qty) === 1 ? ONE[unit] : unit);
+};
 
 export const DAY_LABELS = Array.from({ length: 28 }, (_, day) => WEEKDAYS[day % 7] + " · Day " + (day + 1));
 

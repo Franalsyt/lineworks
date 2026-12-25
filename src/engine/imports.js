@@ -11,20 +11,20 @@ export const IMPORT_KINDS = {
     fields: ["document", "type", "material", "date", "quantity", "unit"],
     needs: ["material", "date", "quantity"],
     example:
-      "Document;Type;Material;Date;Quantity;Unit\nS-1001;Sales order;FG-100;D03;120;packs\nS-1002;Sales order;FG-100;D05;1.200;packs\nF-1;Forecast;Citrus six-pack;12;80;packs",
+      "Document;Type;Material;Date;Quantity;Unit\nS-1001;Sales order;FG-100;D03;120;packs\nS-1002;Sales order;FG-100;D05;1.200;packs\nF-1;Forecast;Antibiotic pack;12;80;packs",
   },
   receipts: {
     name: "Open orders",
     fields: ["document", "type", "material", "date", "quantity", "unit", "received", "reference"],
     needs: ["material", "date", "quantity"],
     example:
-      "Document,Type,Material,Date,Quantity,Unit,Received,Reference\n4500017,Purchase order,PK-410,D04,1200,btls,200,\n1800044,Shipping notice,PK-410,D04,600,btls,,4500017\n4500018,Purchase order,RM-310,D06,2,hl,,",
+      "Document,Type,Material,Date,Quantity,Unit,Received,Reference\n4500017,Purchase order,PK-410,D04,1200,vials,200,\n1800044,Shipping notice,PK-410,D04,600,vials,,4500017\n4500018,Purchase order,RM-310,D06,2,hl,,",
   },
   stock: {
     name: "Opening stock",
     fields: ["material", "quantity", "quality", "unit"],
     needs: ["material", "quantity"],
-    example: "Material,Free stock,In quality,Unit\nPK-410,2500,300,btls\nRM-310,2.4,,hl",
+    example: "Material,Free stock,In quality,Unit\nPK-410,2500,300,vials\nRM-310,2.4,,hl",
   },
   calendar: {
     name: "Line calendar",
@@ -214,16 +214,15 @@ export function readDay(text, start) {
 }
 
 const VOLUMES = { l: 1, liter: 1, liters: 1, litre: 1, litres: 1, ml: 0.001, cl: 0.01, hl: 100, m3: 1000 };
+const WEIGHTS = { g: 1, gram: 1, grams: 1, mg: 0.001, kg: 1000 };
 const PIECES = {
   pcs: 1,
   pc: 1,
   piece: 1,
   pieces: 1,
   ea: 1,
-  btl: 1,
-  btls: 1,
-  bottle: 1,
-  bottles: 1,
+  vial: 1,
+  vials: 1,
   pack: 1,
   packs: 1,
   dozen: 12,
@@ -301,10 +300,10 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
         change("material", MATERIALS[value.m].code, "Material code");
       }
       const measured = (field, { min = 0 } = {}) => {
-        const { whole, name } = MATERIALS[value.m];
+        const { whole, name, unit: base } = MATERIALS[value.m];
         const read = number(field, { min });
         const unit = plain(text.unit ?? "");
-        const factor = unit ? own(whole ? PIECES : VOLUMES, unit) : 1;
+        const factor = unit ? own(whole ? PIECES : base === "g" ? WEIGHTS : VOLUMES, unit) : 1;
         if (!factor) {
           reject(`Unit ${text.unit} does not fit ${name}`);
         }

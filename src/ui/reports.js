@@ -7,7 +7,7 @@ import { orderStatus } from "../engine/prepare.js";
 import { byLevel, dayCode, formatNumber, openQty, salesAt } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
-import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap } from "./format.js";
+import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap, quantity } from "./format.js";
 import { lineNames, materialNames, state, storesOf } from "./state.js";
 import {
   BASELINE_COLOR,
@@ -224,15 +224,7 @@ export function scheduleView() {
         : "—",
       ...(site ? [stats.down ? duration(stats.down * 3600) : "—"] : []),
       shortage
-        ? chip(
-            "Needs " +
-              formatNumber(shortage.q) +
-              " " +
-              UNITS[shortage.m] +
-              " · " +
-              MATERIAL_NAMES[shortage.m],
-            "warn",
-          )
+        ? chip("Needs " + quantity(shortage.m, shortage.q) + " · " + MATERIAL_NAMES[shortage.m], "warn")
         : stats.cap
           ? stats.jobs.length
             ? "Order " + stats.jobs.slice(0, 4).map(state.run.orderNo).join(", ")
@@ -513,8 +505,7 @@ function orderChangesSheet() {
   const lines = (run) => new Map(run.plan.map((order) => [order.no, order]));
   const before = lines(state.baseRun);
   const after = lines(state.run);
-  const show = (order) =>
-    order ? formatNumber(order.q) + " " + UNITS[order.m] + " · " + dayCode(order.d) : "—";
+  const show = (order) => (order ? quantity(order.m, order.q) + " · " + dayCode(order.d) : "—");
   const rows = [...new Set([...before.keys(), ...after.keys()])]
     .map((no) => [no, before.get(no), after.get(no)])
     .filter(([, was, is]) => show(was) !== show(is))

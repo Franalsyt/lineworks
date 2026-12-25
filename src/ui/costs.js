@@ -1,6 +1,6 @@
 // The cost of a run with a dock on the screens: the sheet in the Schedule view and a part of the order dialog.
-import { UNITS } from "../engine/catalog.js";
-import { formatNumber, sum } from "../engine/util.js";
+import { ONE, UNITS } from "../engine/catalog.js";
+import { sum } from "../engine/util.js";
 import {
   billOf,
   billText,
@@ -13,7 +13,7 @@ import {
   orderBill,
 } from "./bill.js";
 import { button } from "./dom.js";
-import { money, percent, euroGap, signedMoney } from "./format.js";
+import { money, percent, euroGap, signedMoney, quantity } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow, totalRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -21,8 +21,6 @@ const SHOWN = 10;
 
 /** The baseline if it is another run that has a bill, else null. */
 const otherRun = () => (state.baseRun !== state.run && state.baseRun.config.site ? state.baseRun : null);
-
-const PIECE = { packs: "pack", btls: "bottle", L: "litre" };
 
 /** With customers: what the packs that arrived were sold for, less the bill. */
 function marginPart() {
@@ -86,7 +84,7 @@ function orderTable() {
       (above.length > SHOWN
         ? `The first ${SHOWN} of ${above.length} are shown. Export orders has them all. `
         : "") +
-        "Not on an order: waiting time, dock, trucks, power connection, stock and late packs. An order for packs does not hold the cost of its bottles, because they have their own order.",
+        "Not on an order: waiting time, dock, trucks, power connection, stock and late packs. An order for packs does not hold the cost of its vials, because they have their own order.",
     ) +
     button("ordercsv", "Export orders", "link")
   );
@@ -117,7 +115,7 @@ export function costPane(order) {
     return "";
   }
   const { materials, people, energy, made, q, unit, standard, dearer } = bill;
-  const pieces = (n) => formatNumber(n) + " " + UNITS[order.m];
+  const pieces = (n) => quantity(order.m, n);
   const above = euroGap(bill.total, standard);
   const { more, free } = extras(state.run, order.id);
   const why = [
@@ -139,7 +137,7 @@ export function costPane(order) {
         statRow("People", money(people)) +
         statRow("Energy", money(energy)) +
         statRow("Total", money(bill.total)) +
-        (unit == null ? "" : statRow("Per " + PIECE[UNITS[order.m]], cents(unit))) +
+        (unit == null ? "" : statRow("Per " + ONE[UNITS[order.m]], cents(unit))) +
         statRow("Standard for " + pieces(q), money(standard)),
     ) + note(why.filter(Boolean).join(" ") || (above ? "" : "It cost what the recipe and the routing say."))
   );

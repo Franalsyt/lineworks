@@ -4,11 +4,11 @@ import { byLevel, clone, formatNumber, round6, sum, times } from "./util.js";
 
 /**
  * The month plan: six months in one row of numbers each, checked against lines, people and power without
- * running the plant. Its family unit is the bottle, because both products are filled on the same line.
+ * running the plant. Its family unit is the vial, because both medicines are filled on the same line.
  *
  * row: { volume, make, mix, hours, crew }
- *   volume  bottles customers are expected to buy    make  bottles to make, null to follow demand
- *   mix     percent orange                           hours per day, on every line
+ *   volume  vials customers are expected to buy    make  vials to make, null to follow demand
+ *   mix     percent antibiotic                     hours  per day, on every line
  *
  * Month 1 is always read from the planning data, so there is one source. Months 2 to 6 are rows only.
  */
@@ -21,8 +21,8 @@ const PACKS = MATERIALS.flatMap(({ finished }, m) => (finished ? [m] : []));
 const packsOf = ({ mats }) => PACKS.filter((m) => m < mats.length);
 const isForecast = (m) => (line) => line.type === 1 && line.m === m;
 const byWeeks = ({ mrp }) => mrp === "M0";
-/** The recipe says how many bottles are in a pack. */
-const bottlesIn = ({ versions, version }) =>
+/** The recipe says how many vials are in a pack. */
+const vialsIn = ({ versions, version }) =>
   versions[version].bom.find(({ m }) => MATERIALS[m].level === 1)?.q ?? 1;
 
 /** Whole parts in the proportions of the weights. They always add up to the total. */
@@ -41,13 +41,13 @@ export function split(total, weights) {
 
 /** Month 1 as the planning data have it. */
 export function monthOne(config) {
-  const bottles = (qtyOf) => packsOf(config).map((m) => qtyOf(m) * bottlesIn(config.mats[m]));
+  const vials = (qtyOf) => packsOf(config).map((m) => qtyOf(m) * vialsIn(config.mats[m]));
   const total = (list) => Math.round(sum(list, (qty) => qty));
-  const sold = bottles((m) => sum(config.orders.filter(isForecast(m)), ({ q }) => q));
+  const sold = vials((m) => sum(config.orders.filter(isForecast(m)), ({ q }) => q));
   const planned = packsOf(config).every((m) => byWeeks(config.mats[m]));
   return {
     volume: total(sold),
-    make: planned ? total(bottles((m) => sum(config.mats[m].weeks, (qty) => qty))) : null,
+    make: planned ? total(vials((m) => sum(config.mats[m].weeks, (qty) => qty))) : null,
     mix: total(sold) ? Math.round((100 * sold[0]) / sum(sold, (qty) => qty)) : 85,
     hours: config.shifts[PACKING].hours,
     crew: config.plant.crew,
@@ -67,7 +67,7 @@ export function monthConfig(config, row, start = null) {
   for (const m of packsOf(copy)) {
     const mat = copy.mats[m];
     const share = PACKS.indexOf(m) ? 100 - row.mix : row.mix;
-    const packs = (bottles) => Math.round((bottles * share) / 100 / bottlesIn(mat));
+    const packs = (vials) => Math.round((vials * share) / 100 / vialsIn(mat));
     // A row has whole percents. What was not changed keeps its exact quantities instead of being rounded.
     if (row.volume !== now.volume || row.mix !== now.mix) {
       spreadForecast(copy, m, packs(row.volume));
