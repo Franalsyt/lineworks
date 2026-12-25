@@ -928,6 +928,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** Ends an order at the quantity it has: the rest of the need is open again. */
   function close(order, qty) {
     order.closedFrom ??= order.q;
+    order.closedAt ??= clock;
     order.bom.forEach((item) => (item.q *= qty / order.q));
     order.q = qty;
   }

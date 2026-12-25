@@ -198,11 +198,36 @@ test("the status of a process order builds up as in SAP", () => {
   const seen = new Set();
   for (const time of [86400, 9 * 86400 + 36000, END]) {
     for (const doc of documents(run, time).filter(({ type }) => type === "mo")) {
-      assert.match(doc.status, /^REL( PCNF| CNF)?( PDLV| DLV)?( TECO)?$/, doc.no);
+      assert.match(doc.status, /^(REL|TECO)( PCNF| CNF)?( GMPS)?( MACM| MSPT)?( PDLV| DLV)?$/, doc.no);
       seen.add(doc.status);
     }
   }
-  assert.ok(seen.has("REL") && seen.has("REL PCNF PDLV") && seen.has("REL CNF DLV"), [...seen].join(", "));
+  const all = ["REL MACM", "REL PCNF GMPS MACM PDLV", "REL CNF GMPS MACM DLV"];
+  assert.ok(
+    all.every((status) => seen.has(status)),
+    [...seen].join(", "),
+  );
+});
+
+test("an order that is closed early shows its planned quantity until then, and TECO from then on", () => {
+  const config = prepareConfig(createScenario(0));
+  const t = 9 * 86400 + 36000;
+  const isRunning = ({ ops, startAt, finishAt }) => ops && startAt < t - 3600 && finishAt > t + 3600;
+  const work = runFactory(config).orders.find(isRunning);
+  const run = runFactory(config, { decisions: [{ t, type: "close", order: work.no }] });
+  const at = (time, type) => documents(run, time).find((doc) => doc.type === type && doc.ref === work.no);
+  const [before, after] = [at(t - 60, "mo"), at(t + 3600, "mo")];
+  assert.equal(before.q, work.q);
+  assert.match(before.status, /^REL PCNF GMPS MACM PDLV$/);
+  assert.ok(after.q < work.q && after.q > 0);
+  assert.match(after.status, /^TECO PCNF GMPS PDLV$/);
+  const [item, less] = [at(t - 60, "rs").items[0], at(t + 3600, "rs").items[0]];
+  assert.ok(Math.abs(item.q / before.q - less.q / after.q) < 1e-6 && item.q > less.q);
+  assert.equal(at(t + 3600, "rs").status, "Deleted at TECO");
+  assert.deepEqual(
+    [before, after, at(t + 86400, "mo")].map(({ isDone }) => isDone),
+    [false, false, true],
+  );
 });
 
 test("a transfer from another plant is a stock transport order, received with 101 and not invoiced", () => {

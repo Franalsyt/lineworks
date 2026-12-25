@@ -395,6 +395,17 @@ export const AREAS = [
         at: ['[data-action^="manual:make"]'],
       },
       {
+        id: "parts",
+        name: "Are the components there?",
+        sap: "Material availability check at release",
+        code: "CO24, missing parts",
+        text: "An order that is released is checked against stock and open orders. It gets the status MACM if all its components can be there by its start, else MSPT.",
+        play: "Choose day 4 in the Sandbox. Two orders lack broth, because the supplier comes on D05.",
+        course: "process",
+        go: ["view:1"],
+        at: ["=Missing parts"],
+      },
+      {
         id: "firm",
         name: "Fix an order",
         sap: "Firming",

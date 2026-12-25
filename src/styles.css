@@ -172,7 +172,7 @@ footer .primary{width:100%;min-height:46px}
 .wide{width:100%;margin-top:12px}
 .listitem{display:flex;justify-content:space-between;gap:8px;width:100%;align-items:center;text-align:left;padding:13px 4px;border-bottom:1px solid var(--b);font-size:.87rem}
 .listitem .right{text-align:right}
-.listitem small{display:block;margin-top:4px}
+.listitem small{display:block;margin-top:4px}.listitem .lacks{display:block;margin-top:2px;color:#b24c37}
 .listitem svg{width:15px;height:15px}
 .listitem .row{justify-content:flex-start;gap:6px}
 .listitem .chip{font-size:.71rem}

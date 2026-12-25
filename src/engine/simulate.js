@@ -1273,8 +1273,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       queue: queue.map(orderNo),
       sales,
       reservations,
-      // Without the version: the bill of material and the operations of the order are there.
-      orders: planner.book.map(({ order: { version, ...order }, ...life }) => ({ ...life, order })),
+      // Without the version, whose bill of material and operations are there, and without the hour of closing.
+      orders: planner.book.map(({ order: { version, closedAt, ...order }, ...life }) => ({ ...life, order })),
       requirements,
       settings: { ...planner.settings(), limits, ...(config.world && { world: config.world }) },
       totals: { packed, delivered, onTimeQty, lateQty, backlog, lastUnit },

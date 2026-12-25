@@ -38,6 +38,7 @@ import { moneyChange } from "./bill.js";
 import { boardSheets } from "./board.js";
 import { daysText, elementName } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
+import { missingSheet } from "./missing.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
@@ -237,7 +238,8 @@ export function scheduleView() {
     "Compare planned hours with the work each line can finish.",
     button("csv", "Export CSV", "secondary"),
   );
-  html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + customerSheet() + costSheet();
+  html += boardSheets() + lateOrdersSheet() + missingSheet() + batchSheet() + siteSheet();
+  html += customerSheet() + costSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
     "Day " + (state.day + 1) + " · Resources",

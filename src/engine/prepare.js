@@ -65,6 +65,9 @@ export const decisionsUntil = (decisions, time) => decisions.filter((decision) =
 export const configAt = (opening, decisions, time) =>
   decisionsUntil(decisions, time).findLast((decision) => decision.config)?.config ?? opening;
 
+/** The quantity of an order at `time`: what it was planned for, unless it has been closed early by then. */
+export const quantityAt = ({ q, closedFrom, closedAt }, time) => (closedAt > time ? closedFrom : q);
+
 /** Where an order stands at `time`. Orders not yet proposed, or already dropped, give null. */
 export function orderStatus(order, time) {
   if (order.made > time || (order.dropped != null && order.dropped <= time)) {

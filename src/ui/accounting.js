@@ -16,14 +16,12 @@ import { dialogActions, openDialog } from "./dialogs.js";
 import { documentLink, documentsNow, isComplete, lineObject } from "./docs.js";
 import { button } from "./dom.js";
 import { shortTime, quantity } from "./format.js";
-import { amountTable, note, pane, segments, sheet, statRow, tableRow, totalRow } from "./parts.js";
+import { amountTable, note, pane, segments, sheet, statRow, tableRow, totalRow, under } from "./parts.js";
 import { state } from "./state.js";
 
 const SHOWN = 10;
 const LINES_SHOWN = 25;
 const CENT = 0.005;
-
-const under = (text, small) => `${text}<small>${small}</small>`;
 
 function accounts(docs) {
   const list = accountBalances(docs);

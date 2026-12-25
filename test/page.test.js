@@ -1497,6 +1497,52 @@ test("the books lead from an account to an entry and its document, and can be ex
   }
 });
 
+test("the missing parts list and the order say what a released order lacks, and until when", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.clock(3, 27000);
+    await app.press("view:1");
+    const list = () => app.page.locator(".sheet", { hasText: /^\s*Missing parts/ }).innerText();
+    assert.match(await list(), /SF220-D04-1\s+69 L Antibiotic broth\s+D05\s+D03/);
+    assert.match(
+      await list(),
+      /SF220-D05-1\s+120 L Antibiotic broth\s+D05\s+D04\s+120 L\s+480 g Antibiotic bulk/,
+    );
+    await app.press("order:SF220-D05-1");
+    assert.match(await app.dialog(), /Missing: 120 L Antibiotic broth until D05\./);
+    await app.close();
+    await app.press("order:SF210-D05-1");
+    assert.match(await app.dialog(), /All components are confirmed/);
+    await app.close();
+    await app.press("view:4");
+    await app.page.selectOption("select[data-doctype]", "mo");
+    assert.match(await app.page.innerText("#documents"), /60000011[^\n]*REL MSPT/);
+    await app.healthy("an order without its broth at " + width);
+    await app.clock(4, 27000);
+    await app.press("view:1");
+    assert.match(await list(), /Every released order has its components/);
+
+    // By hand: a pack order needs vials that nobody has ordered yet. Once they are, nothing is missing.
+    await app.press("tab:3");
+    await app.press("manual:make:1");
+    await app.press("run");
+    await app.close();
+    const lacks = app.page.locator("#proposals .lacks");
+    assert.match((await lacks.allInnerTexts()).join(), /Missing 178 vials Antibiotic vial, not on order yet/);
+    await app.press("order:FG100-D02-1");
+    assert.match(
+      await app.dialog(),
+      /If you release it now, this is missing: 178 vials Antibiotic vial, not on/,
+    );
+    await app.close();
+    await app.press("place:SF210-D01-1");
+    await app.press("order:FG100-D02-1");
+    assert.match(await app.dialog(), /If you release it now, all components are confirmed/);
+    await app.healthy("released by hand at " + width);
+  }
+});
+
 test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
   const app = await open(t);
   await app.close();

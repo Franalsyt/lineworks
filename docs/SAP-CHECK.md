@@ -14,7 +14,7 @@ in it can be misread.
 The book is about SAP ERP, not S/4HANA. What exists only in S/4HANA (the `MATDOC` table, MRP Live, business
 partners) is not covered by it, nor by the course below.
 
-**Result:** 31 confirmed, 12 wrong or missing and now fixed, 4 simpler or different, 2 missing, 11 not in the book.
+**Result:** 31 confirmed, 13 wrong or missing and now fixed, 4 simpler or different, 1 missing, 11 not in the book.
 
 ## Organisation and master data
 
@@ -70,8 +70,8 @@ partners) is not covered by it, nor by the course below.
 |---|---|---|---|
 | 34 | Planned order after conversion | **Fixed**: it is deleted. The process order keeps its number. | 358 |
 | 35 | Requisition after the purchase order | **Not in the book**; it stays (own knowledge). | |
-| 36 | Production order statuses | **Fixed**: they build up, for example REL PCNF PDLV, then REL CNF DLV, with TECO when closed short. The game releases at creation, which SAP can be set to do, so CRTD does not show. | 435–458 |
-| 37 | Availability check at release | **Missing**: SAP can check components and flag missing parts. | 379–387 |
+| 36 | Production order statuses | **Fixed**: they build up, for example REL PCNF GMPS MACM PDLV, then REL CNF GMPS MACM DLV. An order closed short shows TECO in place of REL (own knowledge). The game leaves out PRC and SETC, which every order would have. The game releases at creation, which SAP can be set to do, so CRTD does not show. | 435–458 |
+| 37 | Availability check at release | **Fixed**: every released order is checked against stock and open orders, less what orders released before it were promised. It shows MACM or MSPT, and there is a missing parts list (CO24). The game releases in any case; SAP can be set to refuse or to ask. | 379–388 |
 | 38 | When the reservation is created | **Confirmed**: with the order. | 438 |
 | 39 | Confirmation per operation or order | **Confirmed**, per order is allowed; per operation is usual. A recipe has one operation with one phase unless you add more. | 447–450 |
 | 40 | Backflush | **Confirmed**: an option, and what the daily posting amounts to. | 444 |
@@ -124,6 +124,8 @@ game shows the display code (…03). Its sales, purchasing, quality and maintena
 
 ## Where the book looks wrong
 
+- Page 380 names the statuses of the availability check in German: NMVP, MABS and FMAT. A picture on page 454 shows
+  the English MACM. MSPT is own knowledge.
 - Pages 457–458 name the statuses TCMP and CMPL. SAP's English system statuses are TECO and CLSD (own knowledge).
 - Page 448 writes CONF for the final confirmation; the status is CNF.
 - Pages 273 and 277 disagree on whether delivery time counts calendar days or workdays.
