@@ -2,7 +2,7 @@
   "name": "lineworks",
   "version": "0.1.0",
   "private": true,
-  "description": "A citrus bottling plant you plan with MRP and watch run in 3D.",
+  "description": "A medicine plant you plan with MRP and watch run in 3D.",
   "type": "module",
   "engines": {
     "node": ">=20"

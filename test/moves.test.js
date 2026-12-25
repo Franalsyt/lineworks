@@ -95,7 +95,7 @@ test("every wait says what waited, for how long and why", () => {
     waitText({ what: "IN-D05", why: "No room in the store", m: 3, q: 600, a: 4 * DAY + 6 * HOUR }),
     {
       title: "Truck IN-D05 found no free place in the store",
-      detail: "D05 · 06:00, not over by the end of D28 · 600 L Concentrate",
+      detail: "D05 · 06:00, not over by the end of D28 · 600 L Antibiotic broth",
     },
   );
 });

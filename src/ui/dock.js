@@ -1,7 +1,7 @@
 // What the records of a run say about the dock, its trucks and the technicians at a moment. Only reads.
-import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { dayCode, formatNumber, minus, pickupsAt, salesAt, sum } from "../engine/util.js";
-import { DAY, STORE_NAMES, duration, money, percent, shortTime, euroGap } from "./format.js";
+import { DAY, STORE_NAMES, duration, money, percent, shortTime, euroGap, quantity } from "./format.js";
 
 const EPS = 1e-6;
 const HOUR = 3600;
@@ -143,9 +143,9 @@ export function customerTruckAt(run, time) {
 
 export const truckName = ({ d, extra }) => `${extra ? "Second truck" : "Truck"} of ${dayCode(d)}`;
 
-/** The name of a store on the screens. With a dock the two racks of packs are told apart by flavour. */
+/** The name of a store on the screens. With a dock the two racks of packs are told apart by medicine. */
 export const storeLabel = (m, site) =>
-  site && MATERIALS[m]?.finished ? MATERIALS[m].flavour + " rack" : STORE_NAMES[m];
+  site && MATERIALS[m]?.finished ? MATERIALS[m].medicine + " rack" : STORE_NAMES[m];
 
 /** A truck that should stand at the door at this moment, but did not come. */
 export const missedTruckAt = (run, time) =>
@@ -273,7 +273,7 @@ export const missedTrucks = (run, time = Infinity) =>
 
 /** One entry of `waits`: { title, detail }. */
 export function waitText({ what, why, m, q, a, b }) {
-  const goods = m == null ? "" : `${formatNumber(q)} ${UNITS[m]} ${MATERIAL_NAMES[m]}`;
+  const goods = m == null ? "" : `${quantity(m, q)} ${MATERIAL_NAMES[m]}`;
   const lasted = b == null ? "not over by the end of D28" : duration(b - a);
   const span = `${shortTime(a)}, ${lasted}`;
   if (why === "The truck did not come") {
@@ -345,7 +345,7 @@ export function siteDecision({ type, d, m, q, line }) {
     return ["Second truck booked", "Comes on " + dayCode(d)];
   }
   if (type === "storage") {
-    const rack = MATERIALS[m].flavour.toLowerCase() + " packs";
+    const rack = MATERIALS[m].medicine.toLowerCase() + " packs";
     return q
       ? ["Places rented", formatNumber(q) + " for " + rack]
       : ["Rented places given back", "For " + rack];

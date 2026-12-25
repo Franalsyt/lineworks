@@ -1,4 +1,4 @@
-import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
+import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, MEDICINES } from "./catalog.js";
 import { costs, customerBill } from "./costs.js";
 import { createPlanner, fenceEnd } from "./planning.js";
 import { createSite } from "./site.js";
@@ -11,13 +11,13 @@ import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./ut
  * with purchase and production orders. Then a discrete-event run, second by second, on three
  * lines with finite stores and belts; it also replans each morning.
  *
- * Two flavours share the lines, the belts and the empty bottles. Each has its own place in the
+ * Two medicines share the lines, the belts and the empty vials. Each has its own place in the
  * stores. A line that has waited PATIENCE for a component puts its job aside when it can work on
- * the other flavour; coming back costs the setup again. Without this, a belt whose first bottle
- * has no room could keep the bottles behind it, and the line waiting for them, stuck for good.
+ * the other medicine; coming back costs the setup again. Without this, a belt whose first vial
+ * has no room could keep the vials behind it, and the line waiting for them, stuck for good.
  *
  * Short field names used throughout: m material, d day, q quantity, t time in seconds,
- * a/b start/end of a period, l line. Lines: 0 blending, 1 filling, 2 packing.
+ * a/b start/end of a period, l line. Lines: 0 purification, 1 filling, 2 packing.
  *
  * With `config.site` goods do not enter or leave the stores by themselves: site.js keeps the trucks,
  * the dock and the forklifts. Of a customer order, `left` is then what is still to be picked from the
@@ -48,7 +48,7 @@ export const simulate = (config) => run(config).result;
  *   sequence { line, orders: [no] } these jobs first on this line, in this order. A job without
  *     components is skipped until they are there. Work under way is not interrupted.
  *   close { order }           end a job at what it has made; the rest is planned again
- *   batch { order, action }   hold, release, rework or scrap a batch of blend
+ *   batch { order, action }   hold, release, rework or scrap a batch of bulk
  *   With a site also, none of which plans again:
  *   truck { d }               a second customer truck comes on day d
  *   storage { m, q }          from now on q rented places in total for this product, 0 for none
@@ -103,8 +103,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const { mats, openHours, opensAt, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
   const { sales, reservations, gross, supply, projected, load, capacity } = planner;
   const stock = mats.map((mat) => mat.stock);
-  const quarantine = mats.map(() => 0); // blend in the tanks that may not be used yet
-  const batches = []; // see "Batches of blend"
+  const quarantine = mats.map(() => 0); // bulk in the tanks that may not be used yet
+  const batches = []; // see "Bulk batches"
   const inspection = mats.map((mat) => mat.quality);
   const held = mats.map(() => 0);
   const movements = [];
@@ -120,7 +120,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const HORIZON = 28 * DAY;
   const PATIENCE = 0.5 * HOUR;
   const inUse = MATERIALS.slice(0, mats.length);
-  const mixed = new Set(inUse.map(({ flavour }) => flavour).filter(Boolean)).size > 1;
+  const mixed = new Set(inUse.map(({ medicine }) => medicine).filter(Boolean)).size > 1;
   const belts = [];
   inUse.forEach(({ belt }, m) => {
     if (belt) {
@@ -561,7 +561,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
     }
   }
-  // ---- Batches of blend ----
+  // ---- Bulk batches ----
   // A batch fills a tank under quarantine: it takes up space, but nothing can use it. When it is
   // complete the test starts. A good batch is released to stock; a bad one is reworked, scrapped
   // or waits for the player. `log` holds every state with its time.
@@ -733,7 +733,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   const beltExitTime = (belt) =>
     belt.queue.length ? Math.max(belt.queue[0].arrive, belt.last + belt.pitch) : Infinity;
-  /** Tank room kept for batches of the same blend that started earlier, so that they can finish. */
+  /** Tank room kept for batches of the same bulk that started earlier, so that they can finish. */
   function owedRoom(job) {
     return qualityNow() && MATERIALS[job.m].level === 2
       ? sum(jobs, (other) =>
@@ -782,7 +782,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         continue;
       }
       const { m, id } = entry.unit.j;
-      // Each batch of blend has its own turn: an earlier one may enter where a later one may not.
+      // Each batch of bulk has its own turn: an earlier one may enter where a later one may not.
       const way = MATERIALS[m].belt?.id ?? (MATERIALS[m].level === 2 && qualityNow() ? "b" + id : "m" + m);
       if (!rested.has(way)) {
         rested.set(way, []);
@@ -871,16 +871,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     if (planned.length || rule === "due") {
       return planned[0] ?? candidates[0];
     }
-    const flavour = (job) => MATERIALS[job.m].flavour;
+    const medicine = (job) => MATERIALS[job.m].medicine;
     if (rule === "short") {
       return candidates.reduce((best, job) => (hoursLeft(job) < hoursLeft(best) - EPS ? job : best));
     }
     if (rule === "campaign") {
-      const same = candidates.find((job) => flavour(job) === machines[line].last);
+      const same = candidates.find((job) => medicine(job) === machines[line].last);
       return same && same.d <= candidates[0].d + 4 ? same : candidates[0]; // but not for ever
     }
-    const wanted = rule === "orange" ? FLAVOURS[0] : FLAVOURS[1];
-    return candidates.find((job) => flavour(job) === wanted) ?? candidates[0];
+    const wanted = rule === "antibiotic" ? MEDICINES[0] : MEDICINES[1];
+    return candidates.find((job) => medicine(job) === wanted) ?? candidates[0];
   }
   // ---- Crew and cleaning unit ----
   const wantsPeople = (machine) => ["Cleaning", "Setup", "Running"].includes(machine.phase);
@@ -1013,12 +1013,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       op = { ...main, ...alt, alt: back, hrs: alt.setup + job.q / alt.rate };
       job.ops[job.step] = op;
     }
-    const { flavour } = MATERIALS[job.m];
+    const { medicine } = MATERIALS[job.m];
     const plant = plantNow();
-    const clean = plant && machine.last ? FLAVOURS.indexOf(machine.last) : -1;
-    const hours = clean < 0 ? 0 : plant.clean[line][clean][FLAVOURS.indexOf(flavour)];
+    const clean = plant && machine.last ? MEDICINES.indexOf(machine.last) : -1;
+    const hours = clean < 0 ? 0 : plant.clean[line][clean][MEDICINES.indexOf(medicine)];
     if (plant && !hours) {
-      machine.last = flavour;
+      machine.last = medicine;
     }
     machine.job = job;
     machine.remaining = (hours || op.setup) * HOUR;
@@ -1034,7 +1034,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       pause.to = now;
     }
   }
-  /** One batch per blend at a time: two half-filled ones could fill the tank and never finish. */
+  /** One batch per medicine at a time: two half-filled ones could fill the tank and never finish. */
   const waitsForBatch = (job) =>
     qualityNow() &&
     MATERIALS[job.m].level === 2 &&
@@ -1053,8 +1053,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       ),
       line,
     );
-  /** Two flavours only: a line that waits too long changes to the other one. */
-  function changeFlavour(machine, line) {
+  /** Two medicines only: a line that waits too long changes to the other one. */
+  function changeMedicine(machine, line) {
     if (machine.phase !== "Ready" || !missingComponent(machine.job, cycleQty(machine.job))) {
       machine.waitSince = null;
       return;
@@ -1063,8 +1063,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     if (now < machine.waitSince + PATIENCE - EPS) {
       return;
     }
-    const { flavour } = MATERIALS[machine.job.m];
-    const other = nextJob(line, (job) => MATERIALS[job.m].flavour !== flavour);
+    const { medicine } = MATERIALS[machine.job.m];
+    const other = nextJob(line, (job) => MATERIALS[job.m].medicine !== medicine);
     if (other) {
       machine.job.begun = false; // back in the queue with what it has made so far
       (machine.job.aside ??= []).push({ from: now, to: null });
@@ -1086,7 +1086,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   let rejected = 0;
   let inspected = 0;
-  /** Every so many bottles, one fails the check behind the filler. */
+  /** Every so many vials, one fails the check behind the filler. */
   function isReject(job) {
     const every = qualityNow()?.rejectEvery;
     if (!every || MATERIALS[job.m].level !== 1 || job.ops.length > 1) {
@@ -1102,7 +1102,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     const job = machine.job;
     if (machine.phase === "Cleaning") {
-      machine.last = MATERIALS[job.m].flavour; // only now: a cleaning cut short does not count
+      machine.last = MATERIALS[job.m].medicine; // only now: a cleaning cut short does not count
       machine.phase = "Setup";
       machine.remaining = job.ops[job.step].setup * HOUR;
       return;
@@ -1334,7 +1334,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       ...(plantNow() && { clean: 0, noCrew: 0, noCleaner: 0 }),
       ...(site && { down: 0, noPower: 0 }),
     }));
-    // On the same day orange goes first; ids alone would change that with every replan.
+    // On the same day the antibiotic goes first; ids alone would change that with every replan.
     const byUrgency = (a, b) =>
       a.d - b.d || Number(b.fixed) - Number(a.fixed) || (mixed ? a.m - b.m : 0) || a.id - b.id;
     const replan = (options) =>
@@ -1439,7 +1439,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
             continue;
           }
           if (mixed) {
-            changeFlavour(machine, line);
+            changeMedicine(machine, line);
           }
           if (!machine.job) {
             const next = nextJob(line);
@@ -1588,7 +1588,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
             material = job.m;
             qty = machine.part.left;
             if (state === "Blocked") {
-              // On a shared belt the first unit decides, and it can be the other flavour's.
+              // On a shared belt the first unit decides, and it can be the other medicine's.
               material = belt?.queue[0].j.m ?? material;
               stats.blocked += elapsed / HOUR;
               stats.blockedBy[material] = (stats.blockedBy[material] || 0) + elapsed / HOUR;

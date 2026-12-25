@@ -20,10 +20,10 @@ import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
 import { LABEL_SPOTS, dockTexts, drawDock, drawLift, drawStanding } from "./dock-view.js";
 import { SITE_FIT } from "./camera.js";
-import { BLEND, BLEND_WAITS, LEMON, LEMON_WAITS, WASH_BLUE } from "./colors.js";
+import { BULK, BULK_WAITS, VITAMIN, VITAMIN_WAITS, WASH_BLUE } from "./colors.js";
 import { createCalm } from "./calm.js";
 import { placeChips, placeLabels, stemOf } from "./labels.js";
-import { BOARD, buildPlant } from "./plant.js";
+import { BOARD, COLUMNS, COLUMN_FOOT, COLUMN_TOP, buildPlant } from "./plant.js";
 
 /**
  * Starts the best renderer that works: WebGPU, then WebGL, then the processor.
@@ -277,7 +277,7 @@ export async function createFloorView(firstCanvas, onPick) {
       const mixed = run.config.mats.length > 6;
       const stores = madeOn(line, run.config.mats.length);
       const made = station.job && run.orders[station.job - 1].m;
-      const store = stores.includes(made) ? made : stores[0]; // of the product now on the line
+      const store = stores.includes(made) ? made : stores[0]; // of the medicine now on the line
       if (!label.querySelector("small")) {
         label.innerHTML =
           '<div class="tagtop"><i class="dot"></i>' +
@@ -298,12 +298,12 @@ export async function createFloorView(firstCanvas, onPick) {
       label.querySelector(".dot").style.color = tone === "clean" ? css(WASH_BLUE) : "";
       label.querySelector("strong").style.color = tone === "clean" ? WASH_TEXT : "";
       label.querySelector("small").textContent =
-        (mixed ? MATERIALS[store].flavour + " · " : "") +
+        (mixed ? MATERIALS[store].medicine + " · " : "") +
         formatNumber(state.stock[store]) +
         " / " +
         formatNumber(limit) +
         (places > limit ? " + " + formatNumber(places - limit) : "") +
-        [" L", " bottles", " packs", " packs"][line] +
+        [" g", " vials", " packs", " packs"][line] +
         (inTest ? " + " + formatNumber(inTest) + " not free" : "");
       const [bar, rest] = label.querySelectorAll(".mini i");
       const free = inTest ? (100 * state.stock[store]) / places : fill;
@@ -312,7 +312,7 @@ export async function createFloorView(firstCanvas, onPick) {
       rest.style.width = fill - free + "%";
       rest.style.display = inTest ? "" : "none";
       if (inTest) {
-        const [usable, waiting] = store === 2 ? [BLEND, BLEND_WAITS] : [LEMON, LEMON_WAITS];
+        const [usable, waiting] = store === 2 ? [BULK, BULK_WAITS] : [VITAMIN, VITAMIN_WAITS];
         bar.style.background = css(usable);
         rest.style.background = css(waiting);
         bar.style.borderRadius = rest.style.borderRadius = "0";
@@ -447,7 +447,7 @@ export async function createFloorView(firstCanvas, onPick) {
     placeTags();
     drawMoving();
   }
-  /** Blend that has just been released keeps its paler colour for a moment and fades out of it. */
+  /** Bulk that has just been released keeps its paler colour for a moment and fades out of it. */
   const released = new Map(); // per material: { qty, since }
   const FADE = 500;
   function watchReleases(before, state, playing) {
@@ -469,8 +469,8 @@ export async function createFloorView(firstCanvas, onPick) {
   }
   /** What a tank shows as not free. */
   const waitsNow = (m) => (now.quarantine?.[m] ?? 0) + Math.min(now.stock[m], fading(m, performance.now()));
-  const isLemon = (unit) => MATERIALS[unit.j.m].flavour === "Lemon";
-  const packOf = (m) => (m === 0 ? models.pack : models.lemonPack);
+  const isVitamin = (unit) => MATERIALS[unit.j.m].medicine === "Vitamin";
+  const packOf = (m) => (m === 0 ? models.pack : models.vitaminPack);
   function drawMoving() {
     if (!now || hidden) {
       return;
@@ -507,23 +507,23 @@ export async function createFloorView(firstCanvas, onPick) {
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
-      place(isLemon(unit) ? models.lemonBottle : models.bottle, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
+      place(isVitamin(unit) ? models.vitaminVial : models.vial, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
       const { x, y, z } =
         unit.line === 3
           ? benchPack(unit, pos, plant.t)
           : { ...BELT_END, x: BELT_START + (BELT_END.x - BELT_START) * pos };
-      place(isLemon(unit) ? models.lemonPack : models.pack, x, y, z, unit);
+      place(isVitamin(unit) ? models.vitaminPack : models.pack, x, y, z, unit);
     }
     if (stations[1].part && MATERIALS[stations[1].part.j.m].level === 1) {
       const unit = stations[1].part;
       place(
         stations[1].progress < 0.4 && stations[1].state === "Running"
           ? models.empty
-          : isLemon(unit)
-            ? models.lemonBottle
-            : models.bottle,
+          : isVitamin(unit)
+            ? models.vitaminVial
+            : models.vial,
         -1.62 + 1.55 * (stations[1].state === "Running" ? stations[1].progress : 1),
         0.881,
         1.31,
@@ -532,7 +532,7 @@ export async function createFloorView(firstCanvas, onPick) {
     }
     if (stations[2].part && MATERIALS[stations[2].part.j.m].finished) {
       const unit = stations[2].part;
-      place(isLemon(unit) ? models.lemonPack : models.pack, 3.964, 0.88, 1.304, unit);
+      place(isVitamin(unit) ? models.vitaminPack : models.pack, 3.964, 0.88, 1.304, unit);
     }
     if (stations[3]) {
       place(models.bench, BENCH.x, 0.02, BENCH.z, 4);
@@ -605,7 +605,7 @@ export async function createFloorView(firstCanvas, onPick) {
         const working = spot !== "panel" || stations[line].state === "Running";
         const limb = (model, offset, y, angle) =>
           place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
-        limb(models.leg, 0.09, 0.39, swing);
+        limb(models.legs[line], 0.09, 0.39, swing);
         limb(models.arms[line], 0.23, 0.7, (working && raised + reach + scrub) || -swing);
       }
     });
@@ -623,24 +623,33 @@ export async function createFloorView(firstCanvas, onPick) {
     for (const tank of [0, 1]) {
       const x = [-6.38, -4.12][tank];
       const fill = levels(2).map((level) => Math.max(0, Math.min(1, 2 * level - tank)));
-      placeFill(models.juice, models.juiceWait, fill, x, 1.11, -0.95, 12, 1.767);
+      placeFill(models.bulk, models.bulkWait, fill, x, 1.11, -0.95, 12, 1.767);
       placeFill(models.gauge, models.gaugeWait, fill, x, 1.518, 0.053, 12, 1.12);
       if (fill[1] > fill[0]) {
         place(models.waitPlate, x + 0.47, 1.76, -0.09, 12, 1, [0.5, 0, 0]);
       }
-      const spin = stations[0].state === "Running" && !isLemon(stations[0].part) ? stations[0].progress : 0;
+      const spin = stations[0].state === "Running" && !isVitamin(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
+    }
+    const batch = stations[0].part;
+    if (batch && ["Running", "Blocked", "Starved"].includes(stations[0].state)) {
+      // The medicine moves down the first column during the first half of its batch, then down the second.
+      const made = batch.index + (stations[0].state === "Running" ? stations[0].progress : 1) * batch.q;
+      const way = Math.min(1.999, (2 * made) / batch.j.q);
+      const { x, z } = COLUMNS[Math.floor(way)];
+      const y = COLUMN_TOP - 0.12 - (COLUMN_TOP - COLUMN_FOOT - 0.24) * (way % 1);
+      place(isVitamin(batch) ? models.vitaminBand : models.bulkBand, x, y, z, 1);
     }
     const mixed = plant.stock.length > 6;
     if (mixed) {
       const [x, y, z] = [-6.34, 1.13, 0.88];
       place(models.smallTank, x, y, z, storePick(8), 0.86);
       const fill = levels(8).map((level) => Math.min(1, level));
-      placeFill(models.lemonJuice, models.lemonJuiceWait, fill, x, y, z, storePick(8), 0.86);
+      placeFill(models.vitaminBulk, models.vitaminBulkWait, fill, x, y, z, storePick(8), 0.86);
       if (fill[1] > fill[0]) {
         place(models.waitPlate, x + 0.36, y + 0.3, z + 0.67, storePick(8), 0.85, [0.5, 0, 0]);
       }
-      const spin = stations[0].state === "Running" && isLemon(stations[0].part) ? stations[0].progress : 0;
+      const spin = stations[0].state === "Running" && isVitamin(stations[0].part) ? stations[0].progress : 0;
       place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);
     }
     if (motion.dock) {
@@ -656,7 +665,7 @@ export async function createFloorView(firstCanvas, onPick) {
     const cases = mixed
       ? [...places(0, motion.rack[0], 0, 24), ...places(6, motion.rack[6], 24, 24)]
       : places(0, motion.rack[0], 0, 48);
-    const crates = mixed
+    const trays = mixed
       ? [...places(1, plant.stock[1], 0, 16), ...places(7, plant.stock[7], 16, 8)]
       : places(1, plant.stock[1], 0, 24);
     for (const [k, m] of cases) {
@@ -664,18 +673,18 @@ export async function createFloorView(firstCanvas, onPick) {
       const bay = Math.floor((k % 24) / 8);
       const layer = Math.floor((k % 8) / 4);
       place(
-        m === 0 ? models.cases : models.lemonCases,
+        m === 0 ? models.cases : models.vitaminCases,
         BAYS[bay] + (k % 2 ? 0.337 : -0.337),
         0.342 + level * 1.22 + layer * 0.535,
         -3.61 + (k % 4 > 1 ? 0.3 : -0.3),
         storePick(m),
       );
     }
-    for (const [k, m] of crates) {
+    for (const [k, m] of trays) {
       const rack = Math.floor(k / 8);
       const layer = Math.floor((k % 8) / 4);
       place(
-        m === 1 ? models.crate : models.lemonCrate,
+        m === 1 ? models.vialTray : models.vitaminTray,
         1.32 + 1.45 * rack + (k % 2 ? 0.337 : -0.337),
         0.23 + layer * 0.513,
         -0.73 + (k % 4 > 1 ? 0.3 : -0.3),
@@ -695,16 +704,16 @@ export async function createFloorView(firstCanvas, onPick) {
       for (let k = 0; k < loadsOf(5); k++) {
         place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
       }
-      const bottles = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
-      for (let k = 0; k < bottles; k++) {
+      const vials = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
+      for (let k = 0; k < vials; k++) {
         place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
       }
       if (mixed) {
         for (let k = 0; k < loadsOf(9); k++) {
-          place(models.lemonDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
+          place(models.vitaminDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
         }
         for (let k = 0; k < loadsOf(10); k++) {
-          place(models.lemonCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
+          place(models.vitaminCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
         }
       }
     }

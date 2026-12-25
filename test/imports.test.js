@@ -81,7 +81,7 @@ test("each faulty row is rejected with its rule; the good ones stay", () => {
     rows.map((entry) =>
       entry.value ? entry.value.q : entry.skipped ? "skipped" : entry.error.split(" ")[0],
     ),
-    [120, "skipped", "Differs", "Unknown", "Outside", "Citrus", "Unit", "Sales", "Due", 12000],
+    [120, "skipped", "Differs", "Unknown", "Outside", "Antibiotic", "Unit", "Sales", "Due", 12000],
   );
   assert.equal(rows.at(-1).row, 11);
   assert.match(

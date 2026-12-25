@@ -140,7 +140,7 @@ const SETTINGS = [
 ];
 
 /**
- * What differs from the baseline, one text each: "Empty bottle: Buffer instead of Demand". A value that
+ * What differs from the baseline, one text each: "Empty vial: Buffer instead of Demand". A value that
  * only one plan uses belongs to that change, and one that no plan uses, such as a reorder point under
  * another MRP type, is not a difference.
  */

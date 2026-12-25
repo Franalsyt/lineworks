@@ -1,12 +1,13 @@
 import {
   CUSTOMER_NAMES,
   DISPATCH_RULES,
-  FLAVOURS,
   ELEMENT_NAMES,
   LINE_NAMES,
   MATERIALS,
   MATERIAL_CODES,
   MATERIAL_NAMES,
+  MEDICINES,
+  ONE,
   SCENARIO_NAMES,
   UNITS,
   versionText,
@@ -18,7 +19,17 @@ import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
 import { customerName } from "./customers.js";
-import { DAY, DAY_LABELS, STORE_NAMES, clock, duration, oneDecimal, pad2, timestamp } from "./format.js";
+import {
+  DAY,
+  DAY_LABELS,
+  STORE_NAMES,
+  clock,
+  duration,
+  oneDecimal,
+  pad2,
+  timestamp,
+  quantity,
+} from "./format.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
   DIVIDER,
@@ -44,13 +55,13 @@ import { lineStatus, refreshLive } from "./playback.js";
 const KINDS = ["Finished product", "Semi-finished", "Semi-finished"];
 const kindOf = (material) =>
   KINDS[MATERIALS[material].level] ?? (MATERIALS[material].whole ? "Packaging" : "Raw material");
-const CAPACITY_NAMES = ["Warehouse capacity", "Bottle buffer capacity", "Tank capacity", "Store capacity"];
+const CAPACITY_NAMES = ["Warehouse capacity", "Vial buffer capacity", "Tank capacity", "Store capacity"];
 const CAPACITY_STEPS = [10, 60, 20, 100];
 /** The capacity of one store. With two products, the label says whose store it is. */
 const capacityField = (material) =>
   numberField(
     MATERIALS[material].level < 3 && storesOf(2 - MATERIALS[material].level).length > 1
-      ? MATERIALS[material].flavour + " · " + CAPACITY_NAMES[MATERIALS[material].level].toLowerCase()
+      ? MATERIALS[material].medicine + " · " + CAPACITY_NAMES[MATERIALS[material].level].toLowerCase()
       : CAPACITY_NAMES[MATERIALS[material].level],
     "limits." + material,
     UNITS[material],
@@ -61,28 +72,42 @@ const capacityField = (material) =>
     CAPACITY_STEPS[MATERIALS[material].level],
   );
 
-export function materialArt(material) {
-  // Drawn as its orange counterpart, in its own colour.
-  const lemon = MATERIALS[material].flavour === "Lemon";
-  const like = lemon
-    ? MATERIALS.findIndex(
-        ({ level, unit, flavour }) =>
-          flavour === "Orange" && level === MATERIALS[material].level && unit === MATERIALS[material].unit,
-      )
-    : material;
-  const art = drawArt(like);
-  return lemon
-    ? art
-        .replace(/#ffa222|#ffad2e|#fb942e|#f7a940/g, "#f5d90a")
-        .replace(/#ffce80|#f3b869/g, "#f3e08a")
-        .replace("#51baac", "#c9c04a")
-    : art;
-}
+/** Cap and liquid of each medicine in the pictures below. */
+const TINTS = { Antibiotic: ["#f0862e", "#ffc27a"], Vitamin: ["#e0c100", "#fbee8c"] };
 
-function drawArt(material) {
-  const bottle = (x, y, color = "#ffa222") =>
-    `<g transform="translate(${x} ${y})"><rect y="2" x="3" width="6" height="8" fill="${color}"/><path d="M3 8h6l3 5v15q0 2-2 2H2q-2 0-2-2V13Z" fill="${color}" stroke="#71411a" stroke-opacity=".15"/><rect x="2" width="8" height="4" rx="1" fill="#16866d"/><path d="M0 16h12v8H0Z" fill="#fffdf3"/><circle cx="6" cy="20" r="2.5" fill="#ffad2e"/><path d="M2 14v-1l2-3" fill="none" stroke="#fff9" stroke-width="1.5"/></g>`;
-  return `<span class="art"><svg viewBox="0 0 48 48">${material === 0 ? bottle(7, 5) + bottle(18, 3) + bottle(29, 6) + bottle(3, 10) + bottle(15, 9) + bottle(27, 10) + '<path d="m3 25 27 3 12-4v14l-12 5-27-4Z" fill="#e0a45b"/><path d="m3 25 27 3v15L3 39Z" fill="#ffce80"/><circle cx="16" cy="34" r="4.3" fill="#fff8d8"/><circle cx="16" cy="34" r="3" fill="#fb942e"/>' : material === 1 || material === 4 ? '<g transform="scale(1.25)">' + bottle(13, 4, material === 1 ? "#ffa222" : "#b8d5dc") + "</g>" : material === 5 ? '<path fill="#f3b869" d="M5 14 24 6l19 8v22l-19 8-19-8Z"/><path fill="#ffda91" d="m5 14 19-8 19 8-19 8Z"/><path fill="#c58345" d="m24 22 19-8v22l-19 8Z"/><path fill="#fff0bd" d="m15 10 5-2 19 8-5 2Z"/>' : '<g fill="' + (material === 2 ? "#51baac" : "#f7a940") + '"><rect x="9" y="10" width="30" height="28"/><ellipse cx="24" cy="38" rx="15" ry="5"/><ellipse cx="24" cy="10" rx="15" ry="5" fill="#9ac8c7"/><path d="M9 19q15 9 30 0v9q-15 9-30 0Z" fill="#fffaf4"/><circle cx="24" cy="26" r="3" fill="#ffa222"/></g>'}</svg></span>`;
+/** A small picture of a material: pack, vial, tank of bulk, container of broth, empty vial or carton. */
+export function materialArt(material) {
+  const { level, unit, medicine } = MATERIALS[material];
+  const [cap, liquid] = TINTS[medicine] ?? [];
+  const vial = (x, y) =>
+    `<g transform="translate(${x} ${y})">` +
+    '<path d="M3.6 5h4.8v2.8q3.6 1 3.6 4V24q0 2-2 2H2q-2 0-2-2V11.8q0-3 3.6-4Z" fill="#e2f1f6" stroke="#3b6272" stroke-opacity=".3"/>' +
+    (medicine
+      ? `<path d="M.5 19h11v5q0 1.5-1.5 1.5H2Q.5 25.5.5 24Z" fill="${liquid}"/><path d="M.5 13h11v7.5H.5Z" fill="#fff"/><path d="M.5 17.5h11V20H.5Z" fill="${cap}"/><path d="M2.7 2.8h6.6v2.8H2.7Z" fill="#9fb2ba"/><rect x="2.3" width="7.4" height="3.2" rx="1" fill="${cap}"/>`
+      : "") +
+    "</g>";
+  const pictures = {
+    pack: () =>
+      vial(7, 5) +
+      vial(18, 3) +
+      vial(29, 6) +
+      vial(3, 10) +
+      vial(15, 9) +
+      vial(27, 10) +
+      `<path d="m30 28 12-4v14l-12 5Z" fill="#cbdbe3"/><path d="m3 25 27 3v15L3 39Z" fill="#fff"/><path d="m3 34 27 3.5V43L3 39Z" fill="${cap}"/><path d="m30 37.5 12-4.3V38l-12 5Z" fill="${cap}" opacity=".7"/><path d="M12 27.5h2.5v2h2V32h-2v2H12v-2h-2v-2.5h2Z" fill="#16866d"/>`,
+    vial: () => `<g transform="scale(1.35)">${vial(12, 4.5)}</g>`,
+    tank: () =>
+      '<path d="M14 36v7M34 36v7" stroke="#638795" stroke-width="3"/><path d="M10 14q0-8 14-8t14 8v20q0 5-14 5t-14-5Z" fill="#c9d9e0"/><path d="M10 14q0-8 14-8v33q-14 0-14-5Z" fill="#e3edf1"/><rect x="21" y="3" width="6" height="4" rx="1" fill="#638795"/><rect x="17" y="14" width="14" height="19" rx="2" fill="#fff"/>' +
+      `<path d="M17 21h14v10q0 2-2 2H19q-2 0-2-2Z" fill="${cap}"/><path d="M17 21h14v3H17Z" fill="${liquid}"/>`,
+    drum: () =>
+      '<path d="M9 11v27q0 4 15 4t15-4V11Z" fill="#dbe6eb"/><ellipse cx="24" cy="11" rx="15" ry="4.5" fill="#f4f8fa" stroke="#aac7cc"/><ellipse cx="24" cy="10" rx="4" ry="1.6" fill="#638795"/>' +
+      `<path d="M9 19q15 5 30 0v13q-15 5-30 0Z" fill="${liquid}"/><g fill="#fff" stroke="${cap}"><circle cx="18" cy="28" r="2.6"/><circle cx="25" cy="25" r="1.9"/><circle cx="31" cy="29" r="2.3"/><circle cx="24.5" cy="32" r="1.4"/></g>`,
+    carton: () =>
+      '<path d="M5 14 24 6l19 8v22l-19 8-19-8Z" fill="#fff"/><path d="m24 22 19-8v22l-19 8Z" fill="#cbdbe3"/><path d="m5 14 19-8 19 8-19 8Z" fill="#eef4f7" stroke="#cbdbe3"/>' +
+      `<path d="m5 28 19 8v5L5 33Z" fill="${cap}"/><path d="m24 36 19-8v5l-19 8Z" fill="${cap}" opacity=".7"/>`,
+  };
+  const kind = ["pack", "vial", "tank"][level] ?? { L: "drum", vials: "vial", pcs: "carton" }[unit];
+  return `<span class="art"><svg viewBox="0 0 48 48">${pictures[kind]()}</svg></span>`;
 }
 
 export const materialCard = (material, asChoice = false) =>
@@ -149,7 +174,7 @@ export function weekCheck() {
   });
   return (
     table(
-      ["Week", "Need", "Make", "Stock", ...["Blend", "Fill", "Pack", "Hand"].slice(0, lineNames().length)],
+      ["Week", "Need", "Make", "Stock", ...["Purify", "Fill", "Pack", "Hand"].slice(0, lineNames().length)],
       rows,
     ).replace("<table>", '<table class="weeks">') +
     note(
@@ -225,9 +250,9 @@ export function materialTab() {
     html += button(
       "demo",
       ICONS.CirclePlay +
-        (mat.lot === "FX" && mat.size === 1440 ? " Replay 1,440-bottle lot" : " Try a 1,440-bottle lot"),
+        (mat.lot === "FX" && mat.size === 1440 ? " Replay 1,440-vial lot" : " Try a 1,440-vial lot"),
       "trial",
-      "Set FX to 1,440 bottles, run MRP and replay the buildup",
+      "Set FX to 1,440 vials, run MRP and replay the buildup",
     );
   }
   const { finished } = MATERIALS[state.material];
@@ -275,7 +300,7 @@ export function materialTab() {
   if (mat.lot === "FX") {
     html += numberField("Fixed lot size", path + "size", unit, 1, 1, 99999, "", 10);
   } else if (mat.mrp !== "M0" && !(state.draft.quality && MATERIALS[state.material].level === 2 && !bought)) {
-    // Blend has its own limits, those of its tank and batches.
+    // Bulk has its own limits, those of its tank and batches.
     html +=
       pair(
         numberField("Smallest lot", path + "least", unit, 1, 0, 99999, "limits", 10),
@@ -389,12 +414,9 @@ export function materialTab() {
       numberField("Minimum lot", versionPath + ".min", "", 1, 1, 999999),
       numberField("Maximum lot", versionPath + ".max", "", 1, 1, 999999),
     );
-    recipe +=
-      DIVIDER +
-      "<h3>Bill of materials</h3>" +
-      note("Quantity per " + { packs: "pack", btls: "bottle", L: "litre", pcs: "carton" }[unit] + ".");
+    recipe += DIVIDER + "<h3>Bill of materials</h3>" + note("Quantity per " + ONE[unit] + ".");
     if (!version.bom.length) {
-      recipe += note("This operation draws on untracked bulk inputs.");
+      recipe += note("The inputs of this operation are not tracked.");
     }
     recipe += version.bom
       .map((item, k) =>
@@ -473,7 +495,7 @@ export function customerOrders() {
       .sort((a, b) => b.known - a.known || a.d - b.d)
       .map(({ id, known, m, d, q, c }) =>
         tableRow([
-          `<b>${id}</b><br><small>${customers ? customerName({ c }) + ", " + MATERIALS[m].flavour.toLowerCase() : MATERIALS[m].flavour}</small>`,
+          `<b>${id}</b><br><small>${customers ? customerName({ c }) + ", " + MATERIALS[m].medicine.toLowerCase() : MATERIALS[m].medicine}</small>`,
           timestamp(known).slice(0, -3),
           dayCode(d),
           formatNumber(q),
@@ -510,7 +532,7 @@ export function ordersTab() {
       .map((order) =>
         button(
           "edit:" + order.i,
-          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}${customers && order.type === 0 ? " · " + customerName(order) : ""}${order.id ? " · " + order.id : ""}</small></div><div class="right">${formatNumber(order.q)} ${UNITS[order.m]}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
+          `<div><div class="row">${order.type >= 3 ? (order.locked ? ICONS.LockKeyhole : ICONS.LockKeyholeOpen) : ""}${ELEMENT_NAMES[order.type]}</div><small>${MATERIAL_NAMES[order.m]}${customers && order.type === 0 ? " · " + customerName(order) : ""}${order.id ? " · " + order.id : ""}</small></div><div class="right">${quantity(order.m, order.q)}<small>${order.type >= 3 && !order.locked ? "Replan · " : ""}${dayCode(order.d)}</small></div>`,
           "listitem",
         ),
       )
@@ -645,7 +667,7 @@ function customerFields() {
             Object.keys(price)
               .map((m) =>
                 number(
-                  "Price, " + MATERIALS[m].flavour.toLowerCase(),
+                  "Price, " + MATERIALS[m].medicine.toLowerCase(),
                   `customers.${c}.price.${m}`,
                   "€ / pack",
                   0.01,
@@ -810,8 +832,8 @@ export function linesTab() {
           numberField("Crew on site", "plant.crew", "people", 1, 1, 60),
           numberField("Cleaning units", "plant.cleaners", "units", 1, 1, 4),
         ) +
-        FLAVOURS.flatMap((from, a) =>
-          FLAVOURS.flatMap((to, b) =>
+        MEDICINES.flatMap((from, a) =>
+          MEDICINES.flatMap((to, b) =>
             a === b && !quality
               ? []
               : [
@@ -836,19 +858,19 @@ export function linesTab() {
   if (quality && state.line < 2) {
     html += section(
       "quality",
-      state.line ? "Bottle inspection" : "Batches and testing",
+      state.line ? "Vial inspection" : "Batches and testing",
       "ClipboardList",
       state.line
         ? pair(
-            numberField("Rejects one in", "quality.rejectEvery", "bottles", 1, 0, 100000),
+            numberField("Rejects one in", "quality.rejectEvery", "vials", 1, 0, 100000),
             numberField("Component scrap", "quality.allowance", "%", 0.5, 0, 50),
           ) +
             note(
-              "A rejected bottle is made again and uses components and line time twice. 0 means no rejects. With component scrap the plan orders that much more of every component.",
+              "A rejected vial is made again and uses components and line time twice. 0 means no rejects. With component scrap the plan orders that much more of every component.",
             )
         : pair(
-            numberField("Largest batch", "quality.most", "L", 10, 10, 9000, "", 10),
-            numberField("Smallest batch", "quality.least", "L", 10, 10, 9000, "", 10),
+            numberField("Largest batch", "quality.most", "g", 10, 10, 9000, "", 10),
+            numberField("Smallest batch", "quality.least", "g", 10, 10, 9000, "", 10),
           ) +
             pair(
               numberField("Test takes", "quality.hours", "hours", 0.5, 0, 96),
@@ -863,7 +885,7 @@ export function linesTab() {
             ) +
             numberField("Rework takes", "quality.reworkHours", "hours", 0.5, 0, 96) +
             note(
-              "A batch fills a tank under quarantine. A batch larger than the free tank waits on the blender.",
+              "A batch fills a tank under quarantine. A batch larger than the free tank waits on its line.",
             ),
     );
   }
@@ -939,7 +961,7 @@ export function proposalList() {
             "order:" + order.no,
             order.no,
             detail,
-            `${formatNumber(order.q)} ${UNITS[order.m]}<small class="${release < today ? "bad" : ""}">${when}</small>`,
+            `${quantity(order.m, order.q)}<small class="${release < today ? "bad" : ""}">${when}</small>`,
           ) +
           (isManual(order)
             ? button(

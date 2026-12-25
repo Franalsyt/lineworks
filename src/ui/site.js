@@ -2,7 +2,7 @@
 import { compareNearby, nearbyStarts } from "../engine/nearby.js";
 import { VERDICTS } from "../engine/study.js";
 import { playAll } from "./player.js";
-import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
 import { decisionsUntil } from "../engine/prepare.js";
 import { missEffect, whyStopped, withoutMiss } from "../engine/queue.js";
 import { dayCode, formatNumber, pickupsAt, sum } from "../engine/util.js";
@@ -24,7 +24,7 @@ import {
   vehiclesAt,
   wearAt,
 } from "./dock.js";
-import { DAY, clock, money, oneDecimal, percent, shortTime, euroGap } from "./format.js";
+import { clock, money, oneDecimal, percent, shortTime, euroGap, quantity } from "./format.js";
 import { cents, listed, moneyChange } from "./bill.js";
 import { SERVICE_GOALS } from "./metrics.js";
 import { goToTime } from "./playback.js";
@@ -34,9 +34,9 @@ import { saleLink } from "./sale.js";
 import { currentGame, runGame, state } from "./state.js";
 
 const hour = (value) => clock(value * 3600).slice(0, -3);
-const flavour = (m) => MATERIALS[m].flavour;
+const medicine = (m) => MATERIALS[m].medicine;
 const unbroken = (text) => text.replaceAll(" ", "\u00a0");
-const packs = (m) => flavour(m).toLowerCase() + " packs";
+const packs = (m) => medicine(m).toLowerCase() + " packs";
 
 // ---- The sheet "Dock and trucks" ----
 /** The dock in one or two sentences: full or not, and which truck is next. */
@@ -134,7 +134,7 @@ function dockTable() {
       ["Pallet", "Packs", "Order", "Due", "Since"],
       pallets.map(({ m, q, sales, due, since }) =>
         tableRow([
-          flavour(m),
+          medicine(m),
           formatNumber(q),
           sales.map(saleLink).join(", "),
           due < state.day ? `<span class="bad">${dayCode(due)}</span>` : dayCode(due),
@@ -147,7 +147,7 @@ function dockTable() {
 }
 
 const goods = (rest) =>
-  rest.map(({ m, q }) => `${formatNumber(q)} ${UNITS[m]} ${MATERIAL_NAMES[m]}`).join("<br>") || "Empty";
+  rest.map(({ m, q }) => `${quantity(m, q)} ${MATERIAL_NAMES[m]}`).join("<br>") || "Empty";
 
 function vehicleState({ atDoor, moving, wait }) {
   if (moving) {
@@ -200,7 +200,7 @@ function rackTable() {
       ["Rack", "Packs", "Places", "Of these rented"],
       racksAt(state.run, state.time).map(({ m, q, places, rented }) =>
         tableRow([
-          flavour(m),
+          medicine(m),
           q >= places ? `<span class="bad">${formatNumber(q)}</span>` : formatNumber(q),
           formatNumber(places),
           `<span class="rent"><input id="rent${m}" type="number" inputmode="numeric" min="0" max="400" step="1" value="${rented}" aria-label="Rented places for ${packs(m)}">` +
@@ -466,7 +466,7 @@ function choices(kept) {
   const rent = more.map(({ m, rented, add }) => ({ type: "storage", m, q: rented + add }));
   const name = day == null ? "Second truck" : "Second truck on " + dayCode(day);
   const places = more.length
-    ? more.map(({ m, add }) => `+${add} ${flavour(m).toLowerCase()}`).join(", ") + " places"
+    ? more.map(({ m, add }) => `+${add} ${medicine(m).toLowerCase()}`).join(", ") + " places"
     : "More places";
   const allRented = more.length ? null : `All ${MOST_PLACES} places of both racks are rented already.`;
   const none = "No working day is left for a second truck.";

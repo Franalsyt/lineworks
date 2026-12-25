@@ -1,5 +1,5 @@
-// Scenario 8, "Plan the month": customers who order late, a bottle supplier who stops for days, and what
-// a rule for bottles does about it.
+// Scenario 8, "Plan the month": customers who order late, a vial supplier who stops for days, and what
+// a rule for vials does about it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SCENARIO_NAMES } from "../src/engine/catalog.js";
@@ -11,10 +11,10 @@ import { SERVICE_GOALS } from "../src/ui/metrics.js";
 import { checkConfig } from "../src/ui/savefile.js";
 import { DAY, checkRun } from "./checks.js";
 
-const BOTTLES = 4;
+const VIALS = 4;
 const play = (change = () => {}) => {
   const config = createScenario(8);
-  change(config.mats[BOTTLES]);
+  change(config.mats[VIALS]);
   const run = runFactory(prepareConfig(config));
   checkRun(run, () => run.config);
   return run;
@@ -36,8 +36,8 @@ test("the plan has a forecast and no customer order, and the world is future 1",
   // The reservation and the fixed receipts are those of the scenario before.
   const others = (list) => list.filter(({ type }) => type > 1).map(({ id: _id, ...line }) => line);
   assert.deepEqual(others(orders), others(createScenario(7).orders));
-  const bottles = total(forecast, ({ m, q }) => q * mats[m].versions[0].bom[0].q);
-  assert.equal(bottles, 19846);
+  const vials = total(forecast, ({ m, q }) => q * mats[m].versions[0].bom[0].q);
+  assert.equal(vials, 19846);
   assert.deepEqual(site.repair.after, [0, 0, 0, 0], "breakdowns come from the world only");
   assert.deepEqual(
     [0, 6].map((m) => [mats[m].back, mats[m].ahead]),

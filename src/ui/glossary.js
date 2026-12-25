@@ -328,6 +328,28 @@ const WORDS = [
     "batches|batch",
     "A quantity made together, with its own number, so it can be tested and traced.",
   ],
+  // The process of this plant.
+  [
+    "Fermentation",
+    "fermentation",
+    "Microbes grow in a tank and make the medicine, as yeast makes the alcohol in beer.",
+  ],
+  [
+    "Broth",
+    "broth",
+    "The liquid at the end of a fermentation: the medicine, the microbes and what is left of their food.",
+  ],
+  [
+    "Purification",
+    "purification",
+    "Takes the medicine out of the broth. The liquid runs through columns whose filling holds one substance back and lets the others pass.",
+  ],
+  ["Bulk", "bulk", "The pure medicine before it is filled into vials. Here it is counted in grams."],
+  [
+    "Quarantine",
+    "quarantine",
+    "Stock is kept apart until its test is over. In SAP that is quality inspection stock.",
+  ],
   ["Inspection lot", "inspection lot", "The record of a quality test. The batch waits until it is decided."],
   ["Usage decision", "usage decision", "The result of a quality test: release, rework or scrap."],
   [

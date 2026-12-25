@@ -2,7 +2,7 @@ import { MATERIALS } from "./catalog.js";
 import { orderStatus } from "./prepare.js";
 import { sum } from "./util.js";
 
-const LEVELS = ["Packs", "Bottles", "Blend", "Bought"];
+const LEVELS = ["Packs", "Vials", "Bulk", "Bought"];
 
 /**
  * All orders at `time` that work for one customer order, by step of the recipe: { name, list: [{ order,

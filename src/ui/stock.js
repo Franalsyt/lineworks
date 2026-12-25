@@ -4,13 +4,13 @@ import { manualIssues } from "../engine/reservations.js";
 import { minus, round6, sum } from "../engine/util.js";
 import { packsAway } from "./dock.js";
 
-/** In quality inspection: opening stock that is not released yet, and blend in its test. */
+/** In quality inspection: opening stock that is not released yet, and bulk in its test. */
 function inQuality(run, m, time) {
   const released = sum(run.des.events, ({ t, q, why, m: material }) =>
     material === m && why === "Quality release" && t <= time ? q : 0,
   );
-  const blend = run.des.at(time).quarantine?.[m] ?? 0;
-  return round6(Math.max(0, minus(run.config.mats[m].quality, released)) + blend);
+  const bulk = run.des.at(time).quarantine?.[m] ?? 0;
+  return round6(Math.max(0, minus(run.config.mats[m].quality, released)) + bulk);
 }
 
 /**

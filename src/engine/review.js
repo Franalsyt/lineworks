@@ -130,7 +130,7 @@ export function worldCode({ world, site }) {
 /**
  * One finished run with a site in plain numbers, small enough to keep many of them.
  * value: material on the site, average of the 28 evenings = bought + process + packs
- * cost: the total of costs.js plus `lines.used`, the blend, bottles and packs that the plan took out of
+ * cost: the total of costs.js plus `lines.used`, the bulk, vials and packs that the plan took out of
  *   the stores and did not put back. Without it a plan that ends with empty stores would look cheap.
  * hours: what the lines lost, next to the causes and never added to them. world: see worldCode().
  */

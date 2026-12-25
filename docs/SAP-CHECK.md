@@ -152,7 +152,7 @@ Management*, course version 12. It covers master data and scheduling, not financ
 | # | Point | Result | Page |
 |---|---|---|---|
 | 70 | Finished products (FERT) are made, never ordered by purchasing | **Fixed**: the game let you buy packs. | 29 |
-| 71 | Raw materials (ROH) are always bought | **Fixed**: the game let you make concentrate. | 29 |
+| 71 | Raw materials (ROH) are always bought | **Fixed**: the game let you make the broth, which it only buys. | 29 |
 | 72 | Semifinished products (HALB) can be made or bought | **Confirmed**. | 29 |
 | 73 | What is made in-house has procurement type E or X | **Confirmed**. | 12 |
 | 74 | The material master is divided into views and tables | **Fixed**: "Master data" shows the views with table and field. | 24–26 |

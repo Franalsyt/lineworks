@@ -57,7 +57,7 @@ test("no line, person or cleaning unit is used twice at the same moment", () => 
   checkResources(sequence, scarce().plant);
 });
 
-test("a line is cleaned exactly when the flavour changes", () => {
+test("a line is cleaned exactly when the medicine changes", () => {
   const config = scarce();
   const { des, orders } = runFactory(config);
   des.periods.forEach((list, line) => {
@@ -66,10 +66,10 @@ test("a line is cleaned exactly when the flavour changes", () => {
     for (const period of list) {
       if (!period.job || !["Cleaning", "Setup", "Running"].includes(period.state)) continue;
       if (period.job !== job) {
-        const { flavour } = MATERIALS[orders[period.job - 1].m];
-        const changed = last && last !== flavour && line < 3;
+        const { medicine } = MATERIALS[orders[period.job - 1].m];
+        const changed = last && last !== medicine && line < 3;
         assert.equal(period.state === "Cleaning", !!changed, `line ${line} at ${period.a}`);
-        last = flavour;
+        last = medicine;
         job = period.job;
       }
     }
@@ -112,9 +112,9 @@ test("the player's sequence is followed, and other line gets the job", () => {
 test("impossible sequences are refused", () => {
   const config = scarce();
   const orders = runFactory(config).orders;
-  const bottles = orders.find((order) => order.m === 1 && order.startAt > TEN).no;
+  const vials = orders.find((order) => order.m === 1 && order.startAt > TEN).no;
   const decide = (decision) => () => runFactory(config, { decisions: [{ t: TEN, ...decision }] });
-  assert.throws(decide({ type: "sequence", line: 3, orders: [bottles] }), /cannot make/);
+  assert.throws(decide({ type: "sequence", line: 3, orders: [vials] }), /cannot make/);
   assert.throws(decide({ type: "sequence", line: 9, orders: [] }), /no such line/);
   assert.throws(decide({ type: "sequence", line: 1, orders: ["X"] }), /no work left/);
   assert.throws(decide({ type: "dispatch", rule: "toString" }), /Unknown rule/);

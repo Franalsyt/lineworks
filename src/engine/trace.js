@@ -35,15 +35,15 @@ function lastBuyer(trucks, { m, lot, index, t }) {
 }
 
 /**
- * Where a batch of blend went, up to `time`: the bottles filled from it, the packs that hold one
- * of those bottles, and the customer orders those packs were shipped for.
+ * Where a batch of bulk went, up to `time`: the vials filled from it, the packs that hold one
+ * of those vials, and the customer orders those packs were shipped for.
  *
  * run: a result of runFactory. id: the batch, as the id of its order.
- * Returns { filled, rejected, bottles, packs, sales, inStock }:
- *   bottles, packs: [{ no, q }], per order, how many units hold something of the batch
+ * Returns { filled, rejected, vials, packs, sales, inStock }:
+ *   vials, packs: [{ no, q }], per order, how many units hold something of the batch
  *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment. With a site also
  *     road, those of them that have not arrived, and arrive, when the last truck is at the customer
- *   inStock: packs with this blend that have not left yet
+ *   inStock: packs with this bulk that have not left yet
  *   returned: with a site, packs that customers sent back and that are in the rack again. They count
  *     as stock, not as sold, until they leave once more.
  */
@@ -67,12 +67,12 @@ export function traceBatch(run, id, time = Infinity) {
     }
     return { found, rejected, list: [...perOrder].map(([no, q]) => ({ no, q })) };
   };
-  const { flavour } = MATERIALS[batch.m];
+  const { medicine } = MATERIALS[batch.m];
   const made = (level) =>
-    run.des.units.findIndex((_, m) => MATERIALS[m].level === level && MATERIALS[m].flavour === flavour);
-  const [bottle, pack] = [made(1), made(0)];
-  const bottles = follow(bottle, (input) => input.m === batch.m && input.lot === id);
-  const packs = follow(pack, (input) => input.m === bottle && bottles.found.share(input) > EPS);
+    run.des.units.findIndex((_, m) => MATERIALS[m].level === level && MATERIALS[m].medicine === medicine);
+  const [vial, pack] = [made(1), made(0)];
+  const vials = follow(vial, (input) => input.m === batch.m && input.lot === id);
+  const packs = follow(pack, (input) => input.m === vial && vials.found.share(input) > EPS);
   const sales = new Map();
   for (const truck of trucks) {
     if (truck.kind !== "Outbound" || truck.t > time) {
@@ -104,9 +104,9 @@ export function traceBatch(run, id, time = Infinity) {
   }
   const total = (list) => round6(list.reduce((sum, { q }) => sum + q, 0));
   return {
-    filled: total(bottles.list),
-    rejected: bottles.rejected,
-    bottles: bottles.list,
+    filled: total(vials.list),
+    rejected: vials.rejected,
+    vials: vials.list,
     packs: packs.list,
     sales: [...sales.values()].filter(({ q }) => q > EPS),
     inStock: round6(total(packs.list) - total([...sales.values()])),

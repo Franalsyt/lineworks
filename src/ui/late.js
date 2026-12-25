@@ -17,8 +17,8 @@ export function makerOf(sale, run) {
 
 const LOST = {
   Blocked: (name, hours, m, site) => {
-    const { finished, store, flavour } = MATERIALS[m];
-    const rack = site ? flavour.toLowerCase() + " rack" : "warehouse";
+    const { finished, store, medicine } = MATERIALS[m];
+    const rack = site ? medicine.toLowerCase() + " rack" : "warehouse";
     return `${name} blocked ${hours} h, ${finished ? rack : store.toLowerCase()} full`;
   },
   Starved: (name, hours, m) => `${name} waited ${hours} h for ${MATERIAL_NAMES[m]}`,

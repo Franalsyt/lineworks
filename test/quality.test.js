@@ -67,8 +67,8 @@ function reconcile(run, config) {
   for (const job of run.orders.filter((order) => order.ops && order.posted)) {
     assert.ok(job.posted <= job.q + 1e-6);
   }
-  const bottles = run.orders.filter((order) => MATERIALS[order.m].level === 1 && order.issued);
-  const rejected = bottles.reduce((sum, job) => sum + (job.rejected ?? 0), 0);
+  const vials = run.orders.filter((order) => MATERIALS[order.m].level === 1 && order.issued);
+  const rejected = vials.reduce((sum, job) => sum + (job.rejected ?? 0), 0);
   assert.equal(rejected, run.kpi.rejected);
 }
 
@@ -199,7 +199,7 @@ test("a batch is traced through its packs to named customer orders", () => {
   const shipped = new Map();
   for (const batch of run.batches.filter((one) => one.m === 2 && one.state === "Released")) {
     const trace = traceBatch(run, batch.id);
-    // By hand, the slow way: every shipped pack with a bottle that has blend of this batch.
+    // By hand, the slow way: every shipped pack with a vial that has bulk of this batch.
     const holds = (list, lot, index, test) =>
       list
         .find(
@@ -211,16 +211,11 @@ test("a batch is traced through its packs to named customer orders", () => {
       for (const item of truck.items.filter((one) => one.m === 0)) {
         for (const input of item.src) {
           for (let k = 0; k < input.q && shipped.size < 3; k++) {
-            const hit = holds(run.des.units[0], input.lot, input.index + k, (bottles) => {
-              if (bottles.m !== 1) return false;
-              for (let n = 0; n < bottles.q; n++) {
+            const hit = holds(run.des.units[0], input.lot, input.index + k, (vials) => {
+              if (vials.m !== 1) return false;
+              for (let n = 0; n < vials.q; n++) {
                 if (
-                  holds(
-                    run.des.units[1],
-                    bottles.lot,
-                    bottles.index + n,
-                    (i) => i.m === 2 && i.lot === batch.id,
-                  )
+                  holds(run.des.units[1], vials.lot, vials.index + n, (i) => i.m === 2 && i.lot === batch.id)
                 ) {
                   return true;
                 }
@@ -285,7 +280,7 @@ test("two half-filled batches never lock the tank", () => {
   const config = plantWith((c) => (c.quality.onFail = "Scrap"));
   for (const [t, rule] of [
     [4 * DAY + 10 * HOUR, "short"],
-    [TEN, "lemon"],
+    [TEN, "vitamin"],
   ]) {
     const run = runFactory(config, { decisions: [{ t, type: "dispatch", rule }] });
     assert.ok(lastWork(run) > 25, rule + " stops on day " + lastWork(run));
@@ -309,7 +304,7 @@ test("the morning check respects the master schedule and does not repeat invalid
   assert.ok(invalid.plan.filter((order) => order.invalid).length < 20);
 });
 
-test("a wait after blending does not hold back the next batch", () => {
+test("a wait after purification does not hold back the next batch", () => {
   const wait = runFactory(plantWith((c) => (c.mats[2].versions[0].ops[0].wait = 0.25)));
   assert.ok(wait.kpi.service > 85, "service " + wait.kpi.service);
 });
@@ -340,21 +335,21 @@ test("a shorter wait in the middle of a batch does not lock the tank", () => {
 });
 
 test("a product that could not be made yet is ordered in full once its version is valid", () => {
-  const lemon = (sales, change) =>
+  const vitamin = (sales, change) =>
     plantWith((c) => {
       c.orders = c.orders.filter((line) => line.m !== 6);
       sales.forEach(([d, q]) => c.orders.push({ type: 0, m: 6, d, q, locked: true }));
       change(c.mats[6]);
       prepareConfig(c);
     });
-  const late = runFactory(lemon([[5, 200]], (mat) => (mat.versions[0].from = 8)));
+  const late = runFactory(vitamin([[5, 200]], (mat) => (mat.versions[0].from = 8)));
   assert.equal(late.sales.find((sale) => sale.m === 6).left, 0);
   const weeks = { mrp: "M0", weeks: [200, 0, 0, 0] };
-  const master = lemon([[9, 200]], (mat) => Object.assign(mat, weeks, { versions: mat.versions }));
+  const master = vitamin([[9, 200]], (mat) => Object.assign(mat, weeks, { versions: mat.versions }));
   master.mats[6].versions[0].from = 5;
   assert.equal(runFactory(master).sales.find((sale) => sale.m === 6).left, 0);
   const small = runFactory(
-    lemon(
+    vitamin(
       [
         [5, 70],
         [9, 90],

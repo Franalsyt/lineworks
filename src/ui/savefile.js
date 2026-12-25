@@ -33,6 +33,8 @@ const WORDS = [
   "Ask",
 ];
 const BATCH_ACTIONS = ["hold", "release", "rework", "scrap"];
+/** Two rules had other names while the plant bottled citrus drinks. */
+const RENAMED_RULES = { orange: "antibiotic", lemon: "vitamin" };
 const CODE = /^[A-Z0-9-]{1,24}$/;
 
 const assertValid = (ok) => {
@@ -99,6 +101,9 @@ export function unpackGames(saved) {
   const decision = (index) => {
     if (!decisions.has(index)) {
       const value = entry(index);
+      if (Object.hasOwn(RENAMED_RULES, value.rule)) {
+        value.rule = RENAMED_RULES[value.rule];
+      }
       checkDecision(value);
       decisions.set(index, value.type === "replan" ? { ...value, config: config(value.config) } : value);
     }
@@ -218,7 +223,7 @@ function checkQuality(quality) {
   const { most, least, hours, failEvery, onFail, reworkHours, rejectEvery, allowance } = quality;
   assertValid([most, least, failEvery, rejectEvery].every(Number.isInteger));
   assertValid(least >= 1 && most >= least && failEvery >= 0);
-  assertValid(rejectEvery === 0 || rejectEvery >= 2); // else no bottle would ever be good
+  assertValid(rejectEvery === 0 || rejectEvery >= 2); // else no vial would ever be good
   assertValid([hours, reworkHours, allowance].every((n) => Number.isFinite(n) && n >= 0));
   assertValid(["Rework", "Scrap", "Ask"].includes(onFail));
 }

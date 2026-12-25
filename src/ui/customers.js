@@ -13,7 +13,7 @@ export const customerName = ({ c = 0 }) => CUSTOMER_NAMES[c];
 const TURNS = ["First", "Second", "Third"];
 const euros = (value) => "€" + (Number.isInteger(value) ? value : value.toFixed(2));
 
-/** "Supermarket, then Cafés and Wholesaler", or null if all have the same turn. */
+/** "Hospital group, then Clinics and Wholesaler", or null if all have the same turn. */
 export function turnText({ rank }) {
   const turns = [1, 2, 3]
     .map((turn) => CUSTOMER_NAMES.filter((_, c) => rank[c] === turn).join(" and "))
@@ -54,7 +54,9 @@ export function customerSheet() {
               formatNumber(packs),
               money(sales) + change(c, "revenue", money),
               Object.entries(price)
-                .map(([m, amount]) => `${euros(amount)} <small>${MATERIALS[m].flavour.toLowerCase()}</small>`)
+                .map(
+                  ([m, amount]) => `${euros(amount)} <small>${MATERIALS[m].medicine.toLowerCase()}</small>`,
+                )
                 .join("<br>"),
               `${euros(fee)} <small>a day</small><br>${euros(missing)} <small>if missing</small>`,
             ]);

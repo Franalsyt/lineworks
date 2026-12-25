@@ -1,4 +1,4 @@
-import { ELEMENT_NAMES, LINE_NAMES, MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import { MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
@@ -11,7 +11,7 @@ import { accountDialog } from "./accounting.js";
 import { masterChange, refreshMaster } from "./master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
-import { DAY, DAY_LABELS, money, signedMoney } from "./format.js";
+import { DAY, money, signedMoney } from "./format.js";
 import {
   adoptGame,
   currentGame,

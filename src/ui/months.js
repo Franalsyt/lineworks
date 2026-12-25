@@ -24,9 +24,9 @@ import { state } from "./state.js";
 let first = null; // month 1 as the player has changed it here; it is in no plan before it is published
 
 const FIELDS = [
-  ["volume", "Customers buy (bottles)", 0, 200000, 100],
-  ["make", "Make (bottles)", 0, 200000, 100],
-  ["mix", "Orange (%)", 0, 100, 1],
+  ["volume", "Customers buy (vials)", 0, 200000, 100],
+  ["make", "Make (vials)", 0, 200000, 100],
+  ["mix", "Antibiotic (%)", 0, 100, 1],
   ["hours", "Hours a day", 1, 24, 0.5],
   ["crew", "Crew", 1, 60, 1],
 ];
@@ -61,7 +61,7 @@ function results(months) {
     line("Power", ({ weeks }) => share(most(weeks, ({ power }) => power))),
     line("Materials to buy", ({ spend }) => money(spend)),
     ...products.map((m) =>
-      line(MATERIALS[m].flavour + " packs left at the end", ({ end }) => formatNumber(end[m])),
+      line(MATERIALS[m].medicine + " packs left at the end", ({ end }) => formatNumber(end[m])),
     ),
   ];
 }
@@ -112,7 +112,7 @@ function debtText() {
     .rows.filter(({ day }) => day === 27)
     .map(({ m, opening, good }) => [m, minus(opening, good)])
     .filter(([, packs]) => packs > 0)
-    .map(([m, packs]) => `${formatNumber(packs)} ${MATERIALS[m].flavour.toLowerCase()}`);
+    .map(([m, packs]) => `${formatNumber(packs)} ${MATERIALS[m].medicine.toLowerCase()}`);
   return short.length
     ? note(`This run ends ${short.join(" and ")} packs below the plan. Month 2 has to make them too.`)
     : "";
@@ -188,9 +188,9 @@ function exportMonths() {
   downloadTable("Lineworks-months.csv", [
     [
       "Month",
-      "Bottles expected",
-      "Bottles to make",
-      "Orange %",
+      "Vials expected",
+      "Vials to make",
+      "Antibiotic %",
       "Hours a day",
       "Crew",
       "Highest load",

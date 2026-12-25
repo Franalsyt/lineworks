@@ -22,8 +22,8 @@ export function* comparePlans({ opening, decisions }, time, tries = 14) {
   const play = (extra) => runFactory(opening, { decisions: [...decisions, ...extra] });
   const plans = [];
   for (const rule of Object.keys(DISPATCH_RULES)) {
-    if (opening.mats.length < 7 && ["campaign", "orange", "lemon"].includes(rule)) {
-      continue; // one flavour only
+    if (opening.mats.length < 7 && ["campaign", "antibiotic", "vitamin"].includes(rule)) {
+      continue; // one medicine only
     }
     const extra = [{ t: time, type: "dispatch", rule }];
     const plan = { name: DISPATCH_RULES[rule], decisions: extra, run: play(extra) };
@@ -53,7 +53,7 @@ export function* comparePlans({ opening, decisions }, time, tries = 14) {
 }
 
 /**
- * All open work for the sale with the most late packs: blend, bottles and packs together, or only
+ * All open work for the sale with the most late packs: bulk, vials and packs together, or only
  * the packs, on their own line or on the other one that can make them.
  */
 function nextMove({ run }, time, tried) {

@@ -213,14 +213,14 @@ export function goalDialog(reached = false) {
   const briefs = [
     "Explore all planning rules with four weeks of customer demand.",
     "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
-    "The regular bottle supplier is five days late. Find a new source or change your buffer.",
+    "The regular vial supplier is five days late. Find a new source or change your buffer.",
     "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the routing.",
-    "Lemon four-packs use the same empty bottles and the same three lines as the orange six-packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
-    "Five people cannot run every line at once, and each change of flavour needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
-    "Every batch of blend waits for a test in its tank, and one in five fails. One bottle in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
+    "Vitamin packs use the same empty vials and the same three lines as the antibiotic packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
+    "Five people cannot run every line at once, and each change of medicine needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
+    "Every batch of bulk waits in its tank for a test, and one in five fails. One vial in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
     "On D10 and D11 the customer truck does not come. Find out what stops next, and what helps more: a second truck or more storage?",
-    "Customers order a few days ahead, and the supplier of empty bottles stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
-    "The month of the last scenario, now with three customers. The supermarket fines every late pack, cafés pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Watch the margin, and check whether the order of customers matters more than having enough bottles.",
+    "Customers order a few days ahead, and the supplier of empty vials stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
+    "The month of the last scenario, now with three customers. The hospital group fines every late pack, the clinics pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Watch the margin, and check whether the order of customers matters more than having enough vials.",
   ];
   openDialog(
     (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
@@ -268,7 +268,7 @@ export function scenarioDialog() {
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the bottle supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +
@@ -283,7 +283,7 @@ export function scenarioDialog() {
 export function welcomeDialog() {
   openDialog(
     "Welcome to Lineworks",
-    "<p>You plan a bottling plant for 28 days. Ship orders on time, without buying or storing too much.</p>" +
+    "<p>You plan a medicine plant for 28 days. It purifies the broth of a fermentation, fills the medicine into vials and packs them for hospitals. Ship orders on time, without buying or storing too much.</p>" +
       "<p>The plan is already calculated. Play shows it happening.</p>" +
       `<div class="actions first">${button("help", "How it works", "link")}${button("demo", "Try a first experiment", "secondary")}${button("watchPlant", ICONS.Play + " Watch the plant", "primary")}</div>`,
     "welcome",
@@ -294,7 +294,7 @@ const SITE_HELP = `
  <h3>Run the dock</h3><p>Packs go from the rack to the dock, onto a truck, over the road and to the customer. An order is on time when it arrives, not when it leaves. If a truck stays away, the dock fills, then the rack, then packing and filling stop. Dock and trucks in Schedule shows where the packs are. There you book a second truck, rent places or plan a service. Second truck or more storage plays the choices side by side from the clock position; decide soon after the first truck is missing. Select a red stop on the board to see why the line stands still, and what a missed truck changed. What the 28 days cost shows where the money goes.</p>`;
 
 const WORLD_HELP = `
- <h3>Compare plans over many futures</h3><p>In Plan the month, customers order late, suppliers stop, a line breaks down and a truck stays away. All of it is drawn from the number of the future: the same number gives the same future to every plan. One future can be luck, so Compare plays your plans in 10, 20 or 30 of them and says whether the difference is clear. Answers belong to this world: with shorter or rarer stops the buffer on bottles is often no longer clearly better. The month plan on the Orders tab checks six months against lines, people and power without a run. In the figures of the 28 days you look back from the end; the plant and the lists only show what is known at the clock.</p>`;
+ <h3>Compare plans over many futures</h3><p>In Plan the month, customers order late, suppliers stop, a line breaks down and a truck stays away. All of it is drawn from the number of the future: the same number gives the same future to every plan. One future can be luck, so Compare plays your plans in 10, 20 or 30 of them and says whether the difference is clear. Answers belong to this world: with shorter or rarer stops the buffer on vials is often no longer clearly better. The month plan on the Orders tab checks six months against lines, people and power without a run. In the figures of the 28 days you look back from the end; the plant and the lists only show what is known at the clock.</p>`;
 
 const SITE_RULES =
   "Forklifts move one pallet at a time, and only while the dock is open. Trucks come and leave at fixed hours and take the orders due first. A delivery stays on its truck in the yard until its store has room. Some lines stop for repair after a number of running hours; a planned service starts the count again. A line without enough power waits. Trucks, dock, power and prices are set on the Lines tab.";
@@ -302,22 +302,23 @@ const SITE_RULES =
 export function helpDialog() {
   openDialog(
     "Playing Lineworks",
-    `<p>You run a citrus bottling plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
+    `<p>You run a medicine plant for 28 days. Keep orders on time while limiting backlog, excess stock and purchasing spend.</p>
+ <h3>What the plant makes</h3><p>Microbes make the medicine in a fermentation elsewhere. The broth arrives here, and purification takes the medicine out of it: 4 g from each litre. This bulk is tested, filled into vials of half a gram and packed.</p>
  <h3>Find an SAP function</h3><p>The list shows what each function does and takes you to its place on the screen.</p>${button("wiki", ICONS.BookOpen + " SAP functions", "secondary")}
- <h3>Try a first experiment</h3><p>${state.scene ? "In the Sandbox, on Filled bottle, select Try a 1,440-bottle lot." : "Fill bottles in lots of 1,440."} Watch the output belt fill behind the bottle rack. The replay pauses at the first filler blockage. Increase Bottle buffer capacity, run MRP again and compare the same instant.</p>${state.scene ? "" : button("demo", ICONS.CirclePlay + " Try a first experiment", "secondary")}
- <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show blending, filling and packing, and hand packing where there is one. Green means running, red blocked, gold waiting for stock, grey blue setup, blue cleaning, and purple no crew or no cleaning unit. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
+ <h3>Try a first experiment</h3><p>${state.scene ? "In the Sandbox, on Antibiotic vial, select Try a 1,440-vial lot." : "Fill vials in lots of 1,440."} Watch the output belt fill behind the vial rack. The replay pauses at the first filler blockage. Increase Vial buffer capacity, run MRP again and compare the same instant.</p>${state.scene ? "" : button("demo", ICONS.CirclePlay + " Try a first experiment", "secondary")}
+ <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show purification, filling and packing, and hand packing where there is one. Green means running, red blocked, gold waiting for stock, grey blue setup, blue cleaning, and purple no crew or no cleaning unit. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
  <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is in progress, and red ones arrive late. Click a card to open its order.</p>
  <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
  <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Schedule the lines</h3><p>The board in Schedule shows what each line does. Move a job or change the rule: you see which customer orders get better or worse, and why, before you apply it. Compare plans plays several rules and a short search.</p>
- <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the batches of blend. Hold one and the filler waits once the released blend runs out. Where it went shows the bottles, packs and customer orders that hold its blend. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}${state.config.world ? WORLD_HELP : ""}
+ <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the bulk batches. Hold one and the filler waits once the released bulk runs out. Where it went shows the vials, packs and customer orders that hold its bulk. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}${state.config.world ? WORLD_HELP : ""}
  <h3>Change the inputs</h3><p>Select the material at the top of the desk. Change stock, recipes, version or suppliers. Orders edits demand and fixed receipts. Lines controls shifts and outages. Run MRP applies edits to the full 28 days. Saved runs stay in this browser when local storage is available.</p>` +
       section(
         "rules",
         "Simulation rules",
         "BookOpen",
-        `<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With two flavours there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other flavour, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, blend stays in quarantine until its test is over, and rejected bottles are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. ${state.config.site ? SITE_RULES : "Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock."} Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>The three lines default to blend, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 bottles and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Blend transfers use up to 10 L. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving bottle or pack for its order and inputs. Items without a BOM use untracked bulk inputs.</p>`,
+        `<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With both medicines there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other medicine, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, bulk stays in quarantine until its test is over, and rejected vials are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. ${state.config.site ? SITE_RULES : "Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock."} Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>By default the three lines purify, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 vials and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Bulk moves in transfers of up to 10 g. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving vial or pack for its order and inputs. Items without a BOM use inputs that are not tracked.</p>`,
       ) +
       dialogActions(""),
   );
@@ -414,7 +415,7 @@ function demandPane(order) {
       piece.kind +
         (piece.id ? " " + saleLink(piece.id) : "") +
         (piece.id && piece.d != null ? " · " + dayCode(piece.d) : ""),
-      formatNumber(piece.q) + " " + UNITS[order.m],
+      quantity(order.m, piece.q),
     ),
   );
   const isThere = ({ id }) => run.orders.some((job) => job.no === id && orderStatus(job, time));
@@ -469,7 +470,7 @@ export function orderDialog(no) {
   const late = lateText(order, time, !!state.config.world);
   const done = order.finishAt != null && order.finishAt <= time;
   const placed = order.placed != null && order.placed <= time;
-  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + formatNumber(order.q) + unit + "</p>";
+  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + quantity(order.m, order.q) + "</p>";
   html += late ? '<p class="blocked-text">' + late + "</p>" : "";
   const gap = order.ops || done ? null : gapSince(state.run, order.m, order.vendor ?? 0, time);
   if (gap != null) {
@@ -522,13 +523,7 @@ export function orderDialog(no) {
         .map((item) =>
           button(
             "ledger:" + item.m,
-            "<span>" +
-              MATERIAL_NAMES[item.m] +
-              "</span><span>" +
-              formatNumber(item.q) +
-              " " +
-              UNITS[item.m] +
-              "</span>",
+            "<span>" + MATERIAL_NAMES[item.m] + "</span><span>" + quantity(item.m, item.q) + "</span>",
             "listitem",
           ),
         )
@@ -544,9 +539,7 @@ export function orderDialog(no) {
       "First starved on " +
         dayCode(order.shortage.d) +
         " by a shortage of " +
-        formatNumber(order.shortage.q) +
-        " " +
-        UNITS[order.shortage.m] +
+        quantity(order.shortage.m, order.shortage.q) +
         " of " +
         MATERIAL_NAMES[order.shortage.m] +
         ".",
@@ -559,9 +552,7 @@ export function orderDialog(no) {
     html += note("Review the selected production version or supplier validity.");
   }
   if (order.closedFrom && order.closedFrom !== order.q) {
-    html += note(
-      "Closed early. It was planned for " + formatNumber(order.closedFrom) + " " + UNITS[order.m] + ".",
-    );
+    html += note("Closed early. It was planned for " + quantity(order.m, order.closedFrom) + ".");
   }
   if (["Running", "Put aside"].includes(status) && order.ops.length === 1 && !isClosed(order)) {
     html +=
@@ -627,7 +618,7 @@ export function componentList(inputs) {
         .map((input) =>
           button(
             "from:" + input.m + ":" + input.lot + ":" + input.index,
-            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + state.run.orderNo(input.lot) : "Opening stock"} · ${MATERIALS[input.m].belt ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${formatNumber(input.q)} ${UNITS[input.m]}</b>`,
+            `<div>${MATERIAL_NAMES[input.m]}<small>${input.lot ? "Order " + state.run.orderNo(input.lot) : "Opening stock"} · ${MATERIALS[input.m].belt ? "unit " + formatNumber(input.index + 1) : "offset " + formatNumber(input.index)}</small></div><b>${quantity(input.m, input.q)}</b>`,
             "listitem",
           ),
         )
@@ -678,7 +669,7 @@ export const movementLabel = (movement) =>
   movement.why === "Component issue"
     ? "Issued to " + movement.ref.replace("Order", "order")
     : movement.quarantined || movement.rejected
-      ? `${movement.why} · ${formatNumber(Math.abs(movement.quarantined ?? movement.rejected))} ${UNITS[movement.m]} · ${movement.ref}`
+      ? `${movement.why} · ${quantity(movement.m, Math.abs(movement.quarantined ?? movement.rejected))} · ${movement.ref}`
       : movement.why + (movement.ref ? " · " + movement.ref : "");
 
 export function movementList(movements) {
@@ -691,9 +682,7 @@ export function movementList(movements) {
             MATERIAL_NAMES[movement.m] +
             " · " +
             (movement.q > 0 ? "+" : "") +
-            formatNumber(movement.q) +
-            " " +
-            UNITS[movement.m] +
+            quantity(movement.m, movement.q) +
             "<small>" +
             movementLabel(movement) +
             "</small></div><small>" +
@@ -746,17 +735,17 @@ export function storeDialog(store) {
   const { site } = state.config;
   const rented = site ? rentedAt(state.run, store, state.time) : 0;
   const inTest = state.now.quarantine?.[store] ?? 0;
-  const { level, flavour } = MATERIALS[store];
+  const { level, medicine } = MATERIALS[store];
   const belt = MATERIALS[store].belt?.id;
   const mixed = state.config.mats.length > 6;
   const remaining = lotsLeft(store);
   let html = pane(
-    statRow("Available at " + clock(state.time), formatNumber(qty) + " " + UNITS[store]) +
+    statRow("Available at " + clock(state.time), quantity(store, qty)) +
       (limit
-        ? statRow("Capacity", formatNumber(limit) + " " + UNITS[store]) +
+        ? statRow("Capacity", quantity(store, limit)) +
           (rented ? statRow("Of these rented", formatNumber(rented) + " places") : "") +
-          statRow("Free space", formatNumber(limit - qty - inTest) + " " + UNITS[store]) +
-          (inTest ? statRow("Filling, in test or on hold", formatNumber(inTest) + " " + UNITS[store]) : "")
+          statRow("Free space", quantity(store, limit - qty - inTest)) +
+          (inTest ? statRow("Filling, in test or on hold", quantity(store, inTest)) : "")
         : "") +
       (belt != null
         ? statRow("On the conveyor", state.now.conveyors[belt].length + " of " + state.run.des.slots[belt])
@@ -788,22 +777,22 @@ export function storeDialog(store) {
   }
   if (level === 2) {
     html += note(
-      flavour === "Lemon"
-        ? "The small tank in front holds the lemon blend. Each blend transfer holds up to 10 L."
-        : "Two equal tanks share the buffer. Stock occupies the left tank first. Each blend transfer holds up to 10 L.",
+      medicine === "Vitamin"
+        ? "The small tank in front holds the vitamin. Each transfer holds up to 10 g."
+        : "Two equal tanks share the buffer. Stock occupies the left tank first. Each transfer holds up to 10 g.",
     );
   }
   if (level < 2 && mixed) {
     html += note(
       level === 0
-        ? "Orange packs are on the lower level of the rack, lemon packs on the upper one. Each level shows 24 equal shares of its capacity."
-        : "Orange bottles use two pallets, lemon bottles the third. Both flavours share the conveyor.",
+        ? "Antibiotic packs are on the lower level of the rack, vitamin packs on the upper one. Each level shows 24 equal shares of its capacity."
+        : "Antibiotic vials use two pallets, vitamin vials the third. Both medicines share the conveyor.",
     );
   } else if (level < 2) {
     html += note(
       level === 0
         ? "The six warehouse pallets hold finished packs. The visible cases encode 48 equal shares of storage capacity."
-        : "The rack shows 24 equal shares of bottle storage. Each moving bottle on the conveyor is an individual unit.",
+        : "The rack shows 24 equal shares of vial storage. Each moving vial on the conveyor is an individual unit.",
     );
   }
   if (level === 3) {
@@ -830,9 +819,7 @@ export function storeDialog(store) {
             "<span>" +
               (lot ? "Order " + state.run.orderNo(lot) : "Opening stock") +
               "</span><b>" +
-              formatNumber(left) +
-              " " +
-              UNITS[store] +
+              quantity(store, left) +
               "</b>",
             "listitem",
           ),
@@ -944,7 +931,7 @@ function moveRow(move) {
   const minute = (t) => clock(t).slice(0, -3);
   return button(
     "at:" + a,
-    `<div>${formatNumber(q)} ${UNITS[m]} ${MATERIAL_NAMES[m]}` +
+    `<div>${quantity(m, q)} ${MATERIAL_NAMES[m]}` +
       `<small>From ${placeName(from, m)} to ${placeName(to, m)} · ${loadText(move, state.run.orderNo)}</small></div>` +
       `<div class="right">${dayCode(Math.floor(a / DAY))}<small>${minute(a)} to ${minute(b)}</small></div>`,
     "listitem move",
@@ -1042,9 +1029,7 @@ export function eventsDialog(tab = 0, page = 0) {
             (state.config.site ? byMaterial(truck.items ?? []) : truck.items)
               .map(
                 (item) =>
-                  formatNumber(item.q) +
-                  " " +
-                  UNITS[item.m] +
+                  quantity(item.m, item.q) +
                   " " +
                   MATERIAL_NAMES[item.m] +
                   (item.id ? " (" + state.run.orderNo(item.id) + ")" : ""),

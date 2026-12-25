@@ -67,8 +67,8 @@ export const COMPARE_MEASURES = [
   // These exist only in scenarios that have them.
   ["Cleaning (h)", "clean", oneDecimal],
   ["Waiting for people (h)", "noCrew", oneDecimal],
-  ["Bottles rejected", "rejected", formatNumber],
-  ["Blend scrapped (L)", "scrapped", formatNumber],
+  ["Vials rejected", "rejected", formatNumber],
+  ["Bulk scrapped (g)", "scrapped", formatNumber],
   ["Repair and service (h)", "down", oneDecimal],
   ["Waiting for power (h)", "noPower", oneDecimal],
   ["Returned packs", "returned", formatNumber],

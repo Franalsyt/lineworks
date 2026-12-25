@@ -8,7 +8,7 @@ import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import { dialogActions, openDialog, toast } from "./dialogs.js";
 import { DAY, HORIZON, money, percent, shortTime, signedMoney, stateWords, timestamp } from "./format.js";
 import { forecast, isStop } from "./dock.js";
-import { daySelect, note, pane, sheet, statRow, table, tableRow } from "./parts.js";
+import { daySelect, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
 import { saleLink } from "./sale.js";
 import { timeAxis } from "./shifts.js";
@@ -28,7 +28,7 @@ const TONES = {
   "Off shift": "closed",
 };
 
-const flavourOf = (order) => MATERIALS[order.m].flavour.toLowerCase();
+const medicineOf = (order) => MATERIALS[order.m].medicine.toLowerCase();
 
 /**
  * A period as it is known at the clock. In a world nobody knows a stop before it happens, nor a job for an
@@ -147,7 +147,7 @@ function chart() {
     const isWhy = site && isStop({ state: kind });
     const action = isWhy ? `why:${line}:${Math.round((main.a + main.b) / 2)}` : order && "order:" + order.no;
     const title = `${isWhy ? "Why? " : ""}${order ? order.no + " · " + MATERIAL_NAMES[order.m] + " · " : ""}${kind === "Setup" ? "Working" : kind} · ${timestamp(a)} to ${timestamp(b)}`;
-    const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? flavourOf(order));
+    const tone = kind === "Cleaning" ? "cleaning" : (TONES[kind] ?? medicineOf(order));
     // The style sheet shows the whole number, the day in it, or nothing, by the width of the bar.
     const text =
       order && !TONES[kind]
@@ -209,8 +209,8 @@ function chart() {
     `<div class="scroll"><div class="gantt"><b></b><div class="lane days">${days}${now}</div>${html}</div></div>` +
     '<div class="helper ganttkey">' +
     [
-      ["orange", "Orange"],
-      ...(state.config.mats.length > 6 ? [["lemon", "Lemon"]] : []),
+      ["antibiotic", "Antibiotic"],
+      ...(state.config.mats.length > 6 ? [["vitamin", "Vitamin"]] : []),
       ...(plant ? [["cleaning", "Cleaning"]] : []),
       ["waiting", plant ? "Waits for stock or people" : "Waits for stock"],
       ["stuck", "Blocked"],
@@ -246,7 +246,7 @@ function queues() {
           const pinned = lists.get(line)?.includes(order.no);
           const others = linesOf(order, line).filter((other) => other !== line);
           return (
-            `<li draggable="true" data-no="${order.no}" data-line="${line}" class="${flavourOf(order)}">` +
+            `<li draggable="true" data-no="${order.no}" data-line="${line}" class="${medicineOf(order)}">` +
             button("order:" + order.no, order.no, "link") +
             `<small>${MATERIAL_NAMES[order.m]} · ${formatNumber(order.q)} · due ${dayCode(order.d)} · starts ${timestamp(order.at).slice(0, -3)}${pinned ? " · set by you" : ""}</small><div class="moves">` +
             (k

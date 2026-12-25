@@ -5,6 +5,7 @@ import {
   CUSTOMER_NAMES,
   LINE_NAMES,
   MATERIALS,
+  ONE,
   VERSION_NAMES,
   materialType,
   versionCode,
@@ -40,7 +41,7 @@ export const RECORDS = {
   partner: { name: "Business partner", table: "BUT000", code: "BP" },
 };
 
-export const WORK_CENTERS = ["BLEND01", "FILL01", "PACK01", "HAND01"];
+export const WORK_CENTERS = ["PURIF01", "FILL01", "PACK01", "HAND01"];
 const TYPES = {
   FERT: "Finished product",
   HALB: "Semifinished product",
@@ -55,7 +56,6 @@ const MRP_TYPES = {
   DD: "DD · Buffer, a code of the game",
 };
 const LOTS = { EX: "Lot-for-lot", FX: "Fixed", WB: "Weekly", MB: "Monthly" };
-const ONE = { packs: "pack", btls: "bottle", L: "L", pcs: "piece" };
 const VALUATION = {
   3000: "Raw materials",
   3050: "Packaging",
@@ -206,7 +206,7 @@ const inVersion = (config, m, v, path) =>
 
 function bomViews(config, [m, v]) {
   const { bom } = config.mats[m].versions[v];
-  const isBottle = !!config.quality && MATERIALS[m].level === 1; // some will be rejected and made again
+  const isVial = !!config.quality && MATERIALS[m].level === 1; // some will be rejected and made again
   return [
     {
       name: "Header",
@@ -220,15 +220,15 @@ function bomViews(config, [m, v]) {
     },
     {
       name: "Items",
-      heads: ["Item", "Category", "Component", "Quantity", ...(isBottle ? ["Component scrap"] : [])],
+      heads: ["Item", "Category", "Component", "Quantity", ...(isVial ? ["Component scrap"] : [])],
       rows: bom.map((item, k) => [
         cell(fourDigits(k)),
         cell("L · Stock item"),
         cell(MATERIALS[item.m].name),
         cell(formatNumber(item.q) + " " + MATERIALS[item.m].unit, inVersion(config, m, v, `bom.${k}.q`)),
-        ...(isBottle ? [cell(formatNumber(config.quality.allowance) + "%", "quality.allowance")] : []),
+        ...(isVial ? [cell(formatNumber(config.quality.allowance) + "%", "quality.allowance")] : []),
       ]),
-      empty: "No components: this step draws on bulk material that is not tracked.",
+      empty: "No components: the inputs of this step are not tracked.",
     },
   ];
 }
@@ -524,7 +524,7 @@ export function recordsOf(config, kind) {
   const versions = made.flatMap((m) =>
     mats[m].versions.map((_, v) => [m + "-" + v, `${name(m)} · ${versionCode(v)} ${VERSION_NAMES[v]}`]),
   );
-  // Bottles and packs that may be bought have suppliers too.
+  // Vials and packs that may be bought have suppliers too.
   const bought = all.filter((m) => mats[m].source !== "E");
   const partners = ["2000001", "2000002", ...(customers ?? [0]).map((_, c) => String(1000001 + c))];
   const centers = Object.keys(COST_CENTERS).filter((center, k) => (k < LINE_NAMES.length ? shifts[k] : site));

@@ -1,6 +1,6 @@
 // The SAP documents on the screen: a list of one kind at the clock, and one document with what led to it.
 import { ACCOUNTS, ENTRY_KINDS, hoursShare, orderCosts } from "../engine/accounting.js";
-import { MATERIAL_NAMES, UNITS, VERSION_NAMES, versionCode } from "../engine/catalog.js";
+import { MATERIAL_NAMES, VERSION_NAMES, versionCode } from "../engine/catalog.js";
 import { DOC_TYPES, MOVEMENT_NAMES, documents } from "../engine/documents.js";
 import {
   BUYER,
@@ -13,10 +13,10 @@ import {
   locationText,
   unitText,
 } from "../engine/organisation.js";
-import { dayCode, euros, formatNumber } from "../engine/util.js";
+import { dayCode, euros } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { button } from "./dom.js";
-import { oneDecimal, shortTime } from "./format.js";
+import { oneDecimal, shortTime, quantity } from "./format.js";
 import { amountTable, note, pane, sheet, statRow, table, tableRow, totalRow } from "./parts.js";
 import { state } from "./state.js";
 
@@ -48,7 +48,7 @@ const UNITS_OF = {
 };
 UNITS_OF.st = UNITS_OF.po;
 
-const amount = ({ q, m }) => formatNumber(Math.round(q * 10) / 10) + " " + UNITS[m];
+const amount = ({ q, m }) => quantity(m, Math.round(q * 10) / 10);
 export const documentLink = (doc) => button("doc:" + doc.no, doc.no, "link");
 
 /** True once an order has delivered everything, or was closed early: then it is settled. */
@@ -189,7 +189,7 @@ export function documentDialog(no) {
         (doc.center ? statRow("Cost center", centerText(doc.center)) : "") +
         (doc.q == null ? "" : statRow("Quantity", amount(doc))) +
         (doc.movement ? statRow("Movement type", doc.movement + " · " + MOVEMENT_NAMES[doc.movement]) : "") +
-        (doc.scrap ? statRow("Scrap", formatNumber(doc.scrap) + " " + UNITS[doc.m]) : "") +
+        (doc.scrap ? statRow("Scrap", quantity(doc.m, doc.scrap)) : "") +
         (doc.work
           ? statRow("Setup", oneDecimal(doc.setup) + " h") +
             statRow("Machine", oneDecimal(doc.machine) + " h") +

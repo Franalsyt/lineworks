@@ -1,4 +1,4 @@
-// Stage 2: two flavours share the empty bottles, the three lines and the belts.
+// Stage 2: two medicines share the empty vials, the three lines and the belts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { MATERIALS, planningOrder } from "../src/engine/catalog.js";
@@ -10,8 +10,8 @@ import { hashText } from "../src/engine/util.js";
 const EPS = 1e-4;
 const HOUR = 3600;
 const DAY = 24 * HOUR;
-const BOTTLE = 4;
-const [ORANGE, LEMON] = [0, 6];
+const VIAL = 4;
+const [ANTIBIOTIC, VITAMIN] = [0, 6];
 const total = (list, measure) => list.reduce((sum, item) => sum + measure(item), 0);
 const mix = (change = () => {}) => {
   const config = createScenario(4);
@@ -60,22 +60,22 @@ test("every recipe uses materials that are planned later", () => {
 });
 
 test(
-  "both flavours use the same empty bottles, and no bottle twice",
+  "both medicines use the same empty vials, and no vial twice",
   each((run, name) => {
     const used = new Map(); // lot -> [from, to] pieces
-    const flavours = new Set();
+    const medicines = new Set();
     for (const move of run.events) {
-      if (move.m !== BOTTLE || move.q >= 0) {
+      if (move.m !== VIAL || move.q >= 0) {
         continue;
       }
       if (move.why === "Component issue") {
-        flavours.add(MATERIALS[run.orders[move.lot - 1].m].flavour);
+        medicines.add(MATERIALS[run.orders[move.lot - 1].m].medicine);
       }
       for (const { lot, index, q } of move.inputs) {
         used.set(lot, [...(used.get(lot) ?? []), [index, index + q]]);
       }
     }
-    assert.deepEqual([...flavours].sort(), ["Lemon", "Orange"], name);
+    assert.deepEqual([...medicines].sort(), ["Antibiotic", "Vitamin"], name);
     for (const [lot, pieces] of used) {
       pieces.sort((a, b) => a[0] - b[0]);
       pieces.forEach(([from], k) => assert.ok(!k || from >= pieces[k - 1][1] - EPS, `${name}: lot ${lot}`));
@@ -83,12 +83,12 @@ test(
   }),
 );
 
-test("the plan promises every bottle to one order only", () => {
+test("the plan promises every vial to one order only", () => {
   const { captured } = runFactory(mix(), { capture: [0, 5 * DAY] });
   for (const { state } of captured) {
     const lives = state.orders.filter((life) => life.dropped == null);
     const promised = new Map();
-    for (const { order, feeds = [], spare = 0 } of lives.filter(({ order }) => order.m === BOTTLE)) {
+    for (const { order, feeds = [], spare = 0 } of lives.filter(({ order }) => order.m === VIAL)) {
       const open = order.finish == null ? order.q - (order.posted || 0) : 0;
       if (open > EPS && order.kind !== "Quality release") {
         assert.ok(total(feeds, (feed) => feed.q) <= open + EPS);
@@ -96,14 +96,14 @@ test("the plan promises every bottle to one order only", () => {
       feeds.forEach((feed) => promised.set(feed.id, (promised.get(feed.id) ?? 0) + feed.q));
       assert.ok(spare >= 0);
     }
-    const flavours = new Set();
+    const medicines = new Set();
     for (const [no, qty] of promised) {
       const { order } = lives.find((life) => life.no === no);
-      flavours.add(MATERIALS[order.m].flavour);
-      const need = order.bom.find((item) => item.m === BOTTLE).q;
-      assert.ok(qty <= need + EPS, `${no} is promised ${qty} of ${need} bottles`);
+      medicines.add(MATERIALS[order.m].medicine);
+      const need = order.bom.find((item) => item.m === VIAL).q;
+      assert.ok(qty <= need + EPS, `${no} is promised ${qty} of ${need} vials`);
     }
-    assert.equal(flavours.size, 2);
+    assert.equal(medicines.size, 2);
   }
 });
 
@@ -133,7 +133,7 @@ test(
 );
 
 test(
-  "a belt carries both flavours in one row and never too many",
+  "a belt carries both medicines in one row and never too many",
   each((run, name) => {
     for (const pair of [
       [0, 6],
@@ -173,8 +173,8 @@ test(
   }),
 );
 
-test("a belt blocked by one flavour does not stop the plant for good", () => {
-  // Packing starts lemon with few lemon bottles; orange bottles then fill their rack and the belt.
+test("a belt blocked by one medicine does not stop the plant for good", () => {
+  // Packing starts vitamin with few vitamin vials; antibiotic vials then fill their rack and the belt.
   const config = mix((config) => {
     config.limits[1] = 60;
     config.limits[7] = 30;
@@ -185,7 +185,7 @@ test("a belt blocked by one flavour does not stop the plant for good", () => {
   const days = run.snap.filter((_, day) => day % 7 < 5);
   const still = days.filter((snap, day) => day > 1 && day < 18 && snap.lines[2].done === 0);
   assert.ok(still.length < 4, `${still.length} working days without a single pack`);
-  assert.ok(run.des.units[ORANGE].length && run.des.units[LEMON].length);
+  assert.ok(run.des.units[ANTIBIOTIC].length && run.des.units[VITAMIN].length);
 });
 
 test("a sale moved to another week consumes its own forecast once, and the other product's never", () => {
@@ -195,9 +195,9 @@ test("a sale moved to another week consumes its own forecast once, and the other
     runFactory(
       mix((config) => {
         config.orders = [
-          [1, ORANGE, FRIDAY, 100],
-          [1, LEMON, FRIDAY, 100],
-          [0, LEMON, day, 60],
+          [1, ANTIBIOTIC, FRIDAY, 100],
+          [1, VITAMIN, FRIDAY, 100],
+          [0, VITAMIN, day, 60],
         ].map(([type, m, d, q]) => ({ type, m, d, q, locked: true }));
         config.mats.forEach((mat) => (mat.back = 3));
       }),
@@ -209,21 +209,21 @@ test("a sale moved to another week consumes its own forecast once, and the other
         run.req.filter((need) => need.m === m && need.why === "Net forecast"),
         (need) => need.q,
       );
-    assert.equal(forecast(LEMON), 40);
-    assert.equal(forecast(ORANGE), 100);
+    assert.equal(forecast(VITAMIN), 40);
+    assert.equal(forecast(ANTIBIOTIC), 100);
     assert.equal(
-      total(run.gross[LEMON], (q) => q),
+      total(run.gross[VITAMIN], (q) => q),
       100,
     );
   }
 });
 
-test("replanning at 10:00 leaves every earlier event of both flavours identical", () => {
+test("replanning at 10:00 leaves every earlier event of both medicines identical", () => {
   const opening = mix();
   for (const day of [1, 8, 16]) {
     const t = day * DAY + 10 * HOUR;
     const next = structuredClone(opening);
-    next.orders.push({ type: 0, m: LEMON, d: day + 2, q: 150, locked: true });
+    next.orders.push({ type: 0, m: VITAMIN, d: day + 2, q: 150, locked: true });
     prepareConfig(next);
     const run = runFactory(opening, { decisions: [{ t, type: "replan", config: next }] });
     const before = (list) => list.filter((event) => event.t < t);
@@ -233,13 +233,13 @@ test("replanning at 10:00 leaves every earlier event of both flavours identical"
         list.filter((p) => p.b < t).map(({ a, b, state, job }) => [a, b, state, job]),
       );
     assert.deepEqual(periods(run), periods(plain));
-    const orange = (source) =>
-      source.orders.filter((o) => o.m === ORANGE && o.made === 0).map((o) => [o.no, o.d, o.q]);
-    assert.deepEqual(orange(run), orange(plain));
+    const antibiotic = (source) =>
+      source.orders.filter((o) => o.m === ANTIBIOTIC && o.made === 0).map((o) => [o.no, o.d, o.q]);
+    assert.deepEqual(antibiotic(run), antibiotic(plain));
   }
 });
 
-test("by hand: nothing of either flavour moves before it is placed or released", () => {
+test("by hand: nothing of either medicine moves before it is placed or released", () => {
   const run = runFactory(Object.assign(mix(), { manual: { buy: true, make: true } }));
   assert.ok(run.des.units.every((list) => !list.length));
   assert.ok(run.orders.every((order) => order.fixed || order.placed == null));
@@ -290,17 +290,17 @@ test("a blocked line names a store without room or a belt that is still moving",
     assert.ok(run.des.stockAt(stop.m, stop.a) >= run.des.limit[stop.m] - 10, `at ${stop.a}`);
     other += stop.m !== run.orders[stop.job - 1].m;
   }
-  assert.ok(other > 0, "no stop caused by the other flavour");
+  assert.ok(other > 0, "no stop caused by the other medicine");
 });
 
-test("replanning with nothing changed does not change which flavour goes first", () => {
+test("replanning with nothing changed does not change which medicine goes first", () => {
   const opening = Object.assign(mix(), { manual: { buy: false, make: true } });
   const jobs = runFactory(opening).orders.filter((order) => order.ops);
-  const numbers = (flavour) =>
-    jobs.filter((order) => MATERIALS[order.m].flavour === flavour).map((order) => order.no);
-  const release = (hour, flavour) => ({ t: hour * HOUR, type: "place", orders: numbers(flavour) });
+  const numbers = (medicine) =>
+    jobs.filter((order) => MATERIALS[order.m].medicine === medicine).map((order) => order.no);
+  const release = (hour, medicine) => ({ t: hour * HOUR, type: "place", orders: numbers(medicine) });
   const go = (between) =>
-    runFactory(opening, { decisions: [release(1, "Lemon"), ...between, release(3, "Orange")] });
+    runFactory(opening, { decisions: [release(1, "Vitamin"), ...between, release(3, "Antibiotic")] });
   const again = { t: 2 * HOUR, type: "replan", config: structuredClone(opening) };
   const course = (run) => {
     const work = run.des.periods.map((list) =>

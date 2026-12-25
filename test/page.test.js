@@ -420,7 +420,7 @@ for (const width of [1440, 390]) {
 
     await app.page.fill("#rent0", "160");
     await app.page.press("#rent0", "Enter");
-    assert.match(await app.dialog(), /160 rented places for orange packs/);
+    assert.match(await app.dialog(), /160 rented places for antibiotic packs/);
     await applied(2);
     assert.equal(await app.page.inputValue("#rent0"), "160");
     await app.press("rent:0");
@@ -506,7 +506,7 @@ for (const width of [1440, 390]) {
       [
         ["As now", "74.5%", "€68,882"],
         ["Second truck on D11", "91.7%", "€64,732"],
-        ["+160 orange, +80 lemon places", "95.4%", "€64,269"],
+        ["+160 antibiotic, +80 vitamin places", "95.4%", "€64,269"],
         ["Both", "100%", "€64,035"],
       ],
     );
@@ -594,8 +594,8 @@ test("the corner of the plant names the cause, and the desk leads to it", async 
   const alert = () => app.page.evaluate(() => document.querySelector("#stateText").textContent);
   for (const [day, seconds, text] of [
     [9, 54300, "The truck of D10 did not come"],
-    [10, 29000, "Filling under repair until D11 · 10:06"], // blending is blocked behind it
-    [11, 36000, "Orange rack full · 4 lines blocked"],
+    [10, 29000, "Filling under repair until D11 · 10:06"], // purification is blocked behind it
+    [11, 36000, "Antibiotic rack full · 4 lines blocked"],
     [14, 46000, "Delivery IN-D15 at the door"],
   ]) {
     await app.clock(day, seconds);
@@ -637,8 +637,8 @@ for (const width of [1440, 390]) {
     await seen(
       "order:SF210-D12-1",
       /Expected cost · €146 above standard/,
-      /Standard for 1,590 btls\s+€835/,
-      /1\.5 h of cleaning, 30 min more setup and 41 bottles made again/,
+      /Standard for 1,590 vials\s+€835/,
+      /1\.5 h of cleaning, 30 min more setup and 41 vials made again/,
     );
     await seen("sale:SO-7", /SO-7 · Customer order/);
     await app.close();
@@ -842,7 +842,7 @@ test("the dock is shown only where there is one", async (t) => {
 
 // ---- A world: what has not happened yet stays hidden ----
 const DAY = 86400;
-/** Future 1: SO-W9 comes in on D07 at 08:00, the truck of D03 and the bottles from D08 to D12 do not come. */
+/** Future 1: SO-W9 comes in on D07 at 08:00, the truck of D03 and the vials from D08 to D12 do not come. */
 const world = worldOpening({
   change: (config) =>
     Object.assign(config.mats[4], { mrp: "DD", buffer: { use: 691, factor: 0.5, spread: 0.5, cycle: 2 } }),
@@ -903,7 +903,7 @@ test("a customer order is on no screen before it comes in", async (t) => {
   const list = () => app.page.evaluate(() => document.querySelector("#customerOrders").innerText);
   assert.match(await list(), /SO-W8/);
   await app.clock(...AFTER);
-  assert.match(await list(), /SO-W9\s+Orange\s+D07 · 08:00\s+D12\s+293/);
+  assert.match(await list(), /SO-W9\s+Antibiotic\s+D07 · 08:00\s+D12\s+293/);
   assert.doesNotMatch(await list(), /SO-W10/);
 });
 
@@ -1114,7 +1114,7 @@ test("random clicks never break the page", async (t) => {
   }
 });
 
-/** Plan the month with a buffer on the empty bottles as the current plan. */
+/** Plan the month with a buffer on the empty vials as the current plan. */
 async function withBuffer(app) {
   await app.scene(8);
   await app.press("tab:0");
@@ -1135,7 +1135,7 @@ const played = (app) =>
 test("plans are played in ten futures while the page is used, and one future can be opened", async (t) => {
   const app = await open(t);
   await withBuffer(app);
-  assert.match(await studyText(app), /Empty bottle: Buffer instead of Demand/);
+  assert.match(await studyText(app), /Empty vial: Buffer instead of Demand/);
   await app.press("futureCount:0");
   await app.press("playStudy");
   await app.page.waitForFunction(() =>
@@ -1208,10 +1208,10 @@ test("a kept plan and the month plan survive a reload, and month 1 goes into the
   await app.page.reload();
   await app.page.waitForSelector("#seek");
   const { pool, game, policies, months } = await saved(app);
-  const bottles = pool[game.opening].orders
+  const vials = pool[game.opening].orders
     .filter(({ type: kind }) => kind === 1)
     .reduce((sum, { m, q }) => sum + q * (m ? 4 : 6), 0);
-  assert.ok(Math.abs(bottles - 26000) < 12, `${bottles} bottles`);
+  assert.ok(Math.abs(vials - 26000) < 12, `${vials} vials`);
   assert.equal(policies.length, 1);
   assert.deepEqual([months[2].hours, months[1].make, months[0].make], [14, 25000, null]);
   await app.press("view:3");
@@ -1342,20 +1342,20 @@ test("in Who comes first a new turn changes who is late, and an order has a cust
   await app.page.selectOption('[data-key="site.rank.2"]', "2");
   await app.press("run");
   await app.close();
-  assert.match(await sheet(), /Packs go to Supermarket, then Wholesaler, then Cafés/);
+  assert.match(await sheet(), /Packs go to Hospital group, then Wholesaler, then Clinics/);
   assert.match(await sheet(), /against the baseline/);
   await app.press("view:3");
-  assert.match(await studyText(app), /Cafés: turn 3 instead of 1/);
+  assert.match(await studyText(app), /Clinics: turn 3 instead of 1/);
   await app.press("tab:1");
   await app.press("new");
   await app.page.selectOption('[data-key="edit.c"]', "1");
   await app.press("applyOrder");
   assert.ok(
     await app.page.evaluate(() =>
-      /Citrus six-pack · Cafés/.test(document.querySelector("#desk, aside")?.innerText ?? ""),
+      /Antibiotic pack · Clinics/.test(document.querySelector("#desk, aside")?.innerText ?? ""),
     ),
   );
-  await app.healthy("with an order of the cafés");
+  await app.healthy("with an order of the clinics");
 });
 
 test("lot rules, safety time and time fence can be set and lead to a run", async (t) => {
@@ -1469,7 +1469,7 @@ test("the books lead from an account to an entry and its document, and can be ex
     await app.close();
 
     await app.press("books:1");
-    assert.match(await sheet(), /Citrus six-pack\s+S · €[\d.]+[^]*Concentrate\s+V · €[\d.]+/);
+    assert.match(await sheet(), /Antibiotic pack\s+S · €[\d.]+[^]*Antibiotic broth\s+V · €[\d.]+/);
     await app.press("books:2");
     await app.page.locator('#accounting [data-action^="doc:"]').first().click();
     const costs =
@@ -1503,7 +1503,7 @@ test("a new purchase price changes the cost estimate, not the price in the books
   const record = () => app.page.innerText("#masterdata");
   assert.match(await record(), /This estimate\s+€3\.08\s[^]*in the books\s+MBEW-STPRS\s+€3\.08\s/);
   await show("2");
-  await app.press("setting:mats.3.vendors.0.price"); // the green value in the estimate of the blend
+  await app.press("setting:mats.3.vendors.0.price"); // the green value in the estimate of the bulk
   await app.page.fill('[data-key="mats.3.vendors.0.price"]', "4.8");
   await app.page.press('[data-key="mats.3.vendors.0.price"]', "Tab");
   await show("0");
@@ -1637,7 +1637,7 @@ test("a record shows an edit at once, and the version MRP chose is on the order"
   for (const button of await app.page.locator('#documents [data-action^="doc:"]').all()) {
     await button.click();
     const text = await app.dialog();
-    if (/Filled bottle/.test(text)) {
+    if (/Antibiotic vial/.test(text)) {
       versions.add(text.match(/Production version\s+(\d{4} · [A-Za-z ]+)/)[1].trim());
     }
     await app.close();
@@ -1655,6 +1655,6 @@ test("plant and storage locations show where each material lies", async (t) => {
   assert.match(text, /Client[^]*100[^]*Company code[^]*1000[^]*Sales area[^]*RM01[^]*Unrestricted/i);
   await app.press("ledger:1");
   await app.press("log:4");
-  assert.match(await app.page.innerText("#report"), /BB01 · Bottle buffer/);
+  assert.match(await app.page.innerText("#report"), /BB01 · Vial buffer/);
   await app.healthy("the storage locations");
 });

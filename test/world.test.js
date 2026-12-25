@@ -9,7 +9,7 @@ import { checkConfig } from "../src/ui/savefile.js";
 import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
 import { DIAL, HARSH, siteOpening, worldOpening } from "./helpers.js";
 
-const BOTTLES = 4;
+const VIALS = 4;
 /** Runs a game and checks every rule of the factory, the site and the world. */
 function play(opening, options) {
   const run = runFactory(opening, options);
@@ -45,9 +45,9 @@ test("a future is always the same", () => {
   assert.deepEqual([world.seed, world.dial], [1, DIAL]);
   assert.notEqual(world.dial, DIAL, "a dial that is changed later would change the world");
   assert.deepEqual(world.gaps, [
-    { m: BOTTLES, v: 0, d: 7, days: 5 },
-    { m: BOTTLES, v: 0, d: 17, days: 5 },
-    { m: BOTTLES, v: 0, d: 23, days: 4 },
+    { m: VIALS, v: 0, d: 7, days: 5 },
+    { m: VIALS, v: 0, d: 17, days: 5 },
+    { m: VIALS, v: 0, d: 23, days: 4 },
   ]);
   assert.deepEqual(world.stops, [{ line: 2, t: 16 * DAY + 14 * HOUR }]);
   assert.deepEqual(missed, [2]);
@@ -74,8 +74,8 @@ test("one dial changes one subject and leaves the others alone", () => {
   const more = same({ stops: 4 }, "sales", "gaps", "missed");
   assert.ok(more.stops.some((stop) => JSON.stringify(stop) === JSON.stringify(all.stops[0])));
   assert.ok(same({ missed: 4 }, "sales", "gaps", "stops").missed.includes(all.missed[0]));
-  const other = same({ gapOf: [BOTTLES, 5], gapChance: [60, 90] }, "sales", "stops", "missed");
-  const ofA = ({ gaps }) => gaps.filter(({ m, v }) => m === BOTTLES && v === 0);
+  const other = same({ gapOf: [VIALS, 5], gapChance: [60, 90] }, "sales", "stops", "missed");
+  const ofA = ({ gaps }) => gaps.filter(({ m, v }) => m === VIALS && v === 0);
   assert.deepEqual(ofA(other), ofA(all));
   const wild = same({ swing: 80 }, "gaps", "stops", "missed");
   assert.deepEqual(
@@ -88,15 +88,15 @@ test("one dial changes one subject and leaves the others alone", () => {
     JSON.stringify(gap),
   );
   assert.ok(few.every((gap) => all.gaps.map((one) => JSON.stringify(one)).includes(gap)));
-  // The lemon orders do not move with the orange ones.
-  const lemon = ({ sales }) => sales.filter(({ m }) => m === 6).map(({ t, d, q }) => [t, d, q]);
-  assert.deepEqual(lemon(lists(drawWorld({ ...DIAL, demand: DIAL.demand.slice(3) }, 1))), lemon(all));
+  // The vitamin orders do not move with the antibiotic ones.
+  const vitamin = ({ sales }) => sales.filter(({ m }) => m === 6).map(({ t, d, q }) => [t, d, q]);
+  assert.deepEqual(vitamin(lists(drawWorld({ ...DIAL, demand: DIAL.demand.slice(3) }, 1))), vitamin(all));
 });
 
 test("the plan does not change the world, and the world changes nothing else in the plan", () => {
   const plan = siteOpening();
   const other = siteOpening(({ mats, orders }) => {
-    mats[BOTTLES].ss = 2300;
+    mats[VIALS].ss = 2300;
     orders.find(({ type }) => type === 1).q = 999;
   });
   const drawn = drawWorld(DIAL, 3);
@@ -165,7 +165,7 @@ test("the past does not know what the world will do", () => {
         world.sales.sort(byTime);
       },
     ],
-    "no supplies from D13": [12 * DAY, ({ world }) => world.gaps.push({ m: BOTTLES, v: 0, d: 12, days: 6 })],
+    "no supplies from D13": [12 * DAY, ({ world }) => world.gaps.push({ m: VIALS, v: 0, d: 12, days: 6 })],
     "one more breakdown": [
       13 * DAY + 9 * HOUR + 17,
       ({ world }) => world.stops.push({ line: 2, t: 13 * DAY + 9 * HOUR + 17 }) && world.stops.sort(byTime),
@@ -181,7 +181,7 @@ test("the past does not know what the world will do", () => {
 
 test("a checkpoint also proves which world is still to come", () => {
   const opening = worldOpening({ seed: 3 });
-  const twin = change(opening, ({ world }) => world.gaps.push({ m: BOTTLES, v: 0, d: 20, days: 6 }));
+  const twin = change(opening, ({ world }) => world.gaps.push({ m: VIALS, v: 0, d: 20, days: 6 }));
   const [one, two] = [opening, twin].map(
     (config) => runFactory(config, { capture: [5 * DAY] }).captured[0].fingerprint,
   );
@@ -207,11 +207,11 @@ test("a customer order is planned from the moment it comes in, and shows up as t
     "no component is for it",
   );
   assert.ok(!run.config.orders.some(({ id }) => id === extra.id));
-  // The same plan without the order, made again at the same time: the orange orders have the same numbers.
+  // The same plan without the order, made again at the same time: the antibiotic orders have the same numbers.
   const replanned = play(opening, { decisions: [{ t, type: "replan", config: opening }] });
-  const orange = ({ versions }) => versions.find((plan) => plan.t === t).lines.filter(({ m }) => m <= 2);
-  assert.ok(orange(run).length > 10);
-  assert.deepEqual(orange(run), orange(replanned));
+  const antibiotic = ({ versions }) => versions.find((plan) => plan.t === t).lines.filter(({ m }) => m <= 2);
+  assert.ok(antibiotic(run).length > 10);
+  assert.deepEqual(antibiotic(run), antibiotic(replanned));
 });
 
 test("an order that comes in on its due day is taken, and one at midnight of day 1 too", () => {
@@ -341,7 +341,7 @@ test("the world is fixed once the plant runs", () => {
 });
 
 // ---- Suppliers ----
-/** Bottles from supplier A on D03 to D06 and one lot from B on D04, in a world with these gaps. */
+/** Vials from supplier A on D03 to D06 and one lot from B on D04, in a world with these gaps. */
 const deliveries = () =>
   worldOpening({
     dial: { ...DIAL, stops: 0, missed: 0, gapOf: [] },
@@ -349,14 +349,14 @@ const deliveries = () =>
       config.orders = [
         ...[2, 3, 4, 5].map((d) => ({
           type: 3,
-          m: BOTTLES,
+          m: VIALS,
           d,
           q: 300 + d,
           vendor: 0,
           price: 1,
           locked: true,
         })),
-        { type: 3, m: BOTTLES, d: 3, q: 350, vendor: 1, price: 1, locked: true },
+        { type: 3, m: VIALS, d: 3, q: 350, vendor: 1, price: 1, locked: true },
       ];
     },
   });
@@ -365,12 +365,12 @@ test("in a gap a supplier brings nothing; the day after everything comes at once
   const came = (gaps) => {
     const opening = change(deliveries(), ({ world }) => (world.gaps = gaps));
     const run = play(opening);
-    const fixed = run.orders.filter(({ fixed, m }) => fixed && m === BOTTLES);
+    const fixed = run.orders.filter(({ fixed, m }) => fixed && m === VIALS);
     return Object.fromEntries(fixed.map(({ q, docked }) => [q, Math.floor(docked / DAY)]));
   };
   assert.deepEqual(came([]), { 302: 2, 303: 3, 304: 4, 305: 5, 350: 3, 600: 3 });
-  // Supplier B still delivers, and the bottles in inspection are in the building already.
-  assert.deepEqual(came([{ m: BOTTLES, v: 0, d: 3, days: 2 }]), {
+  // Supplier B still delivers, and the vials in inspection are in the building already.
+  assert.deepEqual(came([{ m: VIALS, v: 0, d: 3, days: 2 }]), {
     302: 2,
     303: 5,
     304: 5,
@@ -378,7 +378,7 @@ test("in a gap a supplier brings nothing; the day after everything comes at once
     350: 3,
     600: 3,
   });
-  assert.deepEqual(came([{ m: BOTTLES, v: 1, d: 3, days: 2 }]), {
+  assert.deepEqual(came([{ m: VIALS, v: 1, d: 3, days: 2 }]), {
     302: 2,
     303: 3,
     304: 4,
@@ -389,8 +389,8 @@ test("in a gap a supplier brings nothing; the day after everything comes at once
   assert.deepEqual(came([{ m: 5, v: 0, d: 3, days: 2 }]), { 302: 2, 303: 3, 304: 4, 305: 5, 350: 3, 600: 3 });
   // Two gaps in a row are one long one.
   const long = [
-    { m: BOTTLES, v: 0, d: 2, days: 2 },
-    { m: BOTTLES, v: 0, d: 3, days: 4 },
+    { m: VIALS, v: 0, d: 2, days: 2 },
+    { m: VIALS, v: 0, d: 3, days: 4 },
   ];
   assert.deepEqual(came(long), { 302: 7, 303: 7, 304: 7, 305: 7, 350: 3, 600: 3 });
 });
