@@ -71,7 +71,8 @@ export const NODES = {
     kind: "You set",
     name: "Dock, trucks, prices",
     only: ({ config }) => config.site,
-    value: ({ config }) => formatNumber(config.site.forklifts) + " forklift(s)",
+    value: ({ config }) =>
+      formatNumber(config.site.forklifts) + (config.site.forklifts === 1 ? " forklift" : " forklifts"),
     text: "Forklifts, truck times, wages, power and the other rates of the site.",
     go: "tab:2",
   },
@@ -189,10 +190,20 @@ export const figures = (plant) => FIGURES.filter((id) => !NODES[id].only || NODE
 const inputs = (id, plant) =>
   (NODES[id].from?.(plant) ?? []).filter((from) => !NODES[from].only || NODES[from].only(plant));
 
-const WIDTH = 164;
-const HEIGHT = 66;
-const ACROSS = 18;
-const DOWN = 44;
+export const WIDTH = 140;
+const HEIGHT = 52;
+const ACROSS = 12;
+const DOWN = 30;
+const LANE = 8; // the room a long pipe keeps for itself where it passes a row of cards
+
+/** What a card is made of, and what it goes into: { up, down } directly, and `path`: all of both. */
+export function links(plant, shown, id) {
+  const up = inputs(id, plant);
+  const down = shown.filter((other) => inputs(other, plant).includes(id));
+  const behind = (one) => [one, ...inputs(one, plant).flatMap(behind)];
+  const ahead = (one) => [one, ...shown.filter((other) => inputs(other, plant).includes(one)).flatMap(ahead)];
+  return { up, down, path: new Set([...behind(id), ...ahead(id)]) };
+}
 
 /**
  * The graph of one figure: the `steps` cards nearest to it, and those behind the cards in `open`. The settings
@@ -222,63 +233,76 @@ export function layout(plant, figure, steps, open = []) {
     return depth.get(id);
   };
   const most = Math.max(...[...shown].map(deep));
-  const rows = Array.from({ length: most + 1 }, (_, k) => [...shown].filter((id) => deep(id) === most - k));
-  const place = new Map();
-  const remember = () =>
-    rows.forEach((row) => row.forEach((id, k) => place.set(id, k - (row.length - 1) / 2)));
-  const middle = (id, others) =>
-    others.length ? sum(others, (other) => place.get(other)) / others.length : place.get(id);
-  remember();
-  for (let pass = 0; pass < 4; pass++) {
-    for (const row of rows.slice(1)) {
-      row.sort(
-        (a, b) =>
-          middle(
-            a,
-            inputs(a, plant).filter((id) => shown.has(id)),
-          ) -
-          middle(
-            b,
-            inputs(b, plant).filter((id) => shown.has(id)),
-          ),
-      );
-      remember();
-    }
-    for (const row of rows.slice(0, -1).reverse()) {
-      row.sort((a, b) => middle(a, feeds(a)) - middle(b, feeds(b)));
-      remember();
-    }
-  }
-  const width = Math.max(...rows.map((row) => row.length * (WIDTH + ACROSS) - ACROSS)) + 16;
-  const at = new Map();
-  rows.forEach((row, level) => {
-    const left = (width - (row.length * (WIDTH + ACROSS) - ACROSS)) / 2;
-    row.forEach((id, k) =>
-      at.set(id, { x: left + k * (WIDTH + ACROSS), y: 30 + level * (HEIGHT + DOWN), level }),
-    );
-  });
-  const cards = [...shown].map((id) => ({
-    id,
-    ...at.get(id),
-    hidden: inputs(id, plant).filter((from) => !shown.has(from)).length,
-  }));
-  // A pipe that another way already covers is left out: it would only run behind the cards between.
+  const level = (id) => most - deep(id);
+  const rows = Array.from({ length: most + 1 }, (_, k) => [...shown].filter((id) => level(id) === k));
+  // A pipe that another way already covers is left out. The others get a lane in every row that they pass.
   const behind = (id) => inputs(id, plant).flatMap((from) => [from, ...behind(from)]);
-  const pipes = [...shown].flatMap((to) => {
+  const above = new Map();
+  const below = new Map();
+  const add = (map, key, value) => map.set(key, [...(map.get(key) ?? []), value]);
+  const wires = [...shown].flatMap((to) => {
     const all = inputs(to, plant).filter((id) => shown.has(id));
     const from = all.filter((id) => !all.some((other) => other !== id && behind(other).includes(id)));
-    return from.map((id, k) => {
-      const [a, b] = [at.get(id), at.get(to)];
-      const x1 = a.x + WIDTH / 2;
-      const y1 = a.y + HEIGHT;
-      const x2 = b.x + WIDTH / 2 + (k - (from.length - 1) / 2) * 12;
-      return {
-        from: id,
-        to,
-        d: `M${x1} ${y1}C${x1} ${y1 + DOWN / 2} ${x2} ${b.y - DOWN / 2} ${x2} ${b.y}`,
-        level: a.level,
-      };
+    return from.map((id) => {
+      const stops = [id];
+      for (let k = level(id) + 1; k < level(to); k++) {
+        const lane = id + ">" + to + "@" + k;
+        rows[k].push(lane);
+        stops.push(lane);
+      }
+      stops.push(to);
+      stops.slice(1).forEach((stop, k) => {
+        add(below, stops[k], stop);
+        add(above, stop, stops[k]);
+      });
+      return { from: id, to, stops, inlet: from.indexOf(id) - (from.length - 1) / 2 };
     });
   });
-  return { cards, pipes, width, height: 30 + rows.length * (HEIGHT + DOWN) - DOWN + 12, total: near.length };
+  const size = (id) => (shown.has(id) ? WIDTH : LANE);
+  const span = (row) => sum(row, size) + (row.length - 1) * ACROSS;
+  const centre = new Map(); // across, from the middle of the graph
+  const spread = () =>
+    rows.forEach((row) => {
+      let left = -span(row) / 2;
+      for (const id of row) {
+        centre.set(id, left + size(id) / 2);
+        left += size(id) + ACROSS;
+      }
+    });
+  const toward = (id, others) =>
+    others ? sum(others, (other) => centre.get(other)) / others.length : centre.get(id);
+  spread();
+  for (let pass = 0; pass < 6; pass++) {
+    for (const row of rows.slice(1)) {
+      row.sort((a, b) => toward(a, above.get(a)) - toward(b, above.get(b)));
+      spread();
+    }
+    for (const row of rows.slice(0, -1).reverse()) {
+      row.sort((a, b) => toward(a, below.get(a)) - toward(b, below.get(b)));
+      spread();
+    }
+  }
+  const width = Math.max(...rows.map(span)) + 16;
+  const top = (k) => 24 + k * (HEIGHT + DOWN);
+  const cards = [...shown].map((id) => ({
+    id,
+    x: width / 2 + centre.get(id) - WIDTH / 2,
+    y: top(level(id)),
+    level: level(id),
+    hidden: inputs(id, plant).filter((from) => !shown.has(from)).length,
+  }));
+  const curve = (x1, y1, x2, y2) => `C${x1} ${y1 + DOWN / 2} ${x2} ${y2 - DOWN / 2} ${x2} ${y2}`;
+  const pipes = wires.map(({ from, to, stops, inlet }) => {
+    let [x, y] = [width / 2 + centre.get(from), top(level(from)) + HEIGHT];
+    let d = `M${x} ${y}`;
+    for (const lane of stops.slice(1, -1)) {
+      const across = width / 2 + centre.get(lane);
+      const down = Number(lane.split("@")[1]);
+      d += curve(x, y, across, top(down)) + `L${across} ${top(down) + HEIGHT}`;
+      [x, y] = [across, top(down) + HEIGHT];
+    }
+    d += curve(x, y, width / 2 + centre.get(to) + inlet * 12, top(level(to)));
+    return { from, to, d, level: level(from) };
+  });
+  return { cards, pipes, width, height: top(most) + HEIGHT + 12, total: near.length };
 }
