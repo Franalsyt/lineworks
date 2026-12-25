@@ -127,6 +127,17 @@ export const AREAS = [
         at: ["#customers"],
       },
       {
+        id: "atp",
+        name: "Availability check for a new order",
+        sap: "Availability check, available-to-promise (ATP)",
+        code: "VA01, CO09",
+        text: "Says how many packs a new order can still get, and from which day all of them.",
+        play: "Enter a sales order of 500 packs for tomorrow. Read the day it can be promised.",
+        course: "processes",
+        go: ["ledger:0", "log:4"],
+        at: ["#report .sheet"],
+      },
+      {
         id: "consumption",
         name: "Orders use up the forecast",
         sap: "Forecast consumption",
@@ -537,7 +548,7 @@ export const AREAS = [
 
 /** Common production functions of SAP that the game does not have. */
 const MISSING =
-  "Not in the game: availability check (ATP), make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products and phantom assemblies.";
+  "Not in the game: make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products and phantom assemblies.";
 
 const all = () => AREAS.flatMap(([, list]) => list);
 const lacks = ({ needs }) => (needs && !NEEDS[needs][1](state.config) ? NEEDS[needs][0] : null);
