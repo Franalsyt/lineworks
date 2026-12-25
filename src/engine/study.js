@@ -127,7 +127,7 @@ const SETTINGS = [
   ["forecast window, days later", ({ ahead = 0 }) => formatNumber(ahead)],
   ["production time", ({ make }) => formatNumber(make) + " days"],
   ["scheduling", ({ schedule }) => schedule],
-  ["production version", ({ version }) => "AB"[version]],
+  ["production version", ({ version, anyVersion }) => (anyVersion ? "by date and lot size" : "AB"[version])],
   ["source list", ({ allocation }) => (allocation === "Split" ? "Quota" : "Supplier " + allocation)],
   [
     "quota of supplier A",

@@ -152,7 +152,7 @@ export function roughCheck(config) {
       mat.mrp = "PD";
     }
   }
-  const plan = createPlanner(copy);
+  const plan = createPlanner(copy, { numbered: true });
   const { plant, site, limits } = config;
   const inWeek = (row, week) => row.slice(week * 7, week * 7 + 7);
   const total = (row) => sum(row, (value) => value);

@@ -1,7 +1,17 @@
 // The SAP documents on the screen: a list of one kind at the clock, and one document with what led to it.
-import { MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { MATERIAL_NAMES, UNITS, VERSION_NAMES, versionCode } from "../engine/catalog.js";
 import { DOC_TYPES, MOVEMENT_NAMES, documents } from "../engine/documents.js";
-import { COMPANY, PLANT, locationText } from "../engine/organisation.js";
+import {
+  BUYER,
+  COMPANY,
+  PLANT,
+  PURCHASING,
+  SALES_AREA,
+  SHIPPING_POINT,
+  centerText,
+  locationText,
+  unitText,
+} from "../engine/organisation.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { button } from "./dom.js";
@@ -19,6 +29,22 @@ function now() {
   }
   return kept;
 }
+
+/** The units of the company that a kind of document belongs to, besides company code and plant. */
+const UNITS_OF = {
+  so: [["Sales area", SALES_AREA]],
+  dl: [
+    ["Sales area", SALES_AREA],
+    ["Shipping point", SHIPPING_POINT],
+  ],
+  bl: [["Sales area", SALES_AREA]],
+  pr: [["Purchasing group", BUYER]],
+  po: [
+    ["Purchasing organisation", PURCHASING],
+    ["Purchasing group", BUYER],
+  ],
+};
+UNITS_OF.st = UNITS_OF.po;
 
 const amount = ({ q, m }) => formatNumber(Math.round(q * 10) / 10) + " " + UNITS[m];
 const link = (doc) => button("doc:" + doc.no, doc.no, "link");
@@ -90,10 +116,15 @@ export function documentDialog(no) {
         statRow(doc.type === "so" ? "Came in" : "Date", shortTime(doc.t)) +
         (doc.d == null ? "" : statRow("Due", dayCode(doc.d))) +
         statRow("Material", MATERIAL_NAMES[doc.m]) +
-        statRow("Company code", COMPANY.code + " · " + COMPANY.name) +
-        statRow("Plant", PLANT.code + " · " + PLANT.name) +
+        (doc.version == null
+          ? ""
+          : statRow("Production version", versionCode(doc.version) + " · " + VERSION_NAMES[doc.version])) +
+        statRow("Company code", unitText(COMPANY)) +
+        statRow("Plant", unitText(PLANT)) +
+        (UNITS_OF[doc.type] ?? []).map(([name, unit]) => statRow(name, unitText(unit))).join("") +
         (doc.sloc ? statRow(doc.toSloc ? "From" : "Storage location", locationText(doc.sloc)) : "") +
         (doc.toSloc ? statRow("To", locationText(doc.toSloc)) : "") +
+        (doc.center ? statRow("Cost center", centerText(doc.center)) : "") +
         statRow("Quantity", amount(doc)) +
         (doc.movement ? statRow("Movement type", doc.movement + " · " + MOVEMENT_NAMES[doc.movement]) : "") +
         (doc.scrap ? statRow("Scrap", formatNumber(doc.scrap) + " " + UNITS[doc.m]) : "") +
@@ -114,7 +145,7 @@ export function documentDialog(no) {
       side("Came from", doc.from) +
       side("Led to", doc.to) +
       dialogActions(
-        !doc.ref || doc.type === "il" || doc.type === "fc"
+        !doc.ref || doc.type === "il" || doc.type === "fc" || doc.center
           ? ""
           : isDemand
             ? state.config.site

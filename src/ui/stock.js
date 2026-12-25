@@ -1,26 +1,8 @@
 // Stock as SAP shows it in MMBE: by storage location, and by whether it may be used.
 import { locationOf } from "../engine/organisation.js";
+import { manualIssues } from "../engine/reservations.js";
 import { minus, round6, sum } from "../engine/util.js";
 import { packsAway } from "./dock.js";
-
-/** Set aside for reservations and not yet issued at `time`. */
-function reserved(run, m, time) {
-  let held = 0;
-  for (const { t, q, why, m: material } of run.des.events) {
-    if (t > time) {
-      break;
-    }
-    if (material !== m) {
-      continue;
-    }
-    if (why === "Reserved") {
-      held -= q;
-    } else if (why.startsWith("Issued ")) {
-      held -= Number(why.split(" ")[1].replaceAll(",", ""));
-    }
-  }
-  return Math.max(0, round6(held));
-}
 
 /** In quality inspection: opening stock that is not released yet, and blend in its test. */
 function inQuality(run, m, time) {
@@ -37,7 +19,7 @@ function inQuality(run, m, time) {
  * moves nothing: what is reserved is part of the unrestricted stock until it is issued.
  */
 export function stockByLocation(run, m, time) {
-  const held = reserved(run, m, time); // the plant sets it aside, so its own figure leaves it out
+  const held = manualIssues(run, time).held[m]; // the plant sets it aside, so its own figure leaves it out
   const store = {
     sloc: locationOf(m),
     unrestricted: round6(run.des.stockAt(m, time) + held),

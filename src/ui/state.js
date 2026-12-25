@@ -39,6 +39,7 @@ export const state = {
   orderFilter: -1,
   ledgerTab: 0,
   docType: "so", // the kind of SAP document listed in Data flow
+  master: { kind: "material", id: null }, // the record of master data shown there, see master.js
   trace: { figure: "service", steps: 8, open: [], node: null, replay: false }, // see dataflow.js
   editing: null,
   scene: 0,

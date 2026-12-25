@@ -1,6 +1,6 @@
-// The company, its plant and the storage locations on the screens, with what is in them at the clock.
+// The units of the company on the screens, and the storage locations with what is in them at the clock.
 import { MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
-import { COMPANY, LOCATIONS, PLANT, locationText } from "../engine/organisation.js";
+import { COMPANY, LOCATIONS, ORGANISATION, PLANT, locationText } from "../engine/organisation.js";
 import { formatNumber } from "../engine/util.js";
 import { button } from "./dom.js";
 import { note, sheet, table, tableRow } from "./parts.js";
@@ -15,16 +15,22 @@ const figures = (m, { unrestricted, quality, reserved }) =>
     q ? formatNumber(Math.round(q * 10) / 10) + " " + UNITS[m] : "—",
   );
 
-/** For the Data flow view: every storage location of the plant and what is in it. */
+/** For the Data flow view: the units of the company, and every storage location with what is in it. */
 export function organisationSheet() {
   const rows = state.config.mats.flatMap((_, m) =>
     stockByLocation(state.run, m, state.time).map((row) => ({ m, ...row })),
   );
   const locations = Object.keys(LOCATIONS).filter((sloc) => rows.some((row) => row.sloc === sloc));
   return sheet(
-    "Plant and storage locations",
-    `<div class="org"><p><b>Company code ${COMPANY.code}</b> · ${COMPANY.name}<small>A legal company with its own accounts.</small></p>` +
-      `<p><b>Plant ${PLANT.code}</b> · ${PLANT.name}<small>A site that plans, makes and stores. MRP runs for one plant.</small></p></div>` +
+    "Company, plant and storage locations",
+    '<div class="units">' +
+      table(
+        ["Unit", "Code", "In the game"],
+        ORGANISATION.map(([unit, { code, name }, text]) =>
+          tableRow([`<b>${unit}</b><small>${text}</small>`, code, name]),
+        ),
+      ) +
+      "</div>" +
       locations
         .map(
           (sloc) =>
@@ -42,7 +48,7 @@ export function organisationSheet() {
             ),
         )
         .join("") +
-      note(`Stock at the clock. ${RESERVED} The names of the company and the plant are made up.`),
+      note(`Stock at the clock. ${RESERVED} All names and codes are made up.`),
   );
 }
 

@@ -59,8 +59,9 @@ export const simulate = (config) => run(config).result;
  * green } for every morning, see refill() in planning.js.
  *
  * On top of simulate(): `orders` (every order ever proposed, by id, with its number, life and
- * demand links), `orderNo` (id to number), `versions` (each plan as made) and `captured`. With a site
- * also `rules` (the planning data, from when on) and the total of costs.js as `kpi.siteCost`.
+ * demand links), `orderNo` (id to number), `versions` (each plan as made), `captured` and planningData(),
+ * which gives [{ t, config }]: the planning data and from when on each was in force. With a site also
+ * `rules`, the same list, and the total of costs.js as `kpi.siteCost`.
  */
 export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   decisions.forEach((decision, k) => {
@@ -72,13 +73,16 @@ export function runFactory(opening, { decisions = [], capture = [] } = {}) {
   const orders = planner.book.map(({ order, value, ...life }) => Object.assign(order, life));
   const config = decisions.findLast((decision) => decision.config)?.config ?? opening; // now in force
   const orderNo = (id) => orders[id - 1].no;
-  const factory = { ...result, config, orders, orderNo, versions: planner.versions, captured };
+  const replans = decisions.filter((decision) => decision.config);
+  const rules = [
+    { t: 0, config: opening },
+    ...replans.map((replan) => ({ t: replan.t, config: replan.config })),
+  ];
+  const planningData = () => rules;
+  const { versions } = planner;
+  const factory = { ...result, config, orders, orderNo, versions, captured, planningData };
   if (opening.site) {
-    const replans = decisions.filter((decision) => decision.config);
-    factory.rules = [
-      { t: 0, config: opening },
-      ...replans.map((replan) => ({ t: replan.t, config: replan.config })),
-    ];
+    factory.rules = rules;
     factory.kpi.siteCost = costs(factory).total;
     if (opening.customers) {
       factory.kpi.revenue = sum(customerBill(factory), ({ revenue }) => revenue);
@@ -96,7 +100,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const plantNow = () => planner.settings().plant;
   /** Batches, inspection and rejects, in force now. Without it everything made is usable at once. */
   const qualityNow = () => planner.settings().quality;
-  const { mats, openHours, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
+  const { mats, openHours, opensAt, coverShortage, plan, jobs, receipts, requirements, issues } = planner;
   const { sales, reservations, gross, supply, projected, load, capacity } = planner;
   const stock = mats.map((mat) => mat.stock);
   const quarantine = mats.map(() => 0); // blend in the tanks that may not be used yet
@@ -504,7 +508,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     ({ onTime: onTimeQty, delivered } = site.totals);
     backlog = sum(sales, (sale) => (sale.d <= today ? minus(sale.q, sale.arrived ?? 0) : 0));
   }
-  const shiftStart = (line, day) => day * DAY + Math.min(6, 24 - openHours(line, day)) * HOUR;
+  const shiftStart = (line, day) => day * DAY + opensAt(line, day) * HOUR;
   const shiftEnd = (line, day) => shiftStart(line, day) + openHours(line, day) * HOUR;
   const cycleQty = (job) =>
     Math.min(
@@ -1269,7 +1273,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       queue: queue.map(orderNo),
       sales,
       reservations,
-      orders: planner.book.map(({ order, ...life }) => ({ ...life, order })),
+      // Without the version: the bill of material and the operations of the order are there.
+      orders: planner.book.map(({ order: { version, ...order }, ...life }) => ({ ...life, order })),
       requirements,
       settings: { ...planner.settings(), limits, ...(config.world && { world: config.world }) },
       totals: { packed, delivered, onTimeQty, lateQty, backlog, lastUnit },

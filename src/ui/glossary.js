@@ -14,6 +14,7 @@ const CODES = {
   VA03: "Shows a sales order.",
   VF03: "Shows a billing document.",
   VL03N: "Shows an outbound delivery.",
+  BP: "Maintains a business partner: a customer, a supplier or both.",
   CA03: "Shows a routing: the work steps of a product.",
   C223: "Maintains production versions.",
   CM01: "Capacity evaluation: how full each work center is, per week or day.",
@@ -35,7 +36,11 @@ const CODES = {
   MD04: "Stock/requirements list: for one material, every need and every supply by date. The planner's main screen.",
   MD12: "Changes a planned order, for example to firm it.",
   MD43: "Runs master production scheduling for one product.",
+  KS03: "Shows a cost center.",
   MD61: "Enters the forecast, as planned independent requirements.",
+  ME03: "Shows a source list.",
+  ME13: "Shows a purchasing info record.",
+  MM03: "Shows the material master, view by view.",
   ME01: "Maintains the source list.",
   ME11: "Creates a purchasing info record.",
   MEQ1: "Maintains a quota arrangement.",
@@ -52,6 +57,60 @@ const CODES = {
 
 /** [name, how it may be written, what it means]. A plural "s" is added by itself. */
 const WORDS = [
+  [
+    "Client",
+    "client",
+    "The highest level of an SAP system: one group with all its companies. You log on to a client.",
+  ],
+  [
+    "Controlling area",
+    "controlling area",
+    "The frame for internal costs. It holds the cost centers and orders of one or more companies.",
+  ],
+  [
+    "Cost center",
+    "cost center",
+    "A place where costs arise, such as a line or the warehouse. A work center belongs to one.",
+  ],
+  [
+    "Activity type",
+    "activity type",
+    "What a cost center provides, such as labor hours, with a price per hour. Orders are charged with it.",
+  ],
+  [
+    "Purchasing organisation",
+    "purchasing organisation",
+    "The unit that agrees prices with suppliers and is responsible for the purchase orders.",
+  ],
+  ["Purchasing group", "purchasing group", "The buyer, or the team of buyers, for certain materials."],
+  [
+    "Sales area",
+    "sales area",
+    "Sales organisation, distribution channel and division together. Every sales order belongs to one.",
+  ],
+  ["Shipping point", "shipping point", "The place that sends deliveries out, such as a loading dock."],
+  ["Business partner", "business partner", "The record of a customer or supplier in S/4HANA."],
+  [
+    "Material type",
+    "material type",
+    "The kind of a material: FERT is a finished product, HALB semifinished, ROH a raw material. It decides if it can be bought or made.",
+  ],
+  [
+    "Component scrap",
+    "component scrap",
+    "Extra percent of a component that the plan orders, because some of it will be lost.",
+  ],
+  [
+    "Wait time",
+    "wait time|waiting time",
+    "Time a product must rest after an operation. It passes at night and on days off too.",
+  ],
+  [
+    "Pooled capacity",
+    "pooled capacity",
+    "A capacity that several work centers share, such as the people of a shift.",
+  ],
+  ["Control key", "control key", "Says how an operation is treated: scheduled, costed, confirmed, printed."],
   ["Company code", "company code", "A legal company with its own accounts. It has one or more plants."],
   [
     "Storage location",
@@ -82,7 +141,7 @@ const WORDS = [
   [
     "Movement type",
     "movement type",
-    "A number for the kind of goods movement: 101 receipt, 261 issue to an order, 601 issue for a delivery.",
+    "A number for the kind of goods movement: 101 receipt, 201 issue to a cost center, 261 issue to an order, 601 issue for a delivery.",
   ],
   ["Confirmation", "confirmation", "What the shop floor reports: how many good pieces and how much scrap."],
   [

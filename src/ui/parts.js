@@ -47,11 +47,11 @@ export const HINTS = {
   ],
   source: [
     "Procurement type",
-    "E creates internal planned orders. F buys from a supplier. X allows both, with an explicit make or buy preference here. Buying a parent skips its internal operations and components.",
+    "E creates internal planned orders. F buys from a supplier. X allows both, with an explicit make or buy preference here. Buying a parent skips its internal operations and components. By the standard settings of SAP a finished product (material type FERT) is always made here, and a raw material (ROH) is always bought.",
   ],
   lead: [
     "Scheduling",
-    "Basic releases an order the selected number of weekdays before its due date. Routing works backward through setup, run and wait times, using line calendars. The actual line always has finite capacity.",
+    "Basic releases an order the selected number of weekdays before its due date. Routing works backward through setup, run and wait times, using line calendars. Wait time also runs at night and on days off. The actual line always has finite capacity.",
   ],
   pir: [
     "Purchasing info records",
@@ -59,7 +59,7 @@ export const HINTS = {
   ],
   bom: [
     "Production versions",
-    "A version links a bill of materials to a sequence of operations. The receipt date and lot must fall within the selected ranges. For example, 100 packs require 600 bottles at six bottles per pack.",
+    "A version links a bill of materials to a sequence of operations. The receipt date and lot must fall within its ranges. You can choose one yourself, or let MRP take the first that allows the date and the quantity, as SAP does. S/4HANA makes no production order without a version.",
   ],
   forecast: [
     "Orders and forecasts",

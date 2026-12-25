@@ -9,9 +9,11 @@ import {
   MATERIAL_NAMES,
   SCENARIO_NAMES,
   UNITS,
+  versionText,
 } from "../engine/catalog.js";
+import { onlySource } from "../engine/masterdata.js";
 import { bufferZones } from "../engine/planning.js";
-import { byLevel, dayCode, formatNumber, salesAt } from "../engine/util.js";
+import { byLevel, dayCode, formatNumber, isBought, salesAt } from "../engine/util.js";
 import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
@@ -212,7 +214,7 @@ export function materialTab() {
   const mat = state.draft.mats[state.material];
   const path = "mats." + state.material + ".";
   const unit = UNITS[state.material];
-  const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+  const bought = isBought(mat);
   let html =
     materialCard(state.material) +
     button("store:" + state.material, "", "stockLink").replace(
@@ -280,13 +282,19 @@ export function materialTab() {
         numberField("Largest lot", path + "most", unit, 1, 0, 99999, "", 10),
       ) + numberField("Rounding value", path + "round", unit, 1, 0, 99999, "", 10);
   }
-  html += selectField(
-    "Procurement type",
-    path + "source",
-    ["E · In-house production", "F · External procurement", "X · Both procurement types"],
-    "source",
-    ["E", "F", "X"],
-  );
+  const sources = ["E · In-house production", "F · External procurement", "X · Both procurement types"];
+  html +=
+    mat.source === onlySource(state.material) // a game from before may still have another one
+      ? field(
+          "Procurement type",
+          note(
+            finished
+              ? sources[0] + ". A finished product cannot be bought."
+              : sources[1] + ". A raw material is always bought.",
+          ),
+          "source",
+        )
+      : selectField("Procurement type", path + "source", sources, "source", ["E", "F", "X"]);
   if (mat.source === "X") {
     html += checkboxField("Prefer external procurement", path + "buy");
   }
@@ -369,7 +377,13 @@ export function materialTab() {
     const version = mat.versions[mat.version];
     const versionPath = path + "versions." + mat.version;
     let recipe =
-      selectField("Production version", path + "version", ["A · Standard", "B · High speed"], "bom") +
+      checkboxField("MRP chooses the version by date and lot size", path + "anyVersion") +
+      selectField(
+        mat.anyVersion ? "Version on the screen" : "Production version",
+        path + "version",
+        [versionText(0), versionText(1)],
+        "bom",
+      ) +
       validityFields(versionPath);
     recipe += pair(
       numberField("Minimum lot", versionPath + ".min", "", 1, 1, 999999),
@@ -827,10 +841,10 @@ export function linesTab() {
       state.line
         ? pair(
             numberField("Rejects one in", "quality.rejectEvery", "bottles", 1, 0, 100000),
-            numberField("Planned for", "quality.allowance", "% extra", 0.5, 0, 50),
+            numberField("Component scrap", "quality.allowance", "%", 0.5, 0, 50),
           ) +
             note(
-              "A rejected bottle is made again and uses components and line time twice. 0 means no rejects. Planned extra components cover them.",
+              "A rejected bottle is made again and uses components and line time twice. 0 means no rejects. With component scrap the plan orders that much more of every component.",
             )
         : pair(
             numberField("Largest batch", "quality.most", "L", 10, 10, 9000, "", 10),
@@ -861,7 +875,7 @@ export function linesTab() {
   }
   html += DIVIDER + "<h3>Operations</h3>";
   state.draft.mats.forEach((mat, material) => {
-    if (mat.source === "F" || (mat.source === "X" && mat.buy)) {
+    if (isBought(mat)) {
       return;
     }
     mat.versions[mat.version].ops.forEach((op, k) => {

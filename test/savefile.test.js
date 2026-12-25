@@ -97,6 +97,23 @@ test("a two-flavour game is saved and comes back; mismatched materials are refus
   }
 });
 
+test("the choice of the production version is saved; a version that does not exist is refused", () => {
+  const opening = prepareConfig(createScenario(0));
+  opening.mats[1].anyVersion = true;
+  const chosen = { opening, decisions: [] };
+  const packed = () => JSON.parse(JSON.stringify(packGames({ game: chosen, base: chosen, checkpoints: [] })));
+  assert.deepEqual(unpackGames(packed()).game, chosen);
+  for (const damage of [
+    (mat) => (mat.version = 2),
+    (mat) => (mat.version = "a"),
+    (mat) => (mat.anyVersion = 1),
+  ]) {
+    const saved = packed();
+    damage(saved.pool[saved.game.opening].mats[1]);
+    assert.throws(() => unpackGames(saved), undefined, damage.toString());
+  }
+});
+
 test("decisions made together stay together in a file", () => {
   const opening = prepareConfig(createScenario(5));
   const decisions = [0, 1].map((line) => ({ t: 36000, type: "sequence", line, orders: [], group: 1 }));

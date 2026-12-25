@@ -1,5 +1,5 @@
 import { LINE_NAMES, MATERIALS } from "./catalog.js";
-import { round6, sum, times } from "./util.js";
+import { isBought, round6, sum, times } from "./util.js";
 
 const HOUR = 3600;
 const DAY = 24 * HOUR;
@@ -24,6 +24,12 @@ const NAMES = {
 const BY_HAND = LINE_NAMES.indexOf("Hand packing");
 /** The operation as the routing has it. In a job that was packed by hand the two lines are swapped. */
 const plannedOn = (op) => (op.line === BY_HAND && op.alt ? op.alt : op);
+
+/** What an hour of a line costs: its people, and its energy up to the limit of the connection. */
+export const activityPrices = ({ plant, site: { rates, power } }, line) => ({
+  labor: Math.min(plant.needs[line], plant.crew) * rates.wage,
+  energy: Math.min(power.needs[line], power.limit) * rates.kwh,
+});
 
 /** The entry of a list in order of time that is in force at `t`. */
 const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
@@ -54,10 +60,7 @@ export function costs(run) {
     return perOrder.get(id);
   };
   const listPrice = (m, t) => inForce(run.rules, t).config.mats[m].vendors[0].price;
-  const isBought = (m, t) => {
-    const { source, buy } = inForce(run.rules, t).config.mats[m];
-    return source === "F" || (source === "X" && buy);
-  };
+  const boughtAt = (m, t) => isBought(inForce(run.rules, t).config.mats[m]);
   /** What a piece of a lot was bought for, 0 if it was made here. */
   function priceOf(m, lot) {
     const order = run.orders[lot - 1];
@@ -66,10 +69,7 @@ export function costs(run) {
     }
     return order?.price ?? listPrice(m, 0);
   }
-  const wage = (line, t) => {
-    const { crew, needs } = inForce(run.rules, t).config.plant;
-    return Math.min(needs[line], crew) * rates.wage;
-  };
+  const wage = (line, t) => activityPrices(inForce(run.rules, t).config, line).labor;
   const openHours = (day) => Math.max(...run.capacity.map((days) => days[day]));
   /** The most of something that was here while the site was open: it is paid for the whole day. */
   const mostOf = (key, day) => {
@@ -81,7 +81,7 @@ export function costs(run) {
     const hired = run.staff.filter(({ t }) => t > from && t < to);
     return Math.max(...[inForce(run.staff, from), ...hired].map((entry) => entry[key]));
   };
-  const energy = (line) => Math.min(power.needs[line], power.limit) * rates.kwh;
+  const energy = (line) => activityPrices(run.config, line).energy;
 
   for (const { why, d, t, m, lot, q, inputs } of run.des.events) {
     if (LEAVES.includes(why)) {
@@ -147,7 +147,7 @@ export function costs(run) {
     const { no, m, q, posted, bom, ops, startAt } = run.orders[id - 1];
     const total = own.materials + own.people + own.energy;
     const standard =
-      sum(bom, (item) => (isBought(item.m, startAt) ? item.q * listPrice(item.m, startAt) : 0)) +
+      sum(bom, (item) => (boughtAt(item.m, startAt) ? item.q * listPrice(item.m, startAt) : 0)) +
       sum(ops, (op) => {
         const { line, setup, rate } = plannedOn(op);
         return (setup + q / rate) * (wage(line, startAt) + energy(line));
