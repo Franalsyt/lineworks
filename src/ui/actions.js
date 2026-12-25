@@ -403,8 +403,12 @@ export function handleAction(command) {
     state.tab = 0;
     renderDesk();
     if (action === "ledger") {
+      const isFromList = state.view === 2;
       state.ledgerTab = 0;
       showView(2);
+      if (isFromList) {
+        byId("oneMaterial").scrollIntoView();
+      }
     } else if (state.view === 2) {
       renderReport();
     }

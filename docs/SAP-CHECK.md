@@ -64,6 +64,15 @@ partners) is not covered by it, nor by the course below.
 | 32 | How a quota splits | **Different** (own knowledge): SAP gives a whole order to one supplier and evens out over time. The game splits every order. | 491 |
 | 33 | MRP ignores capacity | **Confirmed**. | 232 |
 
+The ledger now opens with SAP's stock/requirements list. The book (pages 265–266 and 284–289) confirms: one row for
+each element with its date, a receipt as plus and a need as minus, the available quantity after each row, safety stock
+as a row of its own, rows for the time fence and the replenishment lead time, a switch to totals per day, an asterisk
+for a firmed proposal, and the numbers of the exception messages 06, 07, 10, 30, 56 and 96.
+
+Own knowledge: the short names of the elements, the messages 15 and 20, and the code MD07. The colours of the
+overview are the game's own rule; in SAP every company sets them. Message 25, excess stock, is not shown. After every
+replan the list agrees with the planner's own balance, which a test checks.
+
 ## Orders and shop floor
 
 | # | Question | Result | Page |
@@ -112,7 +121,7 @@ numbers are made up. Overhead rates, variance categories, payments, taxes and cr
 
 ## Transaction codes
 
-The book confirms these codes of the game: CM01, CM21, MC81, MD01, MD04, MD12, MD43, MD61, MM02 and MMBE. The
+The book confirms these codes of the game: CM01, CM21, MC81, MD01, MD04, MD05, MD12, MD43, MD61, MM02 and MMBE. The
 planning board now shows CM21, the book's code; it showed CM25.
 
 For production orders the book has CO02, CO14 and CO40. The game shows the codes for process orders (COR2, COR3,

@@ -1,5 +1,5 @@
 import { MATERIALS } from "./catalog.js";
-import { formatNumber } from "./util.js";
+import { formatNumber, minus, round6 } from "./util.js";
 
 const PREFIXES = ["SO", "FC", "RS", "PO", "PR", "ST", "SN", "PL", "MO", "PC"];
 
@@ -67,6 +67,29 @@ export const configAt = (opening, decisions, time) =>
 
 /** The quantity of an order at `time`: what it was planned for, unless it has been closed early by then. */
 export const quantityAt = ({ q, closedFrom, closedAt }, time) => (closedAt > time ? closedFrom : q);
+
+/** The planning data in force at `time` of a run. */
+export const rulesAt = (run, time) => run.planningData().findLast(({ t }) => t <= time).config;
+
+/**
+ * Component scrap: how many components the plan counts for each one it needs. With an inspection it expects that
+ * some vials are rejected and made again.
+ */
+export const scrapFactor = (quality, { m, ops }) =>
+  quality && MATERIALS[m].level === 1 && ops.length === 1 ? 1 + quality.allowance / 100 : 1;
+
+/**
+ * What an order needs of each component at `time`, scrap included: [{ m, q, left }]. left is what it still takes
+ * once `taken(m)` has been issued and `rejected` pieces have to be made again.
+ */
+export function componentsOf(order, time, { quality }, taken = () => 0, rejected = 0) {
+  const scrap = scrapFactor(quality, order);
+  return order.bom.map(({ m, q }) => {
+    const each = q / order.q;
+    const need = round6(each * quantityAt(order, time) * scrap);
+    return { m, q: need, left: Math.max(0, minus(need, (taken(m) - rejected * each) * scrap)) };
+  });
+}
 
 /** Where an order stands at `time`. Orders not yet proposed, or already dropped, give null. */
 export function orderStatus(order, time) {

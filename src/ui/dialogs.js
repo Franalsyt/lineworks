@@ -2,7 +2,7 @@ import { batchPane } from "./batches.js";
 import { costPane } from "./costs.js";
 import { checkText } from "./promise.js";
 import { saleDialog, saleLink } from "./sale.js";
-import { orderStatus, quantityAt } from "../engine/prepare.js";
+import { componentsOf, orderStatus, quantityAt, rulesAt } from "../engine/prepare.js";
 import {
   CUSTOMER_NAMES,
   ELEMENT_NAMES,
@@ -547,15 +547,11 @@ export function orderDialog(no) {
     html +=
       DIVIDER +
       "<h3>Bill of materials</h3>" +
-      order.bom
+      componentsOf(order, time, rulesAt(state.run, time))
         .map((item) =>
           button(
             "ledger:" + item.m,
-            "<span>" +
-              MATERIAL_NAMES[item.m] +
-              "</span><span>" +
-              quantity(item.m, round6((item.q * planned) / order.q)) +
-              "</span>",
+            "<span>" + MATERIAL_NAMES[item.m] + "</span><span>" + quantity(item.m, item.q) + "</span>",
             "listitem",
           ),
         )

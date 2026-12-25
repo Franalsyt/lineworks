@@ -1,18 +1,22 @@
 // The material availability check: whether the components of a process order can be there when it starts.
 // Read from a finished run. As in SAP it only informs: a line starts with what lies in stock.
-import { quantityAt } from "./prepare.js";
+import { componentsOf, quantityAt, rulesAt } from "./prepare.js";
 import { dayCode, minus, round6, times } from "./util.js";
 
 const DAY = 86400;
 const DAYS = 28;
 const EPS = 1e-6;
 
-/** What has moved up to `time`: received per order, issued per order and material, set aside per material and day. */
+/**
+ * What has moved up to `time`: received and rejected per order, issued per order and material, set aside per
+ * material and day.
+ */
 function movedSoFar({ des, orders }, time) {
   const received = {};
+  const rejected = {};
   const issued = {};
   const aside = {};
-  for (const { t, m, q, why, lot, ref } of des.events) {
+  for (const { t, m, q, why, lot, ref, rejected: pieces = 1 } of des.events) {
     if (t > time) {
       break;
     }
@@ -22,11 +26,13 @@ function movedSoFar({ des, orders }, time) {
     } else if (why === "Reserved") {
       const key = m + "|" + ref;
       aside[key] = (aside[key] ?? 0) - q;
+    } else if (why === "Rejected at inspection") {
+      rejected[lot] = (rejected[lot] ?? 0) + pieces;
     } else if (lot && why !== "Returned" && orders[lot - 1].m === m) {
       received[lot] = (received[lot] ?? 0) + q;
     }
   }
-  return { received, issued, aside };
+  return { received, rejected, issued, aside };
 }
 
 /**
@@ -40,7 +46,7 @@ function movedSoFar({ des, orders }, time) {
  */
 export function partsCheck(run, time, proposals = []) {
   const { orders, des, config } = run;
-  const { received, issued, aside } = movedSoFar(run, time);
+  const { received, rejected, issued, aside } = movedSoFar(run, time);
   const today = Math.min(DAYS - 1, Math.floor(time / DAY));
   const dayOf = (d) => Math.min(DAYS - 1, Math.max(today, d));
   const { quarantine } = des.at(time);
@@ -53,7 +59,7 @@ export function partsCheck(run, time, proposals = []) {
     const { id, m, d, arrival } = order;
     free[m][dayOf(arrival ?? d)] += Math.max(0, quantityAt(order, time) - (received[id] ?? 0));
   }
-  const rules = run.planningData().findLast(({ t }) => t <= time).config;
+  const rules = rulesAt(run, time);
   for (const { type, m, q, d } of rules.orders) {
     if (type === 2) {
       free[m][dayOf(d)] -= Math.max(0, q - (aside[m + "|" + dayCode(d)] ?? 0));
@@ -69,13 +75,10 @@ export function partsCheck(run, time, proposals = []) {
     }
   };
   function check(order, isFirm) {
-    const { id, bom, release } = order;
+    const { id, release } = order;
     const start = dayOf(release ?? today);
-    return bom.map((item) => {
-      const { m } = item;
-      const need = round6((item.q * quantityAt(order, time)) / order.q);
-      const taken = issued[id + "|" + m] ?? 0;
-      const rest = Math.max(0, minus(need, taken));
+    const taken = (m) => issued[id + "|" + m] ?? 0;
+    return componentsOf(order, time, rules, taken, rejected[id]).map(({ m, q, left: rest }) => {
       const now = Math.min(rest, Math.max(0, least(m, start)));
       let day = start;
       while (day < DAYS && least(m, day) < rest - EPS) {
@@ -85,7 +88,7 @@ export function partsCheck(run, time, proposals = []) {
         take(m, start, now);
         take(m, day, rest - now); // the rest is promised to it for the day when it comes
       }
-      return { m, q: need, confirmed: round6(Math.min(need, taken + now)), day: day < DAYS ? day : null };
+      return { m, q, confirmed: minus(q, rest - now), day: day < DAYS ? day : null };
     });
   }
   const firstReleased = open

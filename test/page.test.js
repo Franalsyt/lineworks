@@ -1277,7 +1277,7 @@ test("the list of functions can be searched, and asks before a changed game is l
   await app.press("wiki");
   await app.page.fill("#wikiFind", "md04");
   const names = await app.page.locator(".entry:visible summary b").allInnerTexts();
-  assert.deepEqual(names, ["Stock ledger", "Which demand an order is for"]);
+  assert.deepEqual(names, ["Every need and receipt of a material", "Which demand an order is for"]);
   await app.page.fill("#wikiFind", "zzz");
   assert.ok(await app.page.locator("#wikiNone").isVisible());
   await app.close();
@@ -1540,6 +1540,34 @@ test("the missing parts list and the order say what a released order lacks, and 
     await app.press("order:FG100-D02-1");
     assert.match(await app.dialog(), /If you release it now, all components are confirmed/);
     await app.healthy("released by hand at " + width);
+  }
+});
+
+test("the stock/requirements list leads from all materials to one, and from a row to its order", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.clock(3, 27000);
+    await app.press("view:2");
+    const all = await app.page.innerText("#materials");
+    assert.match(all, /Antibiotic broth\s+D04\s+D04\s+D04\s+Short/);
+    assert.match(all, /Antibiotic vial\s+D04\s+D08\s+—\s+Fine/);
+    await app.press("ledger:3");
+    const list = () => app.page.innerText(".elements");
+    assert.match(await list(), /D04\s+SafeSt\s+96 Stock is below the safety stock\s+-20\s+-17\.7/);
+    assert.match(await list(), /POitem 4500000003\s+RM310-D03-1\s+10 Bring forward to D04\s+\+200\s+-9/);
+    assert.match(await list(), /D08\s+End of the replenishment lead time/);
+    assert.ok((await app.page.locator(".elements td .term").count()) > 20, "short names are explained");
+    await app.healthy("the list at " + width);
+    await app.press("doc:4500000003");
+    assert.match(await app.dialog(), /Purchase order 4500000003/);
+    await app.close();
+    await app.press("order:RM310-D03-1");
+    assert.match(await app.dialog(), /RM310-D03-1/);
+    await app.close();
+    // The list is as of the clock: once the purchase has come, it is stock.
+    await app.clock(4, 40000);
+    assert.doesNotMatch(await list(), /RM310-D03-1/);
   }
 });
 
