@@ -1,7 +1,7 @@
 // The run as SAP would record it: one document for every step, with its number, table and predecessors.
 // Read from a finished run; nothing here steers the plant.
 import { PLANT, locationOf } from "./organisation.js";
-import { salesAt } from "./util.js";
+import { salesAt, sum } from "./util.js";
 
 const DAY = 86400;
 
@@ -15,6 +15,7 @@ export const DOC_TYPES = {
   pl: { name: "Planned order", table: "PLAF", code: "MD13", range: 3000000 },
   pr: { name: "Purchase requisition", table: "EBAN", code: "ME53N", range: 10000000 },
   po: { name: "Purchase order", table: "EKKO / EKPO", code: "ME23N", range: 4500000000 },
+  st: { name: "Stock transport order", table: "EKKO / EKPO", code: "ME23N", range: 4600000000 },
   mo: { name: "Production order", table: "AUFK / AFKO", code: "CO03", range: 60000000 },
   rs: { name: "Reservation", table: "RESB", code: "MB25", range: 7000000 },
   cf: { name: "Confirmation", table: "AFRU", code: "CO14", range: 8000000 },
@@ -36,31 +37,49 @@ const MOVEMENTS = {
   "Purchase req.": "101",
   "Purchase order": "101",
   "Shipping notice": "101",
-  "Stock transfer": "301",
+  "Stock transfer": "101",
   "Quality release": "321",
   "Batch released": "321",
   "Back to quarantine": "322",
-  Scrapped: "551",
+  Scrapped: "553",
   Returned: "653",
 };
 export const MOVEMENT_NAMES = {
   101: "Goods receipt",
   261: "Goods issue to an order",
-  301: "Transfer between plants",
   311: "Transfer between storage locations",
   321: "Quality stock released",
   322: "Stock taken back into quality",
-  551: "Scrapping",
+  553: "Scrapping from quality stock",
   601: "Goods issue for a delivery",
   653: "Return from a customer",
 };
 
 /** The documents that stand for goods in a store, so they name its storage location. */
-const IN_STOCK = new Set(["pl", "pr", "po", "mo", "cf", "md", "il"]);
+const IN_STOCK = new Set(["pl", "pr", "po", "st", "mo", "cf", "md", "il"]);
 
 const MADE = new Set(["Planned order", "Production order", "Process order"]);
-const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice"]);
+const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice", "Stock transfer"]);
 const INSPECTED = { Released: "Accepted", Scrapped: "Rejected, scrapped", Rework: "Rejected, rework" };
+
+/**
+ * The status line of a production order, which SAP builds up: released, confirmed, delivered, and closed
+ * early (TECO). The game releases an order as it creates it, and books its receipt with the confirmation.
+ */
+function orderStatuses({ finishAt, closedFrom }, stocked, time) {
+  const isDone = finishAt != null && finishAt <= time;
+  const isClosed = isDone && closedFrom != null;
+  const isFull = isDone && !isClosed;
+  const some = stocked > 0;
+  return [
+    "REL",
+    isFull ? "CNF" : some ? "PCNF" : "",
+    isFull ? "DLV" : some ? "PDLV" : "",
+    isClosed ? "TECO" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+}
 
 /**
  * All documents that exist at `time`, in the order of their dates:
@@ -113,31 +132,22 @@ export function documents(run, time) {
     const base = { m, q, d, ref: no };
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
-      const planned = make("pl", {
-        ...base,
-        t: made,
-        status: isFirm ? "Converted" : fixed ? "Firmed" : "Open",
-      });
+      // Converting a planned order deletes it: the production order only keeps its number.
+      const status = isFirm ? "Deleted at conversion" : fixed ? "Firmed" : "Open";
+      const planned = make("pl", { ...base, t: made, status, ...(isFirm && { gone: true }) });
       proposal.set(id, planned);
       if (isFirm) {
-        const status = isDone
-          ? closedFrom != null
-            ? "TECO"
-            : "DLV"
-          : posted > 0 && order.startAt <= time
-            ? "PCNF"
-            : "REL";
-        firm.set(id, make("mo", { ...base, t: placed, status }, [planned]));
+        firm.set(id, make("mo", { ...base, t: placed, status: "REL" }, [planned]));
       }
     } else if (BOUGHT.has(kind)) {
       if (kind === "Purchase req.") {
         proposal.set(id, make("pr", { ...base, t: made, status: isFirm ? "Ordered" : "Open" }));
       }
       if (isFirm) {
-        firm.set(
-          id,
-          make("po", { ...base, t: placed, status: isDone ? "Received" : "Open" }, [proposal.get(id)]),
-        );
+        // A transfer from another plant is ordered with a stock transport order.
+        const type = kind === "Stock transfer" ? "st" : "po";
+        const status = isDone ? "Received" : "Open";
+        firm.set(id, make(type, { ...base, t: placed, status }, [proposal.get(id)]));
       }
     }
   }
@@ -220,8 +230,9 @@ export function documents(run, time) {
     } else if (movement === "101") {
       const receipt = make("md", posting, [source]);
       keep(receipts, lot, receipt);
-      const price = orderOf(lot)?.price;
-      if (price != null) {
+      const { price, kind } = orderOf(lot) ?? {};
+      // Nobody sends an invoice for stock that only changes plant.
+      if (price != null && kind !== "Stock transfer") {
         // Evaluated receipt settlement: SAP writes the invoice from the receipt and the price of the order.
         make("iv", { t, m, q, ref, amount: q * price, status: "Posted" }, [receipt, source]);
       }
@@ -229,10 +240,26 @@ export function documents(run, time) {
       make("md", posting, [source]);
     }
   }
-  for (const needs of reservation.values()) {
+  for (const [id, order] of firm) {
+    if (order.type === "mo") {
+      order.status = orderStatuses(
+        orderOf(id),
+        sum(receipts.get(id) ?? [], ({ q }) => q),
+        time,
+      );
+    }
+  }
+  for (const [id, needs] of reservation) {
     const isDone = needs.items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
     const some = needs.items.some(({ withdrawn }) => withdrawn);
-    needs.status = isDone ? "Withdrawn" : some ? "Partly withdrawn" : "Open";
+    // Technical completion deletes what is still reserved.
+    needs.status = firm.get(id).status.includes("TECO")
+      ? "Deleted at TECO"
+      : isDone
+        ? "Withdrawn"
+        : some
+          ? "Partly withdrawn"
+          : "Open";
   }
 
   // ---- Quality ----

@@ -7,7 +7,8 @@ import { note, sheet, table, tableRow } from "./parts.js";
 import { state } from "./state.js";
 import { stockByLocation } from "./stock.js";
 
-const HEADS = ["Unrestricted", "In quality", "Reserved"];
+const HEADS = ["Unrestricted", "In quality", "Of which reserved"];
+const RESERVED = "Reserved stock stays unrestricted until it is issued, as in SAP.";
 
 const figures = (m, { unrestricted, quality, reserved }) =>
   [unrestricted, quality, reserved].map((q) =>
@@ -41,7 +42,7 @@ export function organisationSheet() {
             ),
         )
         .join("") +
-      note("Stock at the clock. The names of the company and the plant are made up."),
+      note(`Stock at the clock. ${RESERVED} The names of the company and the plant are made up.`),
   );
 }
 
@@ -49,7 +50,9 @@ export function organisationSheet() {
 export function overviewTable(m) {
   const rows = stockByLocation(state.run, m, state.time);
   return (
-    note(`Company code ${COMPANY.code}, plant ${PLANT.code}. Stock at the clock, as MMBE shows it.`) +
+    note(
+      `Company code ${COMPANY.code}, plant ${PLANT.code}. Stock at the clock, as MMBE shows it. ${RESERVED}`,
+    ) +
     table(
       ["Storage location", ...HEADS],
       rows.map((row) => tableRow([locationText(row.sloc), ...figures(m, row)])),

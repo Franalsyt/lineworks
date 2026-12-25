@@ -66,6 +66,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/ui/policies.js`, `src/ui/review.js`, `src/ui/months.js` | "Which plan is better?", "Plan against result" with "Why were packs late?", and "Month plan" |
 | `test/` | Worked example, stock rules, comparison with the original, the Stage 1 rules (`release.test.js`, `release-edge.test.js`) and save files. `test/reference/` holds results of the built-in scenarios that must not change |
 | `reference/Lineworks-original.html` | The original app, kept unchanged |
+| `docs/SAP-CHECK.md` | 60 questions on how SAP does it, checked against a textbook: what matches, what differs, what is missing |
 | `docs/Lineworks-Factory-Plan.pdf` | The six-stage plan this follows. All six stages are built |
 
 ## Where the source comes from
@@ -97,6 +98,7 @@ Known limits:
 - The availability check counts every open proposal as if it will come on its due day, and packs in the plant, not at the customer. It reserves nothing.
 - The SAP documents are written from a finished run. Confirmations and material documents are one a day for each order and material; supplier invoices are written from the goods receipt. There is no ledger.
 - There is one company code, one plant and one storage location for each kind of material; their names are made up. MRP does not plan by storage location.
+- Where it differs from SAP on purpose: MRP counts stock in quality from its release date, not at once; the time fence does not hold in the plan of day 1; a quota splits every order instead of giving whole orders to one supplier. The rest is in `docs/SAP-CHECK.md`.
 - A range is right about 19 times in 20. Trying many plans on the same 20 futures finds a lucky one sooner or later; use "Check on new futures".
 - A study leaves out decisions by hand: they belong to one future.
 - The month plan is a rough check without cleaning, tests and repairs. Months 2 to 6 are not played.

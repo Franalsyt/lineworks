@@ -116,3 +116,53 @@ test("every goods movement names its storage location, and packs pass the dock w
     );
   }
 });
+
+test("a converted planned order is deleted, and its production order still names it", () => {
+  for (const { scene, list, byNo } of plants) {
+    const converted = list.filter(({ type, gone }) => type === "pl" && gone);
+    assert.ok(converted.length > 10, "scene " + scene);
+    for (const planned of converted) {
+      assert.equal(planned.status, "Deleted at conversion");
+      assert.ok(
+        planned.to.some((no) => byNo.get(no).type === "mo"),
+        planned.no,
+      );
+    }
+    assert.ok(
+      list.filter(({ type, gone }) => type === "pl" && !gone).every(({ status }) => status !== "Converted"),
+    );
+  }
+});
+
+test("the status of a production order builds up as in SAP", () => {
+  const { run } = plants[0];
+  const seen = new Set();
+  for (const time of [86400, 9 * 86400 + 36000, END]) {
+    for (const doc of documents(run, time).filter(({ type }) => type === "mo")) {
+      assert.match(doc.status, /^REL( PCNF| CNF)?( PDLV| DLV)?( TECO)?$/, doc.no);
+      seen.add(doc.status);
+    }
+  }
+  assert.ok(seen.has("REL") && seen.has("REL PCNF PDLV") && seen.has("REL CNF DLV"), [...seen].join(", "));
+});
+
+test("a transfer from another plant is a stock transport order, received with 101 and not invoiced", () => {
+  for (const { scene, list, byNo } of plants) {
+    const orders = list.filter(({ type }) => type === "st");
+    assert.equal(orders.length, 1, "scene " + scene);
+    const next = orders[0].to.map((no) => byNo.get(no));
+    assert.deepEqual(
+      next.map(({ type, movement }) => [type, movement]),
+      [["md", "101"]],
+      "scene " + scene,
+    );
+  }
+});
+
+test("a batch that fails and is scrapped leaves quality stock with 553", () => {
+  const config = prepareConfig(createScenario(6));
+  config.quality.onFail = "Scrap";
+  const list = documents(runFactory(config), END);
+  assert.ok(list.some(({ movement }) => movement === "553"));
+  assert.ok(list.every(({ movement }) => movement !== "551"));
+});

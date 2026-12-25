@@ -23,7 +23,7 @@ test("every evening, each material's stock is the sum of its rows", () => {
           more.every(({ sloc, unrestricted }) => sloc === "SH01" && unrestricted > 0),
           what,
         );
-        near(store.unrestricted, snap.stock[m], what + " unrestricted");
+        near(store.unrestricted, snap.stock[m] + snap.held[m], what + " unrestricted");
         near(store.quality, snap.quality[m] + (snap.quarantine?.[m] ?? 0), what + " in quality");
         near(store.reserved, snap.held[m], what + " reserved");
       });

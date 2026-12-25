@@ -25,10 +25,10 @@ const link = (doc) => button("doc:" + doc.no, doc.no, "link");
 
 /** For the Data flow view. */
 export function documentSheet() {
-  const { list } = now();
-  const count = (type) => list.filter((doc) => doc.type === type).length;
+  const listed = now().list.filter((doc) => !doc.gone); // what SAP would still show
+  const count = (type) => listed.filter((doc) => doc.type === type).length;
   const chosen = count(state.docType) ? state.docType : "so";
-  const rows = list.filter(({ type }) => type === chosen).reverse();
+  const rows = listed.filter(({ type }) => type === chosen).reverse();
   return sheet(
     "SAP documents",
     '<div class="field"><select data-doctype aria-label="Kind of document">' +
@@ -42,7 +42,8 @@ export function documentSheet() {
       "</select></div>" +
       note(
         `Table ${DOC_TYPES[chosen].table}, shown in SAP with transaction ${DOC_TYPES[chosen].code}. ` +
-          "Each step of the plant leaves a document. Select a number to see what led to it.",
+          "Each step of the plant leaves a document. Select a number to see what led to it." +
+          (chosen === "pl" ? " A converted planned order is deleted, so it is not listed here." : ""),
       ) +
       table(
         ["Number", "Date", "Material", "Quantity", "Location", "Status"],
