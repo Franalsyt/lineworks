@@ -55,7 +55,7 @@ export function masterSheet() {
         `Tables ${tables}, shown in SAP with transaction ${code}. ` +
           "Your edits are included; the plan uses them after the next run. Select a green value to change it.",
       ) +
-      `<div class="views">${recordViews(state.draft, kind, id).map(viewHtml).join("")}</div>`,
+      `<div class="views">${recordViews(state.draft, kind, id, state.opening).map(viewHtml).join("")}</div>`,
   );
 }
 

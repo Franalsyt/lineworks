@@ -2,8 +2,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { COST_CENTERS } from "../src/engine/organisation.js";
+import { materialType } from "../src/engine/catalog.js";
 import { activityPrices } from "../src/engine/costs.js";
-import { RECORDS, materialType, recordViews, recordsOf } from "../src/engine/masterdata.js";
+import { RECORDS, recordViews, recordsOf } from "../src/engine/masterdata.js";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { TERMS } from "../src/ui/glossary.js";
@@ -69,6 +70,27 @@ test("a record shows the settings in force, and only those that are used", () =>
   assert.equal(of("Safety stock", level), undefined, "the reorder level replaces it");
   assert.equal(valueOf(plant(0), "material", "3", "Planned delivery time"), "4 days");
   assert.equal(valueOf(plant(0), "material", "3", "In-house production time"), undefined, "it is bought");
+});
+
+test("a material shows its price control, and a cost estimate shows both prices", () => {
+  const config = plant(0, ({ mats }) => (mats[3].vendors[0].price = 4.8));
+  const before = plant(0);
+  const of = (kind, id, label) =>
+    recordViews(config, kind, id, before)
+      .flatMap(cellsOf)
+      .find((entry) => entry.label === label);
+  assert.equal(of("material", "0", "Valuation class").value, "7920 · Finished products");
+  assert.equal(of("material", "0", "Standard price").value, "€3.08 / pack", "the price the month began with");
+  assert.equal(of("material", "3", "Moving average price, day 1").at, "mats.3.vendors.0.price");
+  assert.equal(of("material", "3", "Standard price"), undefined);
+  assert.equal(of("estimate", "0", "This estimate").value, "€4.88");
+  assert.equal(of("estimate", "0", "Standard price in the books").value, "€3.08");
+  assert.ok(!recordsOf(config, "estimate").some(([id]) => id === "3"), "a bought material has no recipe");
+  const items = recordViews(plant(9), "estimate", "0").at(-1);
+  assert.deepEqual(
+    items.rows.map(([, category]) => category.value[0]),
+    ["M", "M", "E", "E"],
+  );
 });
 
 test("material types: what is sold, made on the way, bought to use up, bought to pack", () => {

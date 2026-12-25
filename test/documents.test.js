@@ -19,7 +19,8 @@ test("numbers are unique, kinds are known, and links go both ways", () => {
   for (const { scene, list, byNo } of plants) {
     assert.equal(byNo.size, list.length, "scene " + scene);
     for (const doc of list) {
-      assert.ok(DOC_TYPES[doc.type] && doc.status && doc.q >= 0, doc.no);
+      assert.ok(DOC_TYPES[doc.type] && doc.status, doc.no);
+      assert.ok(doc.q >= 0 || doc.type === "fi", doc.no); // the costs of a day have no quantity
       assert.ok(!doc.movement || MOVEMENT_NAMES[doc.movement], doc.no);
       for (const no of doc.from) {
         assert.ok(byNo.get(no).to.includes(doc.no), doc.no);

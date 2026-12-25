@@ -4,6 +4,15 @@
 /** Transaction codes: what you type in SAP to open that screen. */
 const CODES = {
   CO14: "Shows the confirmations of orders.",
+  CK11N: "Creates a cost estimate for a material.",
+  CK13N: "Shows the cost estimate of a material.",
+  CO88: "Settles all production orders of a plant, at the end of a month.",
+  FAGLB03: "Shows the balance of an account and leads to its entries.",
+  FB03: "Shows a journal entry.",
+  KKBC_ORD: "Compares what a production order cost with what it was credited for.",
+  KO88: "Settles one production order.",
+  KSB1: "Lists the costs booked to a cost center.",
+  MB52: "Lists the stock of materials with its value.",
   MB25: "Lists reservations.",
   MB51: "Lists material documents: every goods movement.",
   MD13: "Shows a planned order.",
@@ -76,6 +85,61 @@ const WORDS = [
     "Activity type",
     "activity type",
     "What a cost center provides, such as labor hours, with a price per hour. Orders are charged with it.",
+  ],
+  [
+    "Journal entry",
+    "journal entry|journal entries",
+    "A posting in the books: debits and credits with the same total. SAP writes one for each goods movement that changes a value.",
+  ],
+  [
+    "Debit and credit",
+    "debit|credit",
+    "The two sides of an account. A debit adds to what the company owns or spends, a credit to what it owes or earns.",
+  ],
+  [
+    "GR/IR",
+    "GR/IR",
+    "Goods receipt / invoice receipt: the account that holds what has arrived until its invoice comes.",
+  ],
+  [
+    "Price control",
+    "price control",
+    "Says how stock is valued: S at a fixed standard price, V at the moving average price.",
+  ],
+  [
+    "Standard price",
+    "standard price",
+    "A fixed value for one unit of stock, taken from a cost estimate. What really cost more or less becomes a price difference.",
+  ],
+  [
+    "Moving average price",
+    "moving average price|moving average",
+    "The value of the stock divided by its quantity. Each purchase at another price changes it.",
+  ],
+  [
+    "Price difference",
+    "price difference",
+    "What an order or a purchase cost more or less than the standard price of what it brought into stock.",
+  ],
+  [
+    "Valuation class",
+    "valuation class|valuation classes",
+    "Groups materials that share a stock account: raw materials, packaging, semifinished and finished products.",
+  ],
+  [
+    "Order settlement",
+    "order settlement|settlement rule",
+    "Passes on what is left on an order. For a production order that is the difference between its costs and its output.",
+  ],
+  [
+    "Work in process",
+    "work in process",
+    "What open orders have cost so far, less what they have already delivered.",
+  ],
+  [
+    "Cost estimate",
+    "cost estimate",
+    "What a product should cost by its bill of material and routing, for one lot. Once released it is the standard price.",
   ],
   [
     "Purchasing organisation",
@@ -295,7 +359,7 @@ const WORDS = [
   ],
   [
     "Standard cost",
-    "standard cost|standard",
+    "standard cost|above standard|below standard",
     "What an order should cost by its bill of material and routing. The difference from the real cost is the variance.",
   ],
 ];

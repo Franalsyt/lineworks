@@ -191,7 +191,7 @@ dialog .actions{display:flex;align-items:center;justify-content:flex-end;gap:11p
 dialog .material{margin:8px 0}
 dialog .material.selected{border-color:var(--green);background:#f0fbf7}
 dialog .actions .link{margin-right:auto}
-dialog .heading{gap:10px;margin-bottom:16px}
+dialog .heading{gap:10px;margin-bottom:16px;flex-wrap:nowrap}
 .toast{position:fixed;left:calc((100vw - var(--rail))/2);bottom:128px;border-radius:11px;padding:13px 18px;font-size:.9rem;background:#173d35;color:white;max-width:90vw;box-shadow:0 3px 16px #163b4122;z-index:9;transform:translate(-50%,8px);transition:opacity .2s,transform .2s;opacity:0;pointer-events:none}
 .toast.show{opacity:1;transform:translate(-50%,0);display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
 .toast button{background:none;color:#9fe8d2;font-weight:640;text-decoration:underline;text-underline-offset:3px;min-height:26px}
@@ -488,7 +488,9 @@ dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-spa
 @media(prefers-reduced-motion:reduce){.graph.replay :is(.trace,path){animation:none}}
 #documents .field{padding:0 20px;max-width:360px}#documents .sheet>.small{margin:8px 20px 12px!important}.jumps+h3,.jumps+.small+h3{margin-top:14px}
 .units :is(td,th){white-space:normal;text-align:left;vertical-align:top}.units small{display:block;color:var(--faint);font-size:.78rem}.units td:nth-child(2){min-width:92px}
+.amounts :is(td,th){text-align:right;font-variant-numeric:tabular-nums}.amounts :is(td,th):first-child{text-align:left;white-space:normal}.amounts td{vertical-align:top}.amounts td small{display:block;color:var(--faint);font-size:.76rem}.amounts button{text-align:left}.amounts.entries :is(td,th):nth-child(2){text-align:left;white-space:normal}.pane+h3{margin-top:14px}
+#accounting .segments{margin:0 20px 10px}#accounting .sheet>.small{margin:10px 20px 12px!important}#accounting .pane{margin:12px 20px}
 #masterdata .duo{padding:0 20px}#masterdata .field{margin:0}#masterdata .sheet>.small{margin:10px 20px 12px!important}
 .views{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:12px;padding:0 20px 20px}.views .pane{margin:0}.views .wide{grid-column:1/-1;min-width:0}.views h4{margin:0 0 8px;font-size:.9rem}.views .row{justify-content:space-between;gap:12px;align-items:baseline}.views .row+.row{margin-top:7px}.views .row>:last-child{text-align:right;font-size:.85rem}.views small{display:block;font-size:.72rem;color:var(--faint);opacity:.85}.views :is(td,th):first-child{padding-left:0}
-@media(max-width:800px){#masterdata .duo,.views{padding-left:12px;padding-right:12px}#masterdata .sheet>.small{margin:10px 12px!important}}
+@media(max-width:800px){#accounting .segments,#accounting .pane{margin-left:12px;margin-right:12px}#accounting .sheet>.small{margin:10px 12px!important}.amounts :is(td,th){padding-left:5px;padding-right:5px;font-size:.8rem}.amounts :is(td,th):first-child{padding-left:12px}.amounts :is(td,th):last-child{padding-right:12px}#masterdata .duo,.views{padding-left:12px;padding-right:12px}#masterdata .sheet>.small{margin:10px 12px!important}}
 #organisation h4{margin:14px 20px 6px;font-size:.92rem}#organisation .sheet>.small{margin:12px 20px 16px!important}

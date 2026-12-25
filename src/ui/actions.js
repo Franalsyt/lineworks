@@ -7,6 +7,7 @@ import { clone, formatNumber } from "../engine/util.js";
 import { drawWorld, withWorld } from "../engine/world.js";
 import { checkText } from "./promise.js";
 import { documentDialog } from "./docs.js";
+import { accountDialog } from "./accounting.js";
 import { masterChange, refreshMaster } from "./master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -81,7 +82,15 @@ import { batchAction } from "./batches.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { firstMiss, siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
-import { download, exportCosts, exportEvents, exportMoves, exportOrders, exportReport } from "./exports.js";
+import {
+  download,
+  exportCosts,
+  exportEvents,
+  exportJournal,
+  exportMoves,
+  exportOrders,
+  exportReport,
+} from "./exports.js";
 import { saleDialog } from "./sale.js";
 import { wikiAction } from "./wiki.js";
 
@@ -291,6 +300,10 @@ export function handleAction(command) {
   }
   if (action === "costcsv") {
     exportCosts();
+    return;
+  }
+  if (action === "journalcsv") {
+    exportJournal();
     return;
   }
   if (action === "ordercsv") {
@@ -533,6 +546,20 @@ export function handleAction(command) {
   }
   if (action === "doc") {
     documentDialog(first);
+    return;
+  }
+  if (action === "books") {
+    state.books = index;
+    renderReport();
+    return;
+  }
+  if (action === "account") {
+    accountDialog(first);
+    return;
+  }
+  if (action === "record") {
+    state.master = { kind: first, id: second ?? null };
+    refreshMaster();
     return;
   }
   if (action === "log") {

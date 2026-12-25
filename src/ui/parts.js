@@ -173,6 +173,18 @@ export function table(headings, rows, empty = "No entries for this selection.") 
 export const tableRow = (cells, action = "", className = "") =>
   `<tr class="${className}" ${action ? 'data-action="' + action + '"' : ""}>${cells.map((cell) => "<td>" + cell + "</td>").join("")}</tr>`;
 
+/** The last line of a table of amounts. */
+export const totalRow = (...cells) =>
+  tableRow(
+    cells.map((text) => `<b>${text}</b>`),
+    "",
+    "total",
+  );
+
+/** Amounts to the right, the first column to the left; with "entries" the second one too. */
+export const amountTable = (headings, rows, empty, className = "") =>
+  `<div class="amounts ${className}">${table(headings, rows, empty)}</div>`;
+
 export const CURRENT_COLOR = "#169b81";
 
 export const TARGET_COLOR = "#e9a14d";

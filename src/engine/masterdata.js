@@ -1,6 +1,14 @@
 // The planning data filed as SAP files it: records with their views and fields. Read-only. `at` is the setting
 // of the game that a value comes from, `field` the table and field of SAP (own knowledge, not from a book).
-import { CUSTOMER_NAMES, LINE_NAMES, MATERIALS, VERSION_NAMES, versionCode } from "./catalog.js";
+import { costComponents, costEstimate, priceControl, valuationClass } from "./accounting.js";
+import {
+  CUSTOMER_NAMES,
+  LINE_NAMES,
+  MATERIALS,
+  VERSION_NAMES,
+  materialType,
+  versionCode,
+} from "./catalog.js";
 import { activityPrices } from "./costs.js";
 import {
   BUYER,
@@ -16,7 +24,7 @@ import {
   locationText,
   unitText,
 } from "./organisation.js";
-import { byLevel, dayCode, formatNumber, isBought } from "./util.js";
+import { byLevel, dayCode, euros, formatNumber, isBought, sum, unitPrice } from "./util.js";
 
 /** The kinds of record: name, the tables that hold it, and the transactions that show it. */
 export const RECORDS = {
@@ -28,6 +36,7 @@ export const RECORDS = {
   center: { name: "Cost center", table: "CSKS, CSLA", code: "KS03" },
   info: { name: "Purchasing info record", table: "EINA, EINE", code: "ME13" },
   source: { name: "Source list and quota", table: "EORD, EQUP", code: "ME03" },
+  estimate: { name: "Cost estimate", table: "KEKO, CKIS, KEPH", code: "CK13N" },
   partner: { name: "Business partner", table: "BUT000", code: "BP" },
 };
 
@@ -47,12 +56,14 @@ const MRP_TYPES = {
 };
 const LOTS = { EX: "Lot-for-lot", FX: "Fixed", WB: "Weekly", MB: "Monthly" };
 const ONE = { packs: "pack", btls: "bottle", L: "L", pcs: "piece" };
+const VALUATION = {
+  3000: "Raw materials",
+  3050: "Packaging",
+  7900: "Semifinished products",
+  7920: "Finished products",
+};
 const SOURCES = { E: "In-house production", F: "External procurement", X: "Both" };
 
-export const materialType = (m) => {
-  const { level, whole } = MATERIALS[m];
-  return ["FERT", "HALB", "HALB"][level] ?? (whole ? "VERP" : "ROH");
-};
 /** The only procurement type SAP allows for the type of a material: packs are made, raw materials bought. */
 export const onlySource = (m) => ({ FERT: "E", ROH: "F" })[materialType(m)];
 
@@ -66,7 +77,7 @@ const alternative = (v) => "0" + (v + 1);
 const routingGroup = (m) => String(50000001 + m);
 const supplier = (v) => (v ? "2000002 · Supplier B" : "2000001 · Supplier A");
 
-function materialViews(config, m) {
+function materialViews(config, m, inForce) {
   const mat = config.mats[m];
   const { code, name, unit, level, finished } = MATERIALS[m];
   const at = (key) => `mats.${m}.${key}`;
@@ -77,6 +88,8 @@ function materialViews(config, m) {
   const isDemand = mat.mrp === "PD";
   const limited = mat.lot !== "FX" && mat.mrp !== "M0";
   const mrp = isDemand && mat.fence ? "P1" : mat.mrp;
+  const isStandard = priceControl(m) === "S";
+  const price = unitPrice(costEstimate(inForce, m).price) + " / " + ONE[unit];
   const views = [
     [
       "Basic data",
@@ -162,6 +175,18 @@ function materialViews(config, m) {
       byBatch && line("Batch management", "Yes", "MARC-XCHPF"),
       byBatch && line("Inspection type", "04 · Receipt from production", "QMAT-ART"),
       byBatch && line("Test takes", formatNumber(config.quality.hours) + " h", "", "quality.hours"),
+    ],
+    [
+      "Accounting",
+      line("Valuation class", valuationClass(m) + " · " + VALUATION[valuationClass(m)], "MBEW-BKLAS"),
+      line("Price control", isStandard ? "S · Standard price" : "V · Moving average price", "MBEW-VPRSV"),
+      isStandard
+        ? line("Standard price", price, "MBEW-STPRS")
+        : line("Moving average price, day 1", price, "MBEW-VERPR", at("vendors.0.price")),
+    ],
+    [
+      "Costing",
+      !bought && line("Costing lot size", qty(mat.size), "MARC-LOSGR", mat.lot === "FX" ? at("size") : ""),
     ],
     [
       "Stock on day 1",
@@ -350,7 +375,7 @@ function infoViews(config, [m, v]) {
         line("Purchasing organisation", unitText(PURCHASING), "EINE-EKORG"),
         line(
           "Net price",
-          "€" + formatNumber(vendors[v].price) + " / " + MATERIALS[m].unit,
+          unitPrice(vendors[v].price) + " / " + ONE[MATERIALS[m].unit],
           "EINE-NETPR",
           at("price"),
         ),
@@ -428,6 +453,61 @@ function partnerViews({ customers, site }, id) {
   return views;
 }
 
+/** What a product costs by the data on the desk, beside the price its stock has in the books. */
+function estimateViews(config, m, inForce) {
+  const { price, lot, version, items } = costEstimate(config, m);
+  const { code, unit } = MATERIALS[m];
+  const { materials, labor, energy } = costComponents(config, m);
+  const released = costEstimate(inForce, m).price;
+  const rates = { labor: "site.rates.wage", energy: "site.rates.kwh" };
+  const row = (item, k) => {
+    const isPart = item.m != null;
+    const of = isPart ? MATERIALS[item.m] : null;
+    const at = !isPart ? rates[item.activity] : of.level > 2 ? `mats.${item.m}.vendors.0.price` : "";
+    return [
+      cell(fourDigits(k)),
+      cell(isPart ? "M · Material" : "E · Activity"),
+      cell(isPart ? of.name : `${item.activity === "labor" ? "Labor" : "Energy"}, ${LINE_NAMES[item.line]}`),
+      cell(formatNumber(item.q) + (isPart ? " " + of.unit : " h")),
+      cell(unitPrice(item.price), at),
+      cell(euros(item.amount)),
+    ];
+  };
+  return [
+    {
+      name: "Header",
+      fields: [
+        line("Material", code, "KEKO-MATNR"),
+        line("Costing variant", "PPC1 · Standard cost estimate", "KEKO-KLVAR"),
+        line("Costing lot size", formatNumber(lot) + " " + unit, "KEKO-LOSGR"),
+        line("Production version", versionCode(version), "KEKO-VERID"),
+      ],
+    },
+    {
+      name: "Cost components of one " + ONE[unit] + ", all levels",
+      fields: [
+        line("Materials bought", unitPrice(materials)),
+        ...(config.site ? [line("Labor", unitPrice(labor)), line("Energy", unitPrice(energy))] : []),
+        line("Total", unitPrice(price)),
+      ],
+    },
+    {
+      name: "Price update",
+      fields: [
+        line("This estimate", unitPrice(price)),
+        line("Standard price in the books", unitPrice(released), "MBEW-STPRS"),
+        line("Released", "With a run from day 1"),
+      ],
+    },
+    {
+      name: `Items for ${formatNumber(lot)} ${unit}: ${euros(sum(items, ({ amount }) => amount))}`,
+      heads: ["Item", "Category", "Resource", "Quantity", "Price", "Amount"],
+      rows: items.map(row),
+      empty: "Nothing here has a price.",
+    },
+  ];
+}
+
 const partnerName = ({ customers }, id) =>
   id[0] === "2"
     ? "Supplier " + "AB"[Number(id.slice(1)) - 1]
@@ -457,18 +537,20 @@ export function recordsOf(config, kind) {
     center: centers.map((center) => [center, centerText(center)]),
     info: bought.flatMap((m) => [0, 1].map((v) => [m + "-" + v, name(m) + " · Supplier " + "AB"[v]])),
     source: bought.map((m) => [String(m), name(m)]),
+    estimate: made.filter((m) => !isBought(mats[m])).map((m) => [String(m), name(m)]),
     partner: partners.map((id) => [id, id + " · " + partnerName(config, id)]),
   }[kind];
 }
 
 /**
  * The views of one record, as SAP divides it: [{ name, fields }] with fields { label, value, field, at }, or
- * for lists { name, heads, rows } with cells { value, at }.
+ * for lists { name, heads, rows } with cells { value, at }. inForce is the data the month began with: the books
+ * keep its prices until a month begins again.
  */
-export function recordViews(config, kind, id) {
+export function recordViews(config, kind, id, inForce = config) {
   const pair = id.split("-").map(Number);
   return {
-    material: () => materialViews(config, pair[0]),
+    material: () => materialViews(config, pair[0], inForce),
     bom: () => bomViews(config, pair),
     routing: () => routingViews(config, pair),
     version: () => versionViews(config, pair),
@@ -476,6 +558,7 @@ export function recordViews(config, kind, id) {
     center: () => costCenterViews(config, id),
     info: () => infoViews(config, pair),
     source: () => sourceViews(config, pair[0]),
+    estimate: () => estimateViews(config, pair[0], inForce),
     partner: () => partnerViews(config, id),
   }[kind]();
 }
