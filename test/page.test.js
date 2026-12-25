@@ -1403,3 +1403,25 @@ test("a new customer order is checked for availability, and the ledger shows wha
   assert.match(await app.page.innerText("#report"), /Free to promise/);
   await app.healthy("the promise table");
 });
+
+test("words of SAP are underlined, their box locks and opens the next one", async (t) => {
+  const app = await open(t);
+  await app.press("wiki");
+  const word = app.page.locator("dialog[open] p .term", { hasText: "transactions" }).first();
+  await word.hover();
+  const boxes = app.page.locator(".tip");
+  await boxes.first().waitFor();
+  assert.match(await boxes.first().innerText(), /A screen of SAP/);
+  await app.page.waitForSelector(".tip.locked");
+  await boxes.first().locator(".term", { hasText: "MD04" }).first().hover();
+  await boxes.nth(1).waitFor();
+  assert.match(await boxes.nth(1).innerText(), /MD04 · SAP transaction/);
+  await app.page.keyboard.press("Escape");
+  assert.equal(await boxes.count(), 0);
+  assert.ok(await app.page.locator("dialog[open]").count(), "the list stays open");
+  await word.click();
+  assert.equal(await app.page.locator(".tip.locked").count(), 1, "a tap locks at once");
+  await app.close();
+  await app.page.waitForFunction(() => !document.querySelector(".tip")); // closing is told a moment later
+  await app.healthy("after the boxes");
+});

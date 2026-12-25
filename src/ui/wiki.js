@@ -561,7 +561,7 @@ function entryHtml(entry) {
   return (
     `<details class="entry" data-words="${words}"><summary><span><b>${name}</b>${sap ? `<small>${sap}</small>` : ""}</span>${ICONS.ChevronDown}</summary>` +
     `<p>${text}</p><p><b>Try it:</b> ${play}</p>` +
-    (code ? note("In SAP: " + code) : "") +
+    (code ? note("In SAP, transaction " + code) : "") +
     '<div class="row">' +
     button("wikiShow:" + id, scene ? "Show me in " + SCENARIO_NAMES[scene] : "Show me", "secondary") +
     (page ? `<a href="${LEARNING}${page}" target="_blank" rel="noopener">${title}</a>` : "") +
