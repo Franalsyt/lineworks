@@ -15,7 +15,7 @@ export const HINTS = {
   ],
   mrp: [
     "MRP type",
-    "PD looks ahead to sales, net forecasts, safety stock and component requirements. VB checks free stock plus open receipts each morning. It ignores future demand and reorders only below the threshold. M0, for finished products, makes what you set for each week and ignores sales.",
+    "PD looks ahead to sales, net forecasts, safety stock and component requirements. VB checks free stock plus open receipts each morning. It ignores future demand and reorders only below the threshold. M0, for finished products, makes what you set for each week and ignores sales: SAP calls this master production scheduling.",
   ],
   m0: [
     "Master schedule",
@@ -35,11 +35,11 @@ export const HINTS = {
   ],
   fence: [
     "Planning time fence",
-    "For this many workdays from today, a replan leaves open proposals as they are and adds none. What is missing there is planned for the first day after the fence. The near plan stays calm, but a new need inside the fence is met late. A run from day 1 still plans every day freely.",
+    "For this many workdays from today, a replan leaves open proposals as they are and adds none. What is missing there is planned for the first day after the fence. The near plan stays calm, but a new need inside the fence is met late. A run from day 1 still plans every day freely. In SAP you switch this on with MRP type P1, its firming type 1.",
   ],
   window: [
     "Forecast consumption",
-    "A sale uses up the forecast it was expected in, so demand is not counted twice. It takes its own day first, then earlier days, then later days, within these limits. At 0, a sale that moves to another day leaves its old forecast standing and adds to demand.",
+    "A sale uses up the forecast it was expected in, so demand is not counted twice. It takes its own day first, then earlier days, then later days, within these limits. At 0, a sale that moves to another day leaves its old forecast standing and adds to demand. SAP calls these backward and forward consumption.",
   ],
   ss: [
     "Safety stock",
@@ -63,7 +63,7 @@ export const HINTS = {
   ],
   forecast: [
     "Orders and forecasts",
-    "On each date, confirmed sales consume the forecast for the same material. Only the excess forecast is added to the plan. Forecasts never ship. Reservations are set aside as soon as possible.",
+    "SAP calls this planning strategy 40, planning with final assembly. On each date, confirmed sales consume the forecast for the same material. Only the excess forecast is added to the plan. Forecasts never ship. Reservations are set aside as soon as possible.",
   ],
   release: [
     "Who places the orders",

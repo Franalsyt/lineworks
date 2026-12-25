@@ -233,7 +233,7 @@ export function materialTab() {
   const types = [
     ["PD", "PD · Demand"],
     ["VB", "VB · Reorder"],
-    ...(finished ? [["M0", "M0 · Weekly"]] : []),
+    ...(finished ? [["M0", "M0 · Master plan"]] : []),
     ...(mat.mrp === "DD" || (state.draft.world && canBuffer) ? [["DD", "DD · Buffer"]] : []),
   ];
   html += segmentField(

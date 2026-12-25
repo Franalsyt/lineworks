@@ -33,14 +33,16 @@ function inQuality(run, m, time) {
 
 /**
  * The stock of one material at `time`: [{ sloc, unrestricted, quality, reserved }]. The first row is the
- * store of the material; packs that have left it for a truck stand at the dock.
+ * store of the material; packs that have left it for a truck stand at the dock. As in SAP, a reservation
+ * moves nothing: what is reserved is part of the unrestricted stock until it is issued.
  */
 export function stockByLocation(run, m, time) {
+  const held = reserved(run, m, time); // the plant sets it aside, so its own figure leaves it out
   const store = {
     sloc: locationOf(m),
-    unrestricted: round6(run.des.stockAt(m, time)),
+    unrestricted: round6(run.des.stockAt(m, time) + held),
     quality: inQuality(run, m, time),
-    reserved: reserved(run, m, time),
+    reserved: held,
   };
   const dock = run.config.site && locationOf(m) === "FG01" ? packsAway(run, m, time).dock : 0;
   return dock > 0 ? [store, { sloc: "SH01", unrestricted: round6(dock), quality: 0, reserved: 0 }] : [store];
