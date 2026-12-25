@@ -127,6 +127,17 @@ export const AREAS = [
         at: ["#customers"],
       },
       {
+        id: "docflow",
+        name: "Documents and document flow",
+        sap: "Order, delivery and material documents",
+        code: "VA03, MB51",
+        text: "Every step leaves a document with its own number. Each shows what led to it and what followed.",
+        play: "Choose Outbound delivery, open one, and walk back to the purchase order.",
+        course: "processes",
+        go: ["view:4"],
+        at: ["#documents"],
+      },
+      {
         id: "atp",
         name: "Availability check for a new order",
         sap: "Availability check, available-to-promise (ATP)",

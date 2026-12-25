@@ -3,6 +3,17 @@
 
 /** Transaction codes: what you type in SAP to open that screen. */
 const CODES = {
+  CO14: "Shows the confirmations of orders.",
+  MB25: "Lists reservations.",
+  MB51: "Lists material documents: every goods movement.",
+  MD13: "Shows a planned order.",
+  MD63: "Shows the forecast, as planned independent requirements.",
+  ME23N: "Shows a purchase order.",
+  ME53N: "Shows a purchase requisition.",
+  MIR4: "Shows a supplier invoice.",
+  VA03: "Shows a sales order.",
+  VF03: "Shows a billing document.",
+  VL03N: "Shows an outbound delivery.",
   CA03: "Shows a routing: the work steps of a product.",
   C223: "Maintains production versions.",
   CM01: "Capacity evaluation: how full each work center is, per week or day.",
@@ -40,6 +51,32 @@ const CODES = {
 
 /** [name, how it may be written, what it means]. A plural "s" is added by itself. */
 const WORDS = [
+  ["REL", "REL", "Released: the order may be worked on."],
+  ["PCNF", "PCNF", "Partly confirmed: some of the quantity has been reported as made."],
+  ["DLV", "DLV", "Delivered: the whole quantity is in stock."],
+  ["TECO", "TECO", "Technically completed: closed for work, here before the whole quantity was made."],
+  [
+    "Material document",
+    "material document",
+    "The record of one goods movement: the movement type, the material, the quantity and the order.",
+  ],
+  [
+    "Movement type",
+    "movement type",
+    "A number for the kind of goods movement: 101 receipt, 261 issue to an order, 601 issue for a delivery.",
+  ],
+  ["Confirmation", "confirmation", "What the shop floor reports: how many good pieces and how much scrap."],
+  [
+    "Outbound delivery",
+    "outbound delivery",
+    "The paper for one shipment to a customer. Posting its goods issue takes the stock out.",
+  ],
+  ["Billing document", "billing document", "The invoice to the customer."],
+  [
+    "Supplier invoice",
+    "supplier invoice",
+    "The supplier's bill. Here SAP writes it from the goods receipt: evaluated receipt settlement.",
+  ],
   [
     "Transaction",
     "transaction",

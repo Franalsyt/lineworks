@@ -486,3 +486,4 @@ dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-spa
 #tracedNode .shut{display:none;float:right}@media(max-width:700px){.tracing.open #tracedNode{position:fixed;left:8px;right:8px;bottom:8px;z-index:20;max-height:44vh;overflow:auto;box-shadow:0 8px 34px #16282644;border:1px solid var(--b)}.tracing.open #tracedNode .shut{display:block}}
 @keyframes flow-in{from{opacity:.08}}.graph.replay :is(.trace,path){animation:flow-in .5s calc(var(--k)*.45s) both}
 @media(prefers-reduced-motion:reduce){.graph.replay :is(.trace,path){animation:none}}
+#documents .field{padding:0 20px;max-width:360px}#documents .sheet>.small{margin:8px 20px 12px!important}.jumps+h3,.jumps+.small+h3{margin-top:14px}

@@ -4,6 +4,7 @@ import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catal
 import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
+import { documentSheet } from "./docs.js";
 import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
 import { DAY, money, percent, timestamp } from "./format.js";
@@ -282,8 +283,12 @@ const DATA = [
     "Orders with quantity and due date; in Who comes first also price, fees and turn",
     "Addresses, contracts, credit, invoices",
   ],
-  ["Orders", "Number, dates, status, the demand it is for", "Papers, confirmations by hand"],
-  ["Stock movements", "Every one, with time and order", "Storage bins, booking documents"],
+  [
+    "Orders",
+    "SAP documents with number, status and what led to each",
+    "Confirmations by hand, change history",
+  ],
+  ["Stock movements", "Every one, as material documents with movement types", "Storage locations and bins"],
   ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
   ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers"],
   ["People", "How many are there", "Names, skills, holidays"],
@@ -296,6 +301,9 @@ export function flowView() {
     traceSheet() +
     "</div>" +
     chainSheet() +
+    '<div id="documents">' +
+    documentSheet() +
+    "</div>" +
     '<details id="stages"><summary>What the plant has done up to the clock, stage by stage</summary>' +
     pathSheet() +
     "</details>" +
