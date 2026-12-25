@@ -98,3 +98,21 @@ test("invoices carry amounts, and billing exists only where customers have price
   assert.equal(amounts(plants[0], "bl").length, 0);
   assert.ok(amounts(plants[3], "bl").length > 0);
 });
+
+test("every goods movement names its storage location, and packs pass the dock where there is one", () => {
+  for (const { scene, run, list } of plants) {
+    const moved = list.filter(({ type }) => type === "md");
+    assert.ok(
+      moved.every(({ plant, sloc }) => plant === "1000" && sloc),
+      "scene " + scene,
+    );
+    const picked = moved.filter(({ movement }) => movement === "311");
+    const out = moved.filter(({ movement }) => movement === "601");
+    const events = run.des.events.filter(({ why }) => why === "To the dock");
+    near(total(picked), -total(events), "scene " + scene + " to the dock");
+    assert.ok(
+      out.every(({ sloc }) => sloc === (run.config.site ? "SH01" : "FG01")),
+      "scene " + scene,
+    );
+  }
+});

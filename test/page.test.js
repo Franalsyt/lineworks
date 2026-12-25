@@ -1400,7 +1400,7 @@ test("a new customer order is checked for availability, and the ledger shows wha
   await app.close();
   await app.press("view:2");
   await app.page.selectOption("[data-mat]", "0");
-  await app.press("log:4");
+  await app.press("log:5");
   assert.match(await app.page.innerText("#report"), /Free to promise/);
   await app.healthy("the promise table");
 });
@@ -1469,4 +1469,17 @@ test("SAP documents are listed by kind, and each leads to the one before", async
     await app.healthy("document of kind " + type);
     await app.close();
   }
+});
+
+test("plant and storage locations show where each material lies", async (t) => {
+  const app = await open(t);
+  await app.close(); // the welcome
+  await app.scene(8);
+  await app.press("view:4");
+  const text = await app.page.innerText("#organisation");
+  assert.match(text, /Company code 1000[^]*Plant 1000[^]*RM01[^]*Unrestricted/i);
+  await app.press("ledger:1");
+  await app.press("log:4");
+  assert.match(await app.page.innerText("#report"), /BB01 · Bottle buffer/);
+  await app.healthy("the storage locations");
 });

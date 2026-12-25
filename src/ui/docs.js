@@ -1,6 +1,7 @@
 // The SAP documents on the screen: a list of one kind at the clock, and one document with what led to it.
 import { MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { DOC_TYPES, MOVEMENT_NAMES, documents } from "../engine/documents.js";
+import { COMPANY, PLANT, locationText } from "../engine/organisation.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { button } from "./dom.js";
@@ -44,7 +45,7 @@ export function documentSheet() {
           "Each step of the plant leaves a document. Select a number to see what led to it.",
       ) +
       table(
-        ["Number", "Date", "Material", "Quantity", "Status"],
+        ["Number", "Date", "Material", "Quantity", "Location", "Status"],
         rows
           .slice(0, SHOWN)
           .map((doc) =>
@@ -53,6 +54,7 @@ export function documentSheet() {
               shortTime(doc.t),
               MATERIAL_NAMES[doc.m],
               amount(doc),
+              doc.sloc ? doc.sloc + (doc.toSloc ? " → " + doc.toSloc : "") : "—",
               (doc.movement ? doc.movement + " · " : "") + doc.status,
             ]),
           ),
@@ -87,6 +89,10 @@ export function documentDialog(no) {
         statRow(doc.type === "so" ? "Came in" : "Date", shortTime(doc.t)) +
         (doc.d == null ? "" : statRow("Due", dayCode(doc.d))) +
         statRow("Material", MATERIAL_NAMES[doc.m]) +
+        statRow("Company code", COMPANY.code + " · " + COMPANY.name) +
+        statRow("Plant", PLANT.code + " · " + PLANT.name) +
+        (doc.sloc ? statRow(doc.toSloc ? "From" : "Storage location", locationText(doc.sloc)) : "") +
+        (doc.toSloc ? statRow("To", locationText(doc.toSloc)) : "") +
         statRow("Quantity", amount(doc)) +
         (doc.movement ? statRow("Movement type", doc.movement + " · " + MOVEMENT_NAMES[doc.movement]) : "") +
         (doc.scrap ? statRow("Scrap", formatNumber(doc.scrap) + " " + UNITS[doc.m]) : "") +
@@ -95,9 +101,9 @@ export function documentDialog(no) {
       (doc.items
         ? "<h3>Components</h3>" +
           table(
-            ["Material", "Needed", "Withdrawn"],
-            doc.items.map(({ m, q, withdrawn }) =>
-              tableRow([MATERIAL_NAMES[m], amount({ m, q }), amount({ m, q: withdrawn })]),
+            ["Material", "Storage location", "Needed", "Withdrawn"],
+            doc.items.map(({ m, q, sloc, withdrawn }) =>
+              tableRow([MATERIAL_NAMES[m], sloc, amount({ m, q }), amount({ m, q: withdrawn })]),
             ),
           )
         : "") +

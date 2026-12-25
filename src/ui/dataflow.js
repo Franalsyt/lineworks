@@ -5,6 +5,7 @@ import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
 import { documentSheet } from "./docs.js";
+import { organisationSheet } from "./organisation.js";
 import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
 import { DAY, money, percent, timestamp } from "./format.js";
@@ -288,7 +289,7 @@ const DATA = [
     "SAP documents with number, status and what led to each",
     "Confirmations by hand, change history",
   ],
-  ["Stock movements", "Every one, as material documents with movement types", "Storage locations and bins"],
+  ["Stock movements", "Every one, as material documents with movement types", "Storage bins"],
   ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
   ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers"],
   ["People", "How many are there", "Names, skills, holidays"],
@@ -301,6 +302,9 @@ export function flowView() {
     traceSheet() +
     "</div>" +
     chainSheet() +
+    '<div id="organisation">' +
+    organisationSheet() +
+    "</div>" +
     '<div id="documents">' +
     documentSheet() +
     "</div>" +

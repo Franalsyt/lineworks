@@ -487,3 +487,4 @@ dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-spa
 @keyframes flow-in{from{opacity:.08}}.graph.replay :is(.trace,path){animation:flow-in .5s calc(var(--k)*.45s) both}
 @media(prefers-reduced-motion:reduce){.graph.replay :is(.trace,path){animation:none}}
 #documents .field{padding:0 20px;max-width:360px}#documents .sheet>.small{margin:8px 20px 12px!important}.jumps+h3,.jumps+.small+h3{margin-top:14px}
+.org{padding:0 20px}.org p{margin:0 0 8px}.org p+p{margin-left:18px;border-left:2px solid var(--b);padding-left:12px}.org small{display:block;color:var(--faint)}#organisation h4{margin:14px 20px 6px;font-size:.92rem}#organisation .sheet>.small{margin:12px 20px 16px!important}

@@ -1,4 +1,5 @@
 import { promiseTable } from "./promise.js";
+import { overviewTable } from "./organisation.js";
 import { flowView } from "./dataflow.js";
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { bufferZones } from "../engine/planning.js";
@@ -406,8 +407,15 @@ export function ledgerView() {
     button("csv", ICONS.FileDown + " CSV", "secondary"),
   );
   const { finished } = MATERIALS[material];
-  const tab = !finished && state.ledgerTab === 4 ? 0 : state.ledgerTab;
-  const tabs = ["Daily", "Requirements", "Receipts", "Movements", ...(finished ? ["Promise"] : [])];
+  const tab = !finished && state.ledgerTab === 5 ? 0 : state.ledgerTab;
+  const tabs = [
+    "Daily",
+    "Requirements",
+    "Receipts",
+    "Movements",
+    "Locations",
+    ...(finished ? ["Promise"] : []),
+  ];
   html += segments("log", tabs, tab);
   let content;
   if (tab === 0) {
@@ -441,6 +449,9 @@ export function ledgerView() {
     );
   }
   if (tab === 4) {
+    content = overviewTable(material);
+  }
+  if (tab === 5) {
     content = promiseTable(state.run, state.draft, material, state.time);
   }
   if (tab === 1) {
