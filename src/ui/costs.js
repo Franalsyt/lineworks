@@ -60,7 +60,7 @@ function orderTable() {
   const { orders, rest, total: all } = billOf(state.run);
   const above = furthestAbove(state.run);
   return (
-    `<h3>Production orders furthest above standard</h3>` +
+    `<h3>Process orders furthest above standard</h3>` +
     table(
       ["Order", "Cost", "Standard", "Above"],
       above
@@ -76,7 +76,7 @@ function orderTable() {
       "No order cost more than its standard.",
     ) +
     pane(
-      statRow(`All ${orders.length} production orders`, money(sum(orders, (order) => order.total))) +
+      statRow(`All ${orders.length} process orders`, money(sum(orders, (order) => order.total))) +
         statRow("Not on an order", money(rest)) +
         statRow("Total", money(all)),
     ) +
@@ -108,7 +108,7 @@ export function costSheet() {
   );
 }
 
-/** For the order dialog: what a production order costs by the end of the plan, against its standard. */
+/** For the order dialog: what a process order costs by the end of the plan, against its standard. */
 export function costPane(order) {
   const bill = state.config.site && order.ops && orderBill(state.run, order.id);
   if (!bill) {
@@ -139,6 +139,9 @@ export function costPane(order) {
         statRow("Total", money(bill.total)) +
         (unit == null ? "" : statRow("Per " + ONE[UNITS[order.m]], cents(unit))) +
         statRow("Standard for " + pieces(q), money(standard)),
-    ) + note(why.filter(Boolean).join(" ") || (above ? "" : "It cost what the recipe and the routing say."))
+    ) +
+    note(
+      why.filter(Boolean).join(" ") || (above ? "" : "It cost what its bill of material and its recipe say."),
+    )
   );
 }

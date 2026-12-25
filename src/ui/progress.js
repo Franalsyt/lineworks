@@ -3,6 +3,14 @@ import { dayCode, sum } from "../engine/util.js";
 import { MATERIAL_NAMES } from "../engine/catalog.js";
 import { DAY } from "./format.js";
 
+/** What SAP calls an order at a moment: what MRP proposed, or once it is released or placed, a firm order. */
+export function elementName({ ops, kind, placed }, time) {
+  if (placed == null || placed > time) {
+    return kind;
+  }
+  return ops ? "Process order" : kind === "Purchase req." ? "Purchase order" : kind;
+}
+
 /** What an order has brought into stock, or into its test, up to a moment. */
 export function madeSoFar(order, run, time) {
   const mine = run.des.series[order.m].filter(({ lot, t }) => lot === order.id && t <= time);

@@ -51,7 +51,7 @@ export const HINTS = {
   ],
   lead: [
     "Scheduling",
-    "Basic releases an order the selected number of weekdays before its due date. Routing works backward through setup, run and wait times, using line calendars. Wait time also runs at night and on days off. The actual line always has finite capacity.",
+    "Basic releases an order the selected number of weekdays before its due date. Recipe works backward through the setup, run and wait times of its phases, using line calendars. Wait time also runs at night and on days off. The actual line always has finite capacity.",
   ],
   pir: [
     "Purchasing info records",
@@ -59,7 +59,7 @@ export const HINTS = {
   ],
   bom: [
     "Production versions",
-    "A version links a bill of materials to a sequence of operations. The receipt date and lot must fall within its ranges. You can choose one yourself, or let MRP take the first that allows the date and the quantity, as SAP does. S/4HANA makes no production order without a version.",
+    "A version links a bill of material to a master recipe. The receipt date and lot must fall within its ranges. You can choose one yourself, or let MRP take the first that allows the date and the quantity, as SAP does. S/4HANA makes no order without a version.",
   ],
   forecast: [
     "Orders and forecasts",

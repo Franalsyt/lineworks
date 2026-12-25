@@ -1389,6 +1389,11 @@ test("a new customer order is checked for availability, and the ledger shows wha
   await app.press("new");
   const box = () => app.page.innerText("#atp");
   assert.match(await box(), /Availability check/);
+  const elements = await app.page.locator('[data-key="edit.type"] option').allInnerTexts();
+  assert.ok(elements.includes("Process order") && !elements.includes("Production order"), elements.join());
+  await app.page.selectOption('[data-key="edit.type"]', { label: "Process order" });
+  assert.match(await app.dialog(), /This order will consume materials and line time/);
+  await app.page.selectOption('[data-key="edit.type"]', { label: "Sales order" });
   await app.page.fill('[data-key="edit.q"]', "99999");
   await app.page.press('[data-key="edit.q"]', "Tab");
   assert.match(await box(), /not all by D28/);
@@ -1472,8 +1477,7 @@ test("the books lead from an account to an entry and its document, and can be ex
     assert.match(await sheet(), /Antibiotic pack\s+S · €[\d.]+[^]*Antibiotic broth\s+V · €[\d.]+/);
     await app.press("books:2");
     await app.page.locator('#accounting [data-action^="doc:"]').first().click();
-    const costs =
-      /Production order \d+[^]*Charged\s+Credited\s+Difference\s+Materials[^]*The order is settled/;
+    const costs = /Process order \d+[^]*Charged\s+Credited\s+Difference\s+Materials[^]*The order is settled/;
     assert.match(await app.dialog(), costs);
     assert.equal(/Hours of the line/.test(await app.dialog()), scene === 9);
     await app.close();

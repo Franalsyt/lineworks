@@ -9,17 +9,7 @@ import { lineNames, materialNames, state } from "./state.js";
 
 export function exportEvents() {
   const rows = [
-    [
-      "Day",
-      "Time",
-      "Event",
-      "Material",
-      "Change",
-      "Free stock",
-      "Reference",
-      "Work center",
-      "Duration seconds",
-    ],
+    ["Day", "Time", "Event", "Material", "Change", "Free stock", "Reference", "Resource", "Duration seconds"],
   ];
   for (const movement of state.run.events) {
     rows.push([
@@ -65,7 +55,7 @@ export const exportMoves = () => downloadTable("Lineworks-moves.csv", moveTable(
 /** With a dock: what the run costs by kind. The last line is the total. */
 export const exportCosts = () => downloadTable("Lineworks-costs.csv", costTable(state.run, state.baseRun));
 
-/** With a dock: what each production order costs. With what is on no order this gives the total too. */
+/** With a dock: what each process order costs. With what is on no order this gives the total too. */
 export const exportOrders = () => downloadTable("Lineworks-order-costs.csv", orderTable(state.run));
 
 /** The journal up to the clock, one row for each line of an entry: SAP keeps them like this in one table. */

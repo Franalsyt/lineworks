@@ -36,7 +36,7 @@ import { costSheet } from "./costs.js";
 import { customerName, customerSheet } from "./customers.js";
 import { moneyChange } from "./bill.js";
 import { boardSheets } from "./board.js";
-import { daysText } from "./progress.js";
+import { daysText, elementName } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
@@ -240,7 +240,7 @@ export function scheduleView() {
   html += boardSheets() + lateOrdersSheet() + batchSheet() + siteSheet() + customerSheet() + costSheet();
   html += sheet("Capacity · 28 days", grid, segments("mode", ["Actual", "Planned"], state.scheduleMode));
   html += sheet(
-    "Day " + (state.day + 1) + " · Work centers",
+    "Day " + (state.day + 1) + " · Resources",
     table(
       ["Line", "Plan (h)", "Used (h)", "Open (h)", "Blocked", ...(site ? ["Repair"] : []), "Activity"],
       rows,
@@ -259,7 +259,7 @@ export function scheduleView() {
     ]),
   );
   html += sheet(
-    "Production orders",
+    "Process orders",
     '<div class="helper">Late here means after the planned date. Late customer orders are listed above.</div>' +
       receiptsTable(
         planNow().filter((order) => order.ops || order.invalid),
@@ -310,7 +310,7 @@ export function receiptsTable(receipts, showMaterial) {
           [
             button(
               "order:" + receipt.no,
-              receipt.no + " · " + receipt.kind + (receipt.fixed ? " · Fixed" : ""),
+              receipt.no + " · " + elementName(receipt, state.time) + (receipt.fixed ? " · Fixed" : ""),
               "link",
             ),
             showMaterial

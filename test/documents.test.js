@@ -176,7 +176,7 @@ test("every goods movement names its storage location, and packs pass the dock w
   }
 });
 
-test("a converted planned order is deleted, and its production order still names it", () => {
+test("a converted planned order is deleted, and its process order still names it", () => {
   for (const { scene, list, byNo } of plants) {
     const converted = list.filter(({ type, gone }) => type === "pl" && gone);
     assert.ok(converted.length > 10, "scene " + scene);
@@ -193,7 +193,7 @@ test("a converted planned order is deleted, and its production order still names
   }
 });
 
-test("the status of a production order builds up as in SAP", () => {
+test("the status of a process order builds up as in SAP", () => {
   const { run } = plants[0];
   const seen = new Set();
   for (const time of [86400, 9 * 86400 + 36000, END]) {

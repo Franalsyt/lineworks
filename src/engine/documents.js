@@ -11,6 +11,7 @@ const HOUR = 3600;
 /**
  * The kinds of document: name, table, transaction that shows it, and where its number range starts. The
  * ranges look like SAP's and keep the kinds apart; in a real system every company sets its own.
+ * Medicine is made with process orders. SAP keeps them in the tables of production orders.
  */
 export const DOC_TYPES = {
   so: { name: "Sales order", table: "VBAK / VBAP", code: "VA03", range: 5000000 },
@@ -19,9 +20,9 @@ export const DOC_TYPES = {
   pr: { name: "Purchase requisition", table: "EBAN", code: "ME53N", range: 10000000 },
   po: { name: "Purchase order", table: "EKKO / EKPO", code: "ME23N", range: 4500000000 },
   st: { name: "Stock transport order", table: "EKKO / EKPO", code: "ME23N", range: 4600000000 },
-  mo: { name: "Production order", table: "AUFK / AFKO", code: "CO03", range: 60000000 },
+  mo: { name: "Process order", table: "AUFK / AFKO", code: "COR3", range: 60000000 },
   rs: { name: "Reservation", table: "RESB", code: "MB25", range: 7000000 },
-  cf: { name: "Confirmation", table: "AFRU", code: "CO14", range: 8000000 },
+  cf: { name: "Confirmation", table: "AFRU", code: "CORT", range: 8000000 },
   md: { name: "Material document", table: "MATDOC", code: "MB51", range: 4900000000 },
   il: { name: "Inspection lot", table: "QALS", code: "QA32", range: 89000000000 },
   dl: { name: "Outbound delivery", table: "LIKP / LIPS", code: "VL03N", range: 80000000 },
@@ -68,7 +69,7 @@ const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice", "S
 const INSPECTED = { Released: "Accepted", Scrapped: "Rejected, scrapped", Rework: "Rejected, rework" };
 
 /**
- * The status line of a production order, which SAP builds up: released, confirmed, delivered, and closed
+ * The status line of a process order, which SAP builds up: released, confirmed, delivered, and closed
  * early (TECO). The game releases an order as it creates it, and books its receipt with the confirmation.
  */
 function orderStatuses({ finishAt, closedFrom }, stocked, time) {
@@ -187,7 +188,7 @@ export function documents(run, time) {
 
   // ---- What MRP proposed, and what became of it ----
   const proposal = new Map(); // order id → planned order or requisition
-  const firm = new Map(); // order id → production order or purchase order
+  const firm = new Map(); // order id → process order or purchase order
   const exists = run.orders.filter(
     (order) => order.made <= time && !(order.dropped != null && order.dropped <= time) && !order.invalid,
   );
@@ -197,7 +198,7 @@ export function documents(run, time) {
     const base = { m, q, d, ref: no, order: id };
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
-      // Converting a planned order deletes it: the production order only keeps its number.
+      // Converting a planned order deletes it: the process order only keeps its number.
       const status = isFirm ? "Deleted at conversion" : fixed ? "Firmed" : "Open";
       const planned = make("pl", { ...base, t: made, status, version, ...(isFirm && { gone: true }) });
       proposal.set(id, planned);
@@ -226,7 +227,7 @@ export function documents(run, time) {
     const parents = (order.feeds ?? []).map(({ id }) => latest.get(id)).filter(Boolean);
     const causes = parents.length
       ? parents.map((parent) => {
-          // What the parent was when this one came to be: its production order, or before that its proposal.
+          // What the parent was when this one came to be: its process order, or before that its proposal.
           const made = firm.get(parent.id);
           return made && made.t <= doc.t ? made : (proposal.get(parent.id) ?? made);
         })

@@ -155,7 +155,7 @@ const TEXTS = {
  * The journal entries at `time`, in order of time: [{ t, kind, status, lines, amount, m, q, ref, from }]. docs are
  * the documents of that moment, and moves their single goods movements in order of time, [{ q, doc }]. A line is
  * { account, amount, m?, q?, order?, center? }: a debit is positive, a credit negative, and the lines of an entry
- * add up to 0. order is the id of the production order that carries the amount, center the cost center.
+ * add up to 0. order is the id of the process order that carries the amount, center the cost center.
  */
 export function journal(run, time, docs, moves) {
   const [{ config: opening }] = run.planningData();
@@ -349,7 +349,7 @@ export const stockValues = (docs) =>
   ).map(([m, own]) => ({ m, ...own }));
 
 /**
- * [{ order, materials, activities, credit, settled }] for each production order with costs: what it was charged
+ * [{ order, materials, activities, credit, settled }] for each process order with costs: what it was charged
  * with, what it was credited for at the standard price, and the difference that its settlement passed on.
  */
 export const orderCosts = (docs) =>

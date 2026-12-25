@@ -62,7 +62,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
-import { lateText, madeSoFar } from "./progress.js";
+import { elementName, lateText, madeSoFar } from "./progress.js";
 import { renderDesk } from "./desk.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 
@@ -214,7 +214,7 @@ export function goalDialog(reached = false) {
     "Explore all planning rules with four weeks of customer demand.",
     "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
     "The regular vial supplier is five days late. Find a new source or change your buffer.",
-    "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the routing.",
+    "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the recipe.",
     "Vitamin packs use the same empty vials and the same three lines as the antibiotic packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
     "Five people cannot run every line at once, and each change of medicine needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
     "Every batch of bulk waits in its tank for a test, and one in five fails. One vial in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
@@ -309,7 +309,7 @@ export function helpDialog() {
  <h3>Read the floor</h3><p>Play advances plant time. Click a day or scrub the 24-hour strip. Its rows show purification, filling and packing, and hand packing where there is one. Green means running, red blocked, gold waiting for stock, grey blue setup, blue cleaning, and purple no crew or no cleaning unit. The step buttons jump to individual stock movements. Drag to orbit, scroll to zoom or Shift-drag to pan.</p>
  <h3>Read the boards</h3><p>The five boards in front of the plant follow the flow from purchases to customers. Each card is one order: white is planned, yellow waits for you, green is placed or released, blue is in progress, and red ones arrive late. Click a card to open its order.</p>
  <h3>Trace a delay</h3><p>Schedule shows planned and actual work. The Stock ledger lists dependent demand, receipts and issues. Open any proposal to inspect it or make it fixed.</p>
- <h3>Take over the releases</h3><p>On the Release tab, set purchases or production orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
+ <h3>Take over the releases</h3><p>On the Release tab, set purchases or process orders to By hand and run MRP. Nothing you took over moves until you place or release it. Open an order to see which demand it is for, or to move or reject it.</p>
  <h3>Replan during the shift</h3><p>Stop the clock where you want to decide, change demand or rules, then choose Replan. Everything before that moment stays as it happened. Save a checkpoint first if you want to compare two choices.</p>
  <h3>Schedule the lines</h3><p>The board in Schedule shows what each line does. Move a job or change the rule: you see which customer orders get better or worse, and why, before you apply it. Compare plans plays several rules and a short search.</p>
  <h3>Follow a batch</h3><p>In Batch and quality, Schedule lists the bulk batches. Hold one and the filler waits once the released bulk runs out. Where it went shows the vials, packs and customer orders that hold its bulk. A running job can be closed early from its order.</p>${state.config.site ? SITE_HELP : ""}${state.config.world ? WORLD_HELP : ""}
@@ -318,11 +318,13 @@ export function helpDialog() {
         "rules",
         "Simulation rules",
         "BookOpen",
-        `<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Routing schedules backward to the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With both medicines there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other medicine, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, bulk stays in quarantine until its test is over, and rejected vials are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. ${state.config.site ? SITE_RULES : "Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock."} Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>By default the three lines purify, fill and pack. Editing routing changes which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 vials and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Bulk moves in transfers of up to 10 g. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving vial or pack for its order and inputs. Items without a BOM use inputs that are not tracked.</p>`,
+        `<p>This teaching model uses synthetic data. It simplifies SAP planning. PD nets by day. Sales consume the forecast of their own day, then earlier and later days within the consumption window of the product, in calendar days. Reservations claim available stock from day one. VB checks free stock plus open receipts each morning, before issues. M0 makes the weekly quantities of the master schedule, spread over the working days; a week that has begun is frozen.</p><p>Basic lead times count Monday to Friday. Scheduling by recipe works backward from the end of the due shift. The planning pass converts hours into shift fractions. In execution, wait time uses elapsed hours. Purchased items travel in calendar days. Sources are checked on the required date. Quotas split each proposal, rounding whole items.</p><p>Releases before day one move to opening. In automatic mode, purchases are placed and jobs released on their release day. The first operation issues components per cycle. A running job keeps its machine until complete. With both medicines there is one exception: a line that has waited 30 minutes for a component puts its job aside if it can work on the other medicine, and pays the setup again when it comes back. Cleaning times, a limited crew and hand packing exist from the scenario Scarce lines on. In Batch and quality, bulk stays in quarantine until its test is over, and rejected vials are made again. Each operation has one setup per job. Additional operations wait for the full preceding lot. Post-operation holds use separate staging. Standard shifts start at 06:00. Shifts longer than 18 hours start earlier. ${state.config.site ? SITE_RULES : "Trucks deliver before production. Orders ship oldest first at 17:00 or shift close if later. Excess receipts stage at the dock."} Forecasts do not ship.</p><p>Fixed receipts retain their requested dates and quantities. A fixed production job still needs components and time. Unlocked inputs are cleared and recalculated. Replanning keeps placed purchases, released jobs, fixed orders, stock and work in progress. It uses the hours, rates and rules you set, from that moment; line hours change from the next day. Opening stock and store capacities only change with a run from day 1. Demand links are the intention of the plan: the earliest supply covers the earliest need, after safety stock. Invalid proposals remain visible in planned balances but never enter actual stock.</p><p>By default the three lines purify, fill and pack. The recipe says which line performs an operation. The day bars show hours worked in green and time blocked in red. The two product belts hold 12 vials and 4 packs, with 7 and 18 seconds per pitch. They drain even off shift. Bulk moves in transfers of up to 10 g. A full destination blocks a machine once its belt fills. Machine motion follows cycle progress. Tanks and storage graphics show stock levels in grouped loads. Click an individual moving vial or pack for its order and inputs. Items without a BOM use inputs that are not tracked.</p>`,
       ) +
       dialogActions(""),
   );
 }
+
+const PRODUCTION_ORDER = ELEMENT_NAMES.indexOf("Production order");
 
 export function elementDialog(index = -1) {
   if (index !== -2) {
@@ -345,7 +347,15 @@ export function elementDialog(index = -1) {
         : { ...state.draft.orders[index], index };
   }
   const type = state.editing.type;
-  let html = selectField("Element", "edit.type", ELEMENT_NAMES);
+  // Medicine is made with process orders. Only an old file or an import still brings a production order.
+  const kinds = [...ELEMENT_NAMES.keys()].filter((k) => k !== PRODUCTION_ORDER || k === type);
+  let html = selectField(
+    "Element",
+    "edit.type",
+    kinds.map((k) => ELEMENT_NAMES[k]),
+    "",
+    kinds.map(String),
+  );
   if (type === 0) {
     html += note("Confirmed customer demand is measured in finished packs.");
   }
@@ -583,7 +593,7 @@ export function orderDialog(no) {
     );
   }
   openDialog(
-    no + " · " + order.kind,
+    no + " · " + elementName(order, state.time),
     html +
       (mine
         ? dialogActions(button("close", "Close", "link"), "place:" + no, verb + " now")

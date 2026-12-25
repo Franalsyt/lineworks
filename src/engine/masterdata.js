@@ -27,13 +27,16 @@ import {
 } from "./organisation.js";
 import { byLevel, dayCode, euros, formatNumber, isBought, sum, unitPrice } from "./util.js";
 
-/** The kinds of record: name, the tables that hold it, and the transactions that show it. */
+/**
+ * The kinds of record: name, the tables that hold it, and the transactions that show it. A plant that makes
+ * medicine has master recipes and resources, in the tables where other plants have routings and work centers.
+ */
 export const RECORDS = {
   material: { name: "Material master", table: "MARA, MARC, MARD", code: "MM03" },
   bom: { name: "Bill of material", table: "MAST, STKO, STPO", code: "CS03" },
-  routing: { name: "Routing", table: "PLKO, PLPO", code: "CA03" },
+  recipe: { name: "Master recipe", table: "PLKO, PLPO", code: "C203" },
   version: { name: "Production version", table: "MKAL", code: "C223" },
-  workcenter: { name: "Work center", table: "CRHD, KAKO", code: "CR03" },
+  resource: { name: "Resource", table: "CRHD, KAKO", code: "CRC3" },
   center: { name: "Cost center", table: "CSKS, CSLA", code: "KS03" },
   info: { name: "Purchasing info record", table: "EINA, EINE", code: "ME13" },
   source: { name: "Source list and quota", table: "EORD, EQUP", code: "ME03" },
@@ -41,7 +44,7 @@ export const RECORDS = {
   partner: { name: "Business partner", table: "BUT000", code: "BP" },
 };
 
-export const WORK_CENTERS = ["PURIF01", "FILL01", "PACK01", "HAND01"];
+export const RESOURCES = ["PURIF01", "FILL01", "PACK01", "HAND01"];
 const TYPES = {
   FERT: "Finished product",
   HALB: "Semifinished product",
@@ -72,9 +75,11 @@ const line = (label, value, field = "", at = "") => ({ label, value: String(valu
 const some = (qty, text, none) => (qty ? text : none);
 const cell = (value, at = "") => ({ value: String(value), at });
 const fourDigits = (index) => String(10 * (index + 1)).padStart(4, "0"); // 0010, 0020
+/** An operation and its phase: 0010 / 0011. The phase carries the times, so it is what gets confirmed. */
+const operation = (index) => fourDigits(index) + " / " + fourDigits(index).slice(0, 3) + "1";
 const alternative = (v) => "0" + (v + 1);
-/** The group a routing is filed under: one per material, one counter per version. */
-const routingGroup = (m) => String(50000001 + m);
+/** The group a recipe is filed under: one per material, one recipe per version. */
+const recipeGroup = (m) => String(50000001 + m);
 const supplier = (v) => (v ? "2000002 · Supplier B" : "2000001 · Supplier A");
 
 function materialViews(config, m, inForce) {
@@ -233,12 +238,12 @@ function bomViews(config, [m, v]) {
   ];
 }
 
-function routingViews(config, [m, v]) {
+function recipeViews(config, [m, v]) {
   const at = (path) => inVersion(config, m, v, path);
   const row = (no, op, path, wait) => [
     cell(no),
-    cell(WORK_CENTERS[op.line], path.includes("alt") ? "" : at(path + ".line")),
-    cell("PP01"),
+    cell(RESOURCES[op.line], path.includes("alt") ? "" : at(path + ".line")),
+    cell("PI01"),
     cell(formatNumber(op.setup) + " h", at(path + ".setup")),
     cell(formatNumber(op.rate) + " " + MATERIALS[m].unit, at(path + ".rate")),
     wait,
@@ -247,18 +252,19 @@ function routingViews(config, [m, v]) {
     {
       name: "Header",
       fields: [
-        line("Group", routingGroup(m), "PLKO-PLNNR"),
-        line("Group counter", v + 1, "PLKO-PLNAL"),
+        line("Recipe group", recipeGroup(m), "PLKO-PLNNR"),
+        line("Recipe", v + 1, "PLKO-PLNAL"),
+        line("Task list type", "2 · Master recipe", "PLKO-PLNTY"),
         line("Usage", "1 · Production", "PLKO-VERWE"),
         line("Status", "4 · Released", "PLKO-STATU"),
       ],
     },
     {
-      name: "Operations",
-      heads: ["Operation", "Work center", "Control key", "Setup", "Per machine hour", "Wait"],
+      name: "Operations and phases",
+      heads: ["Operation / phase", "Resource", "Control key", "Setup", "Per machine hour", "Wait"],
       rows: config.mats[m].versions[v].ops.flatMap((op, k) => [
-        row(fourDigits(k), op, `ops.${k}`, cell(formatNumber(op.wait) + " h", at(`ops.${k}.wait`))),
-        ...(op.alt ? [row(fourDigits(k) + ", alternative", op.alt, `ops.${k}.alt`, cell("—"))] : []),
+        row(operation(k), op, `ops.${k}`, cell(formatNumber(op.wait) + " h", at(`ops.${k}.wait`))),
+        ...(op.alt ? [row(operation(k) + ", alternative", op.alt, `ops.${k}.alt`, cell("—"))] : []),
       ]),
     },
   ];
@@ -286,14 +292,14 @@ function versionViews(config, [m, v]) {
       name: "What it links",
       fields: [
         line("Alternative BOM", alternative(v), "MKAL-STLAL"),
-        line("Routing group", routingGroup(m), "MKAL-PLNNR"),
-        line("Group counter", v + 1, "MKAL-ALNAL"),
+        line("Recipe group", recipeGroup(m), "MKAL-PLNNR"),
+        line("Recipe", v + 1, "MKAL-ALNAL"),
       ],
     },
   ];
 }
 
-function workCenterViews({ shifts, plant, site }, index) {
+function resourceViews({ shifts, plant, site }, index) {
   const { hours, weekend, out, span } = shifts[index];
   const at = (key) => `shifts.${index}.${key}`;
   const start = Math.min(6, 24 - hours);
@@ -302,7 +308,7 @@ function workCenterViews({ shifts, plant, site }, index) {
     {
       name: "Basic data",
       fields: [
-        line("Work center", WORK_CENTERS[index], "CRHD-ARBPL"),
+        line("Resource", RESOURCES[index], "CRHD-ARBPL"),
         line("Plant", PLANT.code, "CRHD-WERKS"),
         line("Standard values", "SAP1 · Setup, machine, labor", "CRHD-VGWTS"),
       ],
@@ -531,9 +537,9 @@ export function recordsOf(config, kind) {
   return {
     material: all.map((m) => [String(m), name(m)]),
     bom: versions,
-    routing: versions,
+    recipe: versions,
     version: versions,
-    workcenter: shifts.map((_, k) => [String(k), WORK_CENTERS[k] + " · " + LINE_NAMES[k]]),
+    resource: shifts.map((_, k) => [String(k), RESOURCES[k] + " · " + LINE_NAMES[k]]),
     center: centers.map((center) => [center, centerText(center)]),
     info: bought.flatMap((m) => [0, 1].map((v) => [m + "-" + v, name(m) + " · Supplier " + "AB"[v]])),
     source: bought.map((m) => [String(m), name(m)]),
@@ -552,9 +558,9 @@ export function recordViews(config, kind, id, inForce = config) {
   return {
     material: () => materialViews(config, pair[0], inForce),
     bom: () => bomViews(config, pair),
-    routing: () => routingViews(config, pair),
+    recipe: () => recipeViews(config, pair),
     version: () => versionViews(config, pair),
-    workcenter: () => workCenterViews(config, pair[0]),
+    resource: () => resourceViews(config, pair[0]),
     center: () => costCenterViews(config, id),
     info: () => infoViews(config, pair),
     source: () => sourceViews(config, pair[0]),

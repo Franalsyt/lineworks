@@ -78,7 +78,7 @@ const entryTable = ({ lines }) =>
     ),
   );
 
-/** What a production order cost up to now, and where the rest goes. */
+/** What a process order cost up to now, and where the rest goes. */
 function costPart(doc) {
   const own = orderCosts(documentsNow()).find(({ order }) => order === doc.order);
   if (!own) {

@@ -348,12 +348,12 @@ export function materialTab() {
     html += selectField(
       "Scheduling",
       path + "schedule",
-      ["Basic · Production time", "Routing · Operation times"],
+      ["Basic · Production time", "Recipe · Phase times"],
       "lead",
       ["Basic", "Routing"],
     );
     if (mat.schedule === "Routing") {
-      html += note("Routing times override the basic production time.");
+      html += note("The times of the recipe override the basic production time.");
     }
   }
   let stockFields = pair(
@@ -432,7 +432,7 @@ export function materialTab() {
         ),
       )
       .join("");
-    recipe += DIVIDER + "<h3>Routing</h3>";
+    recipe += DIVIDER + "<h3>Master recipe</h3>";
     recipe += version.ops
       .map((op, k) => {
         const opPath = versionPath + ".ops." + k;
@@ -465,7 +465,7 @@ export function materialTab() {
     if (version.ops.length < 4) {
       recipe += button("addOp", ICONS.Plus + " Add operation", "secondary wide");
     }
-    html += section("recipe", "BOM & routing", "Network", recipe);
+    html += section("recipe", "BOM & recipe", "Network", recipe);
   }
   return (
     html +
@@ -912,7 +912,7 @@ export function linesTab() {
             20000,
             "",
             5,
-          ) + button("recipe:" + material, "Edit setup & routing", "link wide");
+          ) + button("recipe:" + material, "Edit setup & recipe", "link wide");
       }
     });
   });
@@ -1042,7 +1042,7 @@ export function releaseTab() {
     .reverse();
   return (
     choice("Purchases", "buy") +
-    choice("Production orders", "make") +
+    choice("Process orders", "make") +
     (sameData(state.draft.manual, state.config.manual)
       ? ""
       : note("Run MRP or replan to apply this change.")) +

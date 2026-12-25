@@ -38,7 +38,7 @@ const CENTERS = {
 };
 
 const BY_HAND = LINE_NAMES.indexOf("Hand packing");
-/** The operation as the routing has it. In a job that was packed by hand the two lines are swapped. */
+/** The operation as the recipe has it. In a job that was packed by hand the two lines are swapped. */
 const plannedOn = (op) => (op.line === BY_HAND && op.alt ? op.alt : op);
 
 /** What an hour of a line costs: its people, and its energy up to the limit of the connection. */
@@ -57,9 +57,9 @@ const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
  *
  * run: a finished result of runFactory with a site. Returns { lines, days, orders, rest, total, purchases, centers }:
  *   lines: [{ key, name, amount }] and days, one amount per day, both add up to total
- *   orders: per production order that has begun { id, no, m, q, made, materials, people, energy, total,
+ *   orders: per process order that has begun { id, no, m, q, made, materials, people, energy, total,
  *     unit, standard, dearer }. dearer: what its materials cost above the first supplier's price. unit: per good piece, null before the first one. standard: what its whole
- *     quantity should cost, from the recipe at the first supplier's price and the hours of the routing.
+ *     quantity should cost, from the bill of material at the first supplier's price and the hours of the recipe.
  *     The order for packs does not contain its vials: those are on their own orders.
  *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
  *   centers: the same costs without materials by cost center, [{ key, center, days }]. A line has the people and

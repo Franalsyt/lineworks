@@ -74,7 +74,7 @@ test("two plans must start from the same plant, and the refusal names what diffe
     "the opening stock of Antibiotic bulk differs": ({ mats }) => (mats[2].quality = 5),
     "the opening stock of Empty vial differs": ({ mats }) => mats[4].release++,
     "the delivery time of Six-vial carton differs": ({ mats }) => mats[5].lead++,
-    "the recipe or routing of Antibiotic vial differs": ({ mats }) => (mats[1].versions[1].ops[0].rate += 5),
+    "the recipe of Antibiotic vial differs": ({ mats }) => (mats[1].versions[1].ops[0].rate += 5),
     "supplier A of Empty vial differs": ({ mats }) => (mats[4].vendors[0].price = 1),
     "supplier B of Empty vial differs": ({ mats }) => mats[4].vendors[1].delay++,
     "the store for Empty vial differs": ({ limits }) => limits[4]++,

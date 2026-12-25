@@ -152,7 +152,7 @@ function showCheck() {
 
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
-    if (["edit.m", "edit.c"].includes(path)) {
+    if (["edit.type", "edit.m", "edit.c"].includes(path)) {
       value = Number(value);
     }
     writePath({ edit: state.editing }, path, value);
@@ -550,6 +550,11 @@ export function handleAction(command) {
   }
   if (action === "books") {
     state.books = index;
+    renderReport();
+    return;
+  }
+  if (action === "docs") {
+    state.docType = first;
     renderReport();
     return;
   }
