@@ -1447,3 +1447,26 @@ test("a number can be traced back, unfolded and replayed", async (t) => {
   assert.equal(await app.page.locator(".graph.replay").count(), 1);
   await app.healthy("the traced number");
 });
+
+test("SAP documents are listed by kind, and each leads to the one before", async (t) => {
+  const app = await open(t);
+  await app.close(); // the welcome
+  await app.press("view:4");
+  for (let k = 0; k < 12; k++) {
+    await app.press("next");
+  }
+  await app.page.selectOption("select[data-doctype]", "dl");
+  await app.page.locator('#documents [data-action^="doc:"]').first().click();
+  assert.match(await app.dialog(), /Outbound delivery 80000/);
+  const step = app.page.locator("dialog[open] .jumps button", { hasText: "Material document" }).first();
+  await step.click();
+  assert.match(await app.dialog(), /Material document 49000[^]*101 · Goods receipt/);
+  await app.healthy("a document");
+  await app.close();
+  for (const type of ["so", "pl", "mo", "po", "rs", "cf", "md", "iv"]) {
+    await app.page.selectOption("select[data-doctype]", type);
+    await app.page.locator('#documents [data-action^="doc:"]').first().click();
+    await app.healthy("document of kind " + type);
+    await app.close();
+  }
+});

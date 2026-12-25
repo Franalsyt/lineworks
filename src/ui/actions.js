@@ -6,6 +6,7 @@ import { averageUse } from "../engine/planning.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { drawWorld, withWorld } from "../engine/world.js";
 import { checkText } from "./promise.js";
+import { documentDialog } from "./docs.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, DAY_LABELS, money, signedMoney } from "./format.js";
@@ -528,6 +529,10 @@ export function handleAction(command) {
     renderReport();
     return;
   }
+  if (action === "doc") {
+    documentDialog(first);
+    return;
+  }
   if (action === "log") {
     state.ledgerTab = index;
     renderReport();
@@ -877,6 +882,11 @@ export function bindEvents() {
     }
     importChange(field);
     boardChange(field);
+    if (field.hasAttribute("data-doctype")) {
+      state.docType = field.value;
+      renderReport();
+      return;
+    }
     if (field.hasAttribute("data-flow")) {
       state.flowSale = field.value;
       renderReport();

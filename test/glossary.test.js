@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { DOC_TYPES } from "../src/engine/documents.js";
 import { TERMS, findTerms } from "../src/ui/glossary.js";
 
 const names = (text) => findTerms(text).map(({ term }) => term);
@@ -15,6 +16,11 @@ test("every transaction code in the list of functions is explained", () => {
     [...new Set(codes)].filter((code) => !TERMS.has(code)),
     [],
   );
+});
+
+test("the transaction of every kind of document is explained", () => {
+  const unknown = Object.values(DOC_TYPES).filter(({ code }) => !TERMS.has(code));
+  assert.deepEqual(unknown, []);
 });
 
 test("words are found whole, the longest first, with their plural", () => {

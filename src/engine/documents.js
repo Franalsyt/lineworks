@@ -1,0 +1,273 @@
+// The run as SAP would record it: one document for every step, with its number, table and predecessors.
+// Read from a finished run; nothing here steers the plant.
+import { salesAt } from "./util.js";
+
+const DAY = 86400;
+
+/**
+ * The kinds of document: name, table, transaction that shows it, and where its number range starts. The
+ * ranges are the usual ones of a fresh SAP system, so that numbers of different kinds never meet.
+ */
+export const DOC_TYPES = {
+  so: { name: "Sales order", table: "VBAK / VBAP", code: "VA03", range: 5000000 },
+  fc: { name: "Forecast (PIR)", table: "PBIM / PBED", code: "MD63", range: 2000000 },
+  pl: { name: "Planned order", table: "PLAF", code: "MD13", range: 3000000 },
+  pr: { name: "Purchase requisition", table: "EBAN", code: "ME53N", range: 10000000 },
+  po: { name: "Purchase order", table: "EKKO / EKPO", code: "ME23N", range: 4500000000 },
+  mo: { name: "Production order", table: "AUFK / AFKO", code: "CO03", range: 60000000 },
+  rs: { name: "Reservation", table: "RESB", code: "MB25", range: 7000000 },
+  cf: { name: "Confirmation", table: "AFRU", code: "CO14", range: 8000000 },
+  md: { name: "Material document", table: "MATDOC", code: "MB51", range: 4900000000 },
+  il: { name: "Inspection lot", table: "QALS", code: "QA32", range: 89000000000 },
+  dl: { name: "Outbound delivery", table: "LIKP / LIPS", code: "VL03N", range: 80000000 },
+  iv: { name: "Supplier invoice", table: "RBKP / RSEG", code: "MIR4", range: 5100000000 },
+  bl: { name: "Billing document", table: "VBRK / VBRP", code: "VF03", range: 90000000 },
+};
+
+/** Why the game moved stock → SAP movement type. What is not here is no posting of its own in SAP. */
+const MOVEMENTS = {
+  "Component issue": "261",
+  "Planned order": "101",
+  "Production order": "101",
+  "Process order": "101",
+  "Into quarantine": "101",
+  "Purchase req.": "101",
+  "Purchase order": "101",
+  "Shipping notice": "101",
+  "Stock transfer": "301",
+  "Quality release": "321",
+  "Batch released": "321",
+  "Back to quarantine": "322",
+  Scrapped: "551",
+  Returned: "653",
+};
+export const MOVEMENT_NAMES = {
+  101: "Goods receipt",
+  261: "Goods issue to an order",
+  301: "Transfer between plants",
+  321: "Quality stock released",
+  322: "Stock taken back into quality",
+  551: "Scrapping",
+  601: "Goods issue for a delivery",
+  653: "Return from a customer",
+};
+
+const MADE = new Set(["Planned order", "Production order", "Process order"]);
+const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice"]);
+const INSPECTED = { Released: "Accepted", Scrapped: "Rejected, scrapped", Rework: "Rejected, rework" };
+
+/**
+ * All documents that exist at `time`, in the order of their dates:
+ * { no, type, t, m, q, status, from, to, ref, movement?, amount? }. from and to hold the numbers of the
+ * documents before and after. ref is what the game calls the thing: an order or a sales order.
+ */
+export function documents(run, time) {
+  const list = [];
+  const count = {};
+  const make = (type, doc, from = []) => {
+    count[type] = (count[type] ?? 0) + 1;
+    const full = { no: String(DOC_TYPES[type].range + count[type]), type, ...doc, from: [], to: [] };
+    list.push(full);
+    link(full, ...from);
+    return full;
+  };
+  const link = (doc, ...from) => {
+    for (const before of from) {
+      if (before && !doc.from.includes(before.no)) {
+        doc.from.push(before.no);
+        before.to.push(doc.no);
+      }
+    }
+  };
+  const orderOf = (lot) => run.orders[lot - 1];
+
+  // ---- Demand ----
+  const demand = new Map(); // game number → document
+  for (const sale of salesAt(run, time)) {
+    const { id, m, q, d, known = 0 } = sale;
+    demand.set(id, make("so", { t: known, m, q, d, ref: id }));
+  }
+  for (const { id, type, m, q, d } of run.config.orders) {
+    if (type === 1) {
+      demand.set(id, make("fc", { t: 0, m, q, d, ref: id, status: "Planned" }));
+    }
+  }
+
+  // ---- What MRP proposed, and what became of it ----
+  const proposal = new Map(); // order id → planned order or requisition
+  const firm = new Map(); // order id → production order or purchase order
+  const exists = run.orders.filter(
+    (order) => order.made <= time && !(order.dropped != null && order.dropped <= time) && !order.invalid,
+  );
+  for (const order of exists) {
+    const { id, m, q, d, no, ops, kind, placed, made, fixed, finishAt, posted, closedFrom } = order;
+    const isFirm = placed != null && placed <= time;
+    const base = { m, q, d, ref: no };
+    const isDone = finishAt != null && finishAt <= time;
+    if (ops) {
+      const planned = make("pl", {
+        ...base,
+        t: made,
+        status: isFirm ? "Converted" : fixed ? "Firmed" : "Open",
+      });
+      proposal.set(id, planned);
+      if (isFirm) {
+        const status = isDone
+          ? closedFrom != null
+            ? "TECO"
+            : "DLV"
+          : posted > 0 && order.startAt <= time
+            ? "PCNF"
+            : "REL";
+        firm.set(id, make("mo", { ...base, t: placed, status }, [planned]));
+      }
+    } else if (BOUGHT.has(kind)) {
+      if (kind === "Purchase req.") {
+        proposal.set(id, make("pr", { ...base, t: made, status: isFirm ? "Ordered" : "Open" }));
+      }
+      if (isFirm) {
+        firm.set(
+          id,
+          make("po", { ...base, t: placed, status: isDone ? "Received" : "Open" }, [proposal.get(id)]),
+        );
+      }
+    }
+  }
+  // Why each proposal exists: the order that needs it, or else the demand it covers.
+  const latest = new Map(exists.map((order) => [order.no, order]));
+  for (const order of exists) {
+    const doc = proposal.get(order.id) ?? firm.get(order.id);
+    if (!doc) {
+      continue;
+    }
+    const parents = (order.feeds ?? []).map(({ id }) => latest.get(id)).filter(Boolean);
+    const causes = parents.length
+      ? parents.map((parent) => {
+          // What the parent was when this one came to be: its production order, or before that its proposal.
+          const made = firm.get(parent.id);
+          return made && made.t <= doc.t ? made : (proposal.get(parent.id) ?? made);
+        })
+      : (order.covers ?? []).map(({ id }) => demand.get(id));
+    link(doc, ...causes);
+  }
+
+  // ---- What happened: confirmations and material documents, one a day for each order and material ----
+  const reservation = new Map(); // order id
+  for (const [id, order] of firm) {
+    const { bom, placed } = orderOf(id);
+    if (order.type === "mo" && bom.length) {
+      const items = bom.map(({ m, q }) => ({ m, q, withdrawn: 0 }));
+      reservation.set(id, make("rs", { t: placed, m: order.m, q: order.q, ref: order.ref, items }, [order]));
+    }
+  }
+  const postings = new Map();
+  const scrap = new Map(); // order id and day → rejected pieces
+  for (const event of run.des.events) {
+    const { t, m, q, why, lot, inputs, quarantined, rejected } = event;
+    if (t > time) {
+      break;
+    }
+    const day = Math.floor(t / DAY);
+    if (why === "Rejected at inspection") {
+      scrap.set(lot + "|" + day, (scrap.get(lot + "|" + day) ?? 0) + (rejected ?? 1));
+    }
+    const movement = MOVEMENTS[why];
+    const amount = why === "Into quarantine" || why === "Scrapped" ? Math.abs(quarantined ?? q) : Math.abs(q);
+    if (!movement || !amount) {
+      continue;
+    }
+    const key = [movement, lot, m, day].join("|");
+    const posting = postings.get(key) ?? { movement, lot, m, day, why, t, q: 0, sources: new Set() };
+    posting.q += amount;
+    inputs?.forEach((input) => input.lot && posting.sources.add(input.lot));
+    postings.set(key, posting);
+  }
+  const receipts = new Map(); // order id → its goods receipts
+  const issues = new Map(); // order id → its goods issues
+  const keep = (map, id, doc) => map.set(id, [...(map.get(id) ?? []), doc]);
+  /** The last document of an order that was there on that day. */
+  const lastOf = (map, id, day) => (map.get(id) ?? []).findLast(({ t }) => t < (day + 1) * DAY);
+  for (const { movement, lot, m, day, why, t, q, sources } of [...postings.values()].sort(
+    (a, b) => a.t - b.t,
+  )) {
+    const source = firm.get(lot);
+    const ref = orderOf(lot)?.no ?? "";
+    const posting = { t, m, q, ref, movement, status: MOVEMENT_NAMES[movement] };
+    if (movement === "261") {
+      const needs = reservation.get(lot);
+      const item = needs?.items.find((one) => one.m === m);
+      if (item) {
+        item.withdrawn += q;
+      }
+      const stock = [...sources].map((id) => lastOf(receipts, id, day));
+      keep(issues, lot, make("md", posting, [needs, ...stock]));
+    } else if (MADE.has(why) || why === "Into quarantine") {
+      const rejected = scrap.get(lot + "|" + day) ?? 0;
+      const used = (issues.get(lot) ?? []).filter((doc) => doc.t < (day + 1) * DAY);
+      const done = make("cf", { t, m, q, ref, scrap: rejected, status: "Yield" }, [source, ...used]);
+      keep(receipts, lot, make("md", posting, [done]));
+    } else if (movement === "101") {
+      const receipt = make("md", posting, [source]);
+      keep(receipts, lot, receipt);
+      const price = orderOf(lot)?.price;
+      if (price != null) {
+        // Evaluated receipt settlement: SAP writes the invoice from the receipt and the price of the order.
+        make("iv", { t, m, q, ref, amount: q * price, status: "Posted" }, [receipt, source]);
+      }
+    } else {
+      make("md", posting, [source]);
+    }
+  }
+  for (const needs of reservation.values()) {
+    const isDone = needs.items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
+    const some = needs.items.some(({ withdrawn }) => withdrawn);
+    needs.status = isDone ? "Withdrawn" : some ? "Partly withdrawn" : "Open";
+  }
+
+  // ---- Quality ----
+  for (const batch of run.batches ?? []) {
+    const log = batch.log.filter((entry) => entry.t <= time);
+    const tested = log.find(({ state }) => state === "Testing");
+    if (tested) {
+      const { state } = log.at(-1);
+      const status = INSPECTED[state] ?? "In inspection";
+      make("il", { t: tested.t, m: batch.m, q: batch.made, ref: batch.no, status }, [firm.get(batch.id)]);
+    }
+  }
+
+  // ---- To the customer ----
+  const delivered = new Map();
+  for (const truck of run.des.trucks) {
+    if (truck.kind !== "Outbound" || truck.t > time) {
+      continue;
+    }
+    const sales = new Map(); // one delivery for each sales order on the truck
+    for (const { sale, m, q, src } of truck.items) {
+      const item = sales.get(sale) ?? { m, q: 0, sources: new Set() };
+      item.q += q;
+      src?.forEach(({ lot }) => lot && item.sources.add(lot));
+      sales.set(sale, item);
+    }
+    for (const [sale, { m, q, sources }] of sales) {
+      const order = demand.get(sale);
+      const delivery = make("dl", { t: truck.t, m, q, ref: sale, status: "Goods issued" }, [
+        order,
+        ...[...sources].map((id) => lastOf(receipts, id, Math.floor(truck.t / DAY))),
+      ]);
+      make("md", { t: truck.t, m, q, ref: sale, movement: "601", status: MOVEMENT_NAMES[601] }, [delivery]);
+      delivered.set(sale, (delivered.get(sale) ?? 0) + q);
+      const buyer = run.sales.find(({ id }) => id === sale)?.c ?? 0;
+      const price = run.config.customers?.[buyer].price[m];
+      if (price != null) {
+        make("bl", { t: truck.t, m, q, ref: sale, amount: q * price, status: "Posted" }, [delivery]);
+      }
+    }
+  }
+  for (const [id, doc] of demand) {
+    if (doc.type === "so") {
+      const q = delivered.get(id) ?? 0;
+      doc.status = q >= doc.q - 1e-6 ? "Delivered" : q > 0 ? "Partly delivered" : "Open";
+    }
+  }
+  return list.sort((a, b) => a.t - b.t);
+}
