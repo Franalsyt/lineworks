@@ -1,12 +1,13 @@
 // The run as SAP would record it: one document for every step, with its number, table and predecessors.
 // Read from a finished run; nothing here steers the plant.
+import { PLANT, locationOf } from "./organisation.js";
 import { salesAt } from "./util.js";
 
 const DAY = 86400;
 
 /**
  * The kinds of document: name, table, transaction that shows it, and where its number range starts. The
- * ranges are the usual ones of a fresh SAP system, so that numbers of different kinds never meet.
+ * ranges look like SAP's and keep the kinds apart; in a real system every company sets its own.
  */
 export const DOC_TYPES = {
   so: { name: "Sales order", table: "VBAK / VBAP", code: "VA03", range: 5000000 },
@@ -27,6 +28,7 @@ export const DOC_TYPES = {
 /** Why the game moved stock → SAP movement type. What is not here is no posting of its own in SAP. */
 const MOVEMENTS = {
   "Component issue": "261",
+  "To the dock": "311",
   "Planned order": "101",
   "Production order": "101",
   "Process order": "101",
@@ -45,12 +47,16 @@ export const MOVEMENT_NAMES = {
   101: "Goods receipt",
   261: "Goods issue to an order",
   301: "Transfer between plants",
+  311: "Transfer between storage locations",
   321: "Quality stock released",
   322: "Stock taken back into quality",
   551: "Scrapping",
   601: "Goods issue for a delivery",
   653: "Return from a customer",
 };
+
+/** The documents that stand for goods in a store, so they name its storage location. */
+const IN_STOCK = new Set(["pl", "pr", "po", "mo", "cf", "md", "il"]);
 
 const MADE = new Set(["Planned order", "Production order", "Process order"]);
 const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice"]);
@@ -66,7 +72,9 @@ export function documents(run, time) {
   const count = {};
   const make = (type, doc, from = []) => {
     count[type] = (count[type] ?? 0) + 1;
-    const full = { no: String(DOC_TYPES[type].range + count[type]), type, ...doc, from: [], to: [] };
+    const no = String(DOC_TYPES[type].range + count[type]);
+    const sloc = doc.sloc ?? (IN_STOCK.has(type) ? locationOf(doc.m) : undefined);
+    const full = { no, type, plant: PLANT.code, ...doc, ...(sloc && { sloc }), from: [], to: [] };
     list.push(full);
     link(full, ...from);
     return full;
@@ -156,7 +164,7 @@ export function documents(run, time) {
   for (const [id, order] of firm) {
     const { bom, placed } = orderOf(id);
     if (order.type === "mo" && bom.length) {
-      const items = bom.map(({ m, q }) => ({ m, q, withdrawn: 0 }));
+      const items = bom.map(({ m, q }) => ({ m, q, sloc: locationOf(m), withdrawn: 0 }));
       reservation.set(id, make("rs", { t: placed, m: order.m, q: order.q, ref: order.ref, items }, [order]));
     }
   }
@@ -193,7 +201,10 @@ export function documents(run, time) {
     const source = firm.get(lot);
     const ref = orderOf(lot)?.no ?? "";
     const posting = { t, m, q, ref, movement, status: MOVEMENT_NAMES[movement] };
-    if (movement === "261") {
+    if (movement === "311") {
+      const stock = [...sources].map((id) => lastOf(receipts, id, day));
+      make("md", { ...posting, ref: "", sloc: locationOf(m), toSloc: "SH01" }, stock);
+    } else if (movement === "261") {
       const needs = reservation.get(lot);
       const item = needs?.items.find((one) => one.m === m);
       if (item) {
@@ -254,7 +265,10 @@ export function documents(run, time) {
         order,
         ...[...sources].map((id) => lastOf(receipts, id, Math.floor(truck.t / DAY))),
       ]);
-      make("md", { t: truck.t, m, q, ref: sale, movement: "601", status: MOVEMENT_NAMES[601] }, [delivery]);
+      const sloc = run.config.site ? "SH01" : locationOf(m);
+      make("md", { t: truck.t, m, q, ref: sale, movement: "601", status: MOVEMENT_NAMES[601], sloc }, [
+        delivery,
+      ]);
       delivered.set(sale, (delivered.get(sale) ?? 0) + q);
       const buyer = run.sales.find(({ id }) => id === sale)?.c ?? 0;
       const price = run.config.customers?.[buyer].price[m];

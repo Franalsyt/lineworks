@@ -51,6 +51,18 @@ const CODES = {
 
 /** [name, how it may be written, what it means]. A plural "s" is added by itself. */
 const WORDS = [
+  ["Company code", "company code", "A legal company with its own accounts. It has one or more plants."],
+  [
+    "Storage location",
+    "storage location",
+    "A named store inside a plant, such as the raw material store. Stock is counted per location.",
+  ],
+  [
+    "Plant code",
+    "plant 1000",
+    "A plant is a site that plans, makes and stores. SAP names it by a four-figure code.",
+  ],
+  ["Unrestricted", "unrestricted", "Stock that may be used or shipped now."],
   ["REL", "REL", "Released: the order may be worked on."],
   ["PCNF", "PCNF", "Partly confirmed: some of the quantity has been reported as made."],
   ["DLV", "DLV", "Delivered: the whole quantity is in stock."],

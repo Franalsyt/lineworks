@@ -127,6 +127,17 @@ export const AREAS = [
         at: ["#customers"],
       },
       {
+        id: "org",
+        name: "Company, plant and storage locations",
+        sap: "Organisational structure and stock overview",
+        code: "MMBE",
+        text: "A company code has plants, a plant has storage locations. Stock is always in one of them.",
+        play: "Open a material in the list and read where it lies and how much of it may be used.",
+        course: "processes",
+        go: ["view:4"],
+        at: ["#organisation"],
+      },
+      {
         id: "docflow",
         name: "Documents and document flow",
         sap: "Order, delivery and material documents",
@@ -145,7 +156,7 @@ export const AREAS = [
         text: "Says how many packs a new order can still get, and from which day all of them.",
         play: "Enter a sales order of 500 packs for tomorrow. Read the day it can be promised.",
         course: "processes",
-        go: ["ledger:0", "log:4"],
+        go: ["ledger:0", "log:5"],
         at: ["#report .sheet"],
       },
       {
