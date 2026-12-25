@@ -14,7 +14,7 @@ in it can be misread.
 The book is about SAP ERP, not S/4HANA. What exists only in S/4HANA (the `MATDOC` table, MRP Live, business
 partners) is not covered by it, nor by the course below.
 
-**Result:** 31 confirmed, 7 wrong and now fixed, 7 simpler or different, 4 missing, 11 not in the book.
+**Result:** 31 confirmed, 11 wrong or missing and now fixed, 5 simpler or different, 2 missing, 11 not in the book.
 
 ## Organisation and master data
 
@@ -101,10 +101,14 @@ partners) is not covered by it, nor by the course below.
 
 | # | Question | Result | Page |
 |---|---|---|---|
-| 57 | Ledger posting of a goods movement | **Missing**: every valued movement creates an accounting document. | 440, 453 |
-| 58 | Settlement of a production order | **Missing**: the order's balance goes to a price difference account. | 456–457 |
-| 59 | Valuation price | **Different**: SAP uses a standard or moving average price, the game the purchase price. | 457 |
-| 60 | Standard cost | **Simpler**: SAP prices routing activities through cost centers. | 38–39, 125 |
+| 57 | Ledger posting of a goods movement | **Fixed**: every movement that changes a value posts a journal entry. | 440, 453 |
+| 58 | Settlement of a production order | **Fixed**: the balance of a complete order goes to a price difference account. SAP settles at the end of the month, the game at once. | 456–457 |
+| 59 | Valuation price | **Fixed**: a standard price for what is made here, a moving average price for what is bought. | 457 |
+| 60 | Standard cost | **Fixed**: a cost estimate adds up the recipe and the hours of the routing at the prices of the cost center. | 38–39, 125 |
+
+Own knowledge, because neither source has it: the kinds of journal entry, the keys that find an account (BSX, GBB,
+PRD, WRX), the valuation classes, work in process at the end of the month, and the finance transactions. The account
+numbers are made up. Overhead rates, variance categories, payments, taxes and credit memos are missing.
 
 ## Transaction codes
 

@@ -1448,6 +1448,73 @@ test("a number can be traced back, unfolded and replayed", async (t) => {
   await app.healthy("the traced number");
 });
 
+test("the books lead from an account to an entry and its document, and can be exported", async (t) => {
+  for (const [width, scene] of [
+    [1440, 9],
+    [390, 0],
+  ]) {
+    const app = await open(t, width);
+    await app.scene(scene);
+    await app.clock(11, 50000);
+    await app.press("view:4");
+    const sheet = () => app.page.innerText("#accounting");
+    const [, debit, credit] = (await sheet()).match(/Total\s+(€[\d,.]+)\s+(€[\d,.]+)/);
+    assert.equal(debit, credit);
+    await app.press("account:211000");
+    assert.match(await app.dialog(), /GR\/IR clearing[^]*Balance\s+€0\.00\s/);
+    await app.page.locator('dialog [data-action^="doc:"]').first().click();
+    assert.match(await app.dialog(), /Journal entry \d+[^]*Supplier invoice[^]*210000 Payables to suppliers/);
+    await app.page.locator("dialog .jumps button", { hasText: "Supplier invoice" }).click();
+    assert.match(await app.dialog(), /Supplier invoice \d+[^]*Led to\s+Journal entry/);
+    await app.close();
+
+    await app.press("books:1");
+    assert.match(await sheet(), /Citrus six-pack\s+S · €[\d.]+[^]*Concentrate\s+V · €[\d.]+/);
+    await app.press("books:2");
+    await app.page.locator('#accounting [data-action^="doc:"]').first().click();
+    const costs =
+      /Production order \d+[^]*Charged\s+Credited\s+Difference\s+Materials[^]*The order is settled/;
+    assert.match(await app.dialog(), costs);
+    assert.equal(/Hours of the line/.test(await app.dialog()), scene === 9);
+    await app.close();
+    await app.press("books:3");
+    assert.match(await sheet(), /4900 · Plant overhead/);
+
+    const [file] = await Promise.all([app.page.waitForEvent("download"), app.press("journalcsv")]);
+    const [head, ...lines] = readFileSync(await file.path(), "utf8")
+      .trim()
+      .split("\n");
+    assert.match(head, /^"Entry","Line","Day"/);
+    const column = (k) => lines.reduce((total, line) => total + Number(line.slice(1, -1).split('","')[k]), 0);
+    assert.ok(lines.length > 200 && Math.abs(column(8) - column(9)) < 1, "debits are credits");
+    const wide = await app.page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    assert.ok(wide <= 0, "nothing sticks out at " + width);
+    await app.healthy("the books at " + width);
+  }
+});
+
+test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
+  const app = await open(t);
+  await app.close();
+  await app.press("view:4");
+  await app.page.selectOption('select[data-master="kind"]', "estimate");
+  const show = (id) => app.page.selectOption('select[data-master="id"]', id);
+  await show("0");
+  const record = () => app.page.innerText("#masterdata");
+  assert.match(await record(), /This estimate\s+€3\.08\s[^]*in the books\s+MBEW-STPRS\s+€3\.08\s/);
+  await show("2");
+  await app.press("setting:mats.3.vendors.0.price"); // the green value in the estimate of the blend
+  await app.page.fill('[data-key="mats.3.vendors.0.price"]', "4.8");
+  await app.page.press('[data-key="mats.3.vendors.0.price"]', "Tab");
+  await show("0");
+  assert.match(await record(), /This estimate\s+€4\.88\s[^]*in the books\s+MBEW-STPRS\s+€3\.08\s/);
+  await app.press("run"); // from day 1: the month begins with this data
+  await app.close();
+  await app.press("view:4");
+  assert.match(await record(), /This estimate\s+€4\.88\s[^]*in the books\s+MBEW-STPRS\s+€4\.88\s/);
+  await app.healthy("after the price update");
+});
+
 test("SAP documents are listed by kind, and each leads to the one before", async (t) => {
   const app = await open(t);
   await app.close(); // the welcome
@@ -1486,7 +1553,7 @@ test("every value of the master data that can be changed leads to its setting", 
       view.click();
       return [...document.querySelector('select[data-master="kind"]').options].map(({ value }) => value);
     });
-    assert.equal(kinds.length, 9);
+    assert.equal(kinds.length, 10);
     const seen = new Set();
     for (const kind of kinds) {
       await app.press("view:4");

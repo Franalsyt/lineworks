@@ -14,7 +14,7 @@ import {
 } from "./bill.js";
 import { button } from "./dom.js";
 import { money, percent, euroGap, signedMoney } from "./format.js";
-import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
+import { note, pane, sheet, statRow, table, tableRow, totalRow } from "./parts.js";
 import { state } from "./state.js";
 
 const SHOWN = 10;
@@ -23,13 +23,6 @@ const SHOWN = 10;
 const otherRun = () => (state.baseRun !== state.run && state.baseRun.config.site ? state.baseRun : null);
 
 const PIECE = { packs: "pack", btls: "bottle", L: "litre" };
-
-const total = (name, ...amounts) =>
-  tableRow(
-    [name, ...amounts].map((text) => `<b>${text}</b>`),
-    "",
-    "total",
-  );
 
 /** With customers: what the packs that arrived were sold for, less the bill. */
 function marginPart() {
@@ -55,7 +48,7 @@ function lineTable(base) {
         ...bill.lines.map(({ name, amount }, k) =>
           tableRow([name, money(amount), last(amount, before?.lines[k].amount)]),
         ),
-        total("Total", money(bill.total), last(bill.total, before?.total)),
+        totalRow("Total", money(bill.total), last(bill.total, before?.total)),
       ],
     ) +
     marginPart() +

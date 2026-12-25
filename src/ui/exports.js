@@ -1,7 +1,9 @@
+import { ACCOUNTS } from "../engine/accounting.js";
 import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { documentsNow } from "./docs.js";
 import { placesOn } from "./dock.js";
 import { byLevel } from "../engine/util.js";
-import { DAY_LABELS, clock } from "./format.js";
+import { DAY, DAY_LABELS, clock } from "./format.js";
 import { costTable, moveTable, orderTable } from "./tables.js";
 import { lineNames, materialNames, state } from "./state.js";
 
@@ -65,6 +67,36 @@ export const exportCosts = () => downloadTable("Lineworks-costs.csv", costTable(
 
 /** With a dock: what each production order costs. With what is on no order this gives the total too. */
 export const exportOrders = () => downloadTable("Lineworks-order-costs.csv", orderTable(state.run));
+
+/** The journal up to the clock, one row for each line of an entry: SAP keeps them like this in one table. */
+export function exportJournal() {
+  const docs = documentsNow();
+  const numbers = new Map(docs.filter(({ type }) => type === "mo").map(({ order, no }) => [order, no]));
+  const rows = docs.flatMap(({ type, no, t, kind, status, ref, lines }) =>
+    type !== "fi"
+      ? []
+      : lines.map(({ account, amount, m, q, order, center }, k) => [
+          no,
+          k + 1,
+          Math.floor(t / DAY) + 1,
+          clock(t),
+          kind,
+          status,
+          account,
+          ACCOUNTS[account].name,
+          Math.max(0, amount).toFixed(2),
+          Math.max(0, -amount).toFixed(2),
+          MATERIAL_NAMES[m] ?? "",
+          q ?? "",
+          numbers.get(order) ?? "",
+          center ?? "",
+          ref,
+        ]),
+  );
+  const heads =
+    "Entry,Line,Day,Time,Kind,Text,Account,Name,Debit,Credit,Material,Quantity,Order,Cost center,Reference";
+  downloadTable("Lineworks-journal.csv", [heads.split(","), ...rows]);
+}
 
 export function download(name, content, type) {
   const link = document.createElement("a");

@@ -4,7 +4,7 @@ import { customerBill } from "../engine/costs.js";
 import { formatNumber, sum } from "../engine/util.js";
 import { button } from "./dom.js";
 import { money, percent, signedMoney } from "./format.js";
-import { sheet, table, tableRow } from "./parts.js";
+import { sheet, table, tableRow, totalRow } from "./parts.js";
 import { state } from "./state.js";
 
 /** The customer of an order. One without belongs to the first. */
@@ -59,20 +59,16 @@ export function customerSheet() {
               `${euros(fee)} <small>a day</small><br>${euros(missing)} <small>if missing</small>`,
             ]);
           }),
-          tableRow(
-            [
-              "All",
-              "",
-              formatNumber(run.kpi.late),
-              money(total("fees")),
-              percent(run.kpi.service),
-              formatNumber(total("packs")),
-              money(revenue),
-              "",
-              "",
-            ].map((text) => `<b>${text}</b>`),
+          totalRow(
+            "All",
             "",
-            "total",
+            formatNumber(run.kpi.late),
+            money(total("fees")),
+            percent(run.kpi.service),
+            formatNumber(total("packs")),
+            money(revenue),
+            "",
+            "",
           ),
         ],
       ) +

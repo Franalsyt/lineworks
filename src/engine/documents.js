@@ -1,10 +1,12 @@
 // The run as SAP would record it: one document for every step, with its number, table and predecessors.
 // Read from a finished run; nothing here steers the plant.
+import { journal } from "./accounting.js";
 import { OWN_USE, PLANT, locationOf } from "./organisation.js";
 import { manualIssues } from "./reservations.js";
 import { minus, salesAt, sum } from "./util.js";
 
 const DAY = 86400;
+const HOUR = 3600;
 
 /**
  * The kinds of document: name, table, transaction that shows it, and where its number range starts. The
@@ -25,6 +27,7 @@ export const DOC_TYPES = {
   dl: { name: "Outbound delivery", table: "LIKP / LIPS", code: "VL03N", range: 80000000 },
   iv: { name: "Supplier invoice", table: "RBKP / RSEG", code: "MIR4", range: 5100000000 },
   bl: { name: "Billing document", table: "VBRK / VBRP", code: "VF03", range: 90000000 },
+  fi: { name: "Journal entry", table: "ACDOCA", code: "FB03", range: 100000000 },
 };
 
 /** Why the game moved stock → SAP movement type. What is not here is no posting of its own in SAP. */
@@ -83,6 +86,49 @@ function orderStatuses({ finishAt, closedFrom }, stocked, time) {
     .join(" ");
 }
 
+const WORK = ["Cleaning", "Setup", "Running"];
+
+/**
+ * The work on orders up to `time`, one entry a day for each order: { lot, day, t, setup, machine, labor, work }.
+ * setup and machine are hours of the line, labor hours of its people where the plant counts them, and work the
+ * hours by line and by the planning data that was in force, [{ line, config, hours }].
+ */
+function workOf({ des, planningData }, time) {
+  const days = new Map();
+  const rules = planningData();
+  des.periods.forEach((list, line) => {
+    let own = null; // the periods of an order follow one another, so it is looked up only once
+    let stretch = null;
+    for (const { state, a, b, job } of list) {
+      if (a >= time) {
+        break;
+      }
+      if (!WORK.includes(state)) {
+        continue;
+      }
+      const day = Math.floor(a / DAY);
+      if (own?.lot !== job || own.day !== day) {
+        const key = job + "|" + day;
+        own = days.get(key) ?? { lot: job, day, t: a, setup: 0, machine: 0, labor: 0, work: [] };
+        own.t = Math.min(own.t, a);
+        days.set(key, own);
+        stretch = null;
+      }
+      const { config } = rules.findLast(({ t }) => t <= a);
+      if (stretch?.config !== config) {
+        stretch = { line, config, hours: 0 };
+        own.work.push(stretch);
+      }
+      const hours = (Math.min(b, time) - a) / HOUR;
+      const { plant } = config;
+      own[state === "Running" ? "machine" : "setup"] += hours;
+      own.labor += plant ? hours * Math.min(plant.needs[line], plant.crew) : 0;
+      stretch.hours += hours;
+    }
+  });
+  return [...days.values()];
+}
+
 /** How far the goods of a reservation have been taken. */
 function withdrawal(items) {
   const isDone = items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
@@ -91,9 +137,10 @@ function withdrawal(items) {
 
 /**
  * All documents that exist at `time`, in the order of their dates:
- * { no, type, t, m, q, status, from, to, ref, movement?, amount?, version?, center? }. from and to hold the
- * numbers of the documents before and after. ref is what the game calls the thing: an order or a sales order.
- * version is the production version of an order, center the cost center that takes the goods.
+ * { no, type, t, m, q, status, from, to, ref, order?, movement?, amount?, version?, center?, lines? }. from and to
+ * hold the numbers of the documents before and after. ref is what the game calls the thing: an order or a sales
+ * order; order is the id of that order. version is the production version of an order, center the cost center that
+ * takes the goods, and lines what a journal entry posts, see accounting.js.
  */
 export function documents(run, time) {
   const list = [];
@@ -147,7 +194,7 @@ export function documents(run, time) {
   for (const order of exists) {
     const { id, m, q, d, no, ops, kind, placed, made, fixed, finishAt, version = 0 } = order;
     const isFirm = placed != null && placed <= time;
-    const base = { m, q, d, ref: no };
+    const base = { m, q, d, ref: no, order: id };
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
       // Converting a planned order deletes it: the production order only keeps its number.
@@ -197,6 +244,7 @@ export function documents(run, time) {
     }
   }
   const postings = new Map();
+  const moves = []; // every single goods movement with the posting it belongs to: values need them in order
   const scrap = new Map(); // order id and day → rejected pieces
   let last = null;
   for (const event of run.des.events) {
@@ -222,6 +270,7 @@ export function documents(run, time) {
     const key = [movement, lot, m, day].join("|");
     const posting = postings.get(key) ?? { movement, lot, m, day, why, t, q: 0, sources: new Set() };
     posting.q += amount;
+    moves.push({ t, q: amount, posting });
     inputs?.forEach((input) => input.lot && posting.sources.add(input.lot));
     postings.set(key, posting);
   }
@@ -230,15 +279,30 @@ export function documents(run, time) {
   const keep = (map, id, doc) => map.set(id, [...(map.get(id) ?? []), doc]);
   /** The last document of an order that was there on that day. */
   const lastOf = (map, id, day) => (map.get(id) ?? []).findLast(({ t }) => t < (day + 1) * DAY);
-  for (const { movement, lot, m, day, why, t, q, sources } of [...postings.values()].sort(
-    (a, b) => a.t - b.t,
-  )) {
+  const confirmations = new Map(); // order id and day → what the line reported on that day
+  function confirm(lot, day, t) {
+    const key = lot + "|" + day;
+    if (!confirmations.has(key)) {
+      const { m, no } = orderOf(lot);
+      const base = { t, m, q: 0, ref: no, order: lot, scrap: scrap.get(key) ?? 0, status: "Time only" };
+      const hours = { setup: 0, machine: 0, labor: 0, work: [] };
+      confirmations.set(key, make("cf", { ...base, ...hours }, [firm.get(lot)]));
+    }
+    return confirmations.get(key);
+  }
+  for (const entry of [...workOf(run, time), ...postings.values()].sort((a, b) => a.t - b.t)) {
+    const { movement, lot, m, day, why, t, q, sources } = entry;
+    if (!movement) {
+      const { setup, machine, labor, work } = entry;
+      Object.assign(confirm(lot, day, t), { setup, machine, labor, work });
+      continue;
+    }
     const source = firm.get(lot);
     const ref = orderOf(lot)?.no ?? "";
-    const posting = { t, m, q, ref, movement, status: MOVEMENT_NAMES[movement] };
+    const posting = { t, m, q, ref, order: lot, movement, status: MOVEMENT_NAMES[movement] };
     if (movement === "311") {
       const stock = [...sources].map((id) => lastOf(receipts, id, day));
-      make("md", { ...posting, ref: "", sloc: locationOf(m), toSloc: "SH01" }, stock);
+      entry.doc = make("md", { ...posting, ref: "", sloc: locationOf(m), toSloc: "SH01" }, stock);
     } else if (movement === "261") {
       const needs = reservation.get(lot);
       const item = needs?.items.find((one) => one.m === m);
@@ -246,24 +310,31 @@ export function documents(run, time) {
         item.withdrawn += q;
       }
       const stock = [...sources].map((id) => lastOf(receipts, id, day));
-      keep(issues, lot, make("md", posting, [needs, ...stock]));
+      entry.doc = make("md", posting, [needs, ...stock]);
+      keep(issues, lot, entry.doc);
     } else if (MADE.has(why) || why === "Into quarantine") {
-      const rejected = scrap.get(lot + "|" + day) ?? 0;
-      const used = (issues.get(lot) ?? []).filter((doc) => doc.t < (day + 1) * DAY);
-      const done = make("cf", { t, m, q, ref, scrap: rejected, status: "Yield" }, [source, ...used]);
-      keep(receipts, lot, make("md", posting, [done]));
+      const done = confirm(lot, day, t);
+      done.q += q;
+      done.status = "Yield";
+      entry.doc = make("md", posting, [done]);
+      keep(receipts, lot, entry.doc);
     } else if (movement === "101") {
       const receipt = make("md", posting, [source]);
+      entry.doc = receipt;
       keep(receipts, lot, receipt);
       const { price, kind } = orderOf(lot) ?? {};
       // Nobody sends an invoice for stock that only changes plant.
       if (price != null && kind !== "Stock transfer") {
         // Evaluated receipt settlement: SAP writes the invoice from the receipt and the price of the order.
-        make("iv", { t, m, q, ref, amount: q * price, status: "Posted" }, [receipt, source]);
+        make("iv", { t, m, q, ref, order: lot, amount: q * price, status: "Posted" }, [receipt, source]);
       }
     } else {
-      make("md", posting, [source]);
+      entry.doc = make("md", posting, [source]);
     }
+  }
+  for (const [key, done] of confirmations) {
+    const [lot, day] = key.split("|").map(Number);
+    link(done, ...(issues.get(lot) ?? []).filter(({ t }) => t < (day + 1) * DAY)); // what went into it
   }
   for (const [id, order] of firm) {
     if (order.type === "mo") {
@@ -291,7 +362,7 @@ export function documents(run, time) {
         item.withdrawn += part;
         left -= part;
         const posting = { t, m, q: part, ref: doc.ref, movement: "201", status: MOVEMENT_NAMES[201] };
-        make("md", { ...posting, center: OWN_USE }, [doc]);
+        moves.push({ t, q: part, posting: { doc: make("md", { ...posting, center: OWN_USE }, [doc]) } });
       }
     }
   }
@@ -330,9 +401,8 @@ export function documents(run, time) {
         ...[...sources].map((id) => lastOf(receipts, id, Math.floor(truck.t / DAY))),
       ]);
       const sloc = run.config.site ? "SH01" : locationOf(m);
-      make("md", { t: truck.t, m, q, ref: sale, movement: "601", status: MOVEMENT_NAMES[601], sloc }, [
-        delivery,
-      ]);
+      const posting = { t: truck.t, m, q, ref: sale, movement: "601", status: MOVEMENT_NAMES[601], sloc };
+      moves.push({ t: truck.t, q, posting: { doc: make("md", posting, [delivery]) } });
       delivered.set(sale, (delivered.get(sale) ?? 0) + q);
       const buyer = run.sales.find(({ id }) => id === sale)?.c ?? 0;
       const price = run.config.customers?.[buyer].price[m];
@@ -346,6 +416,12 @@ export function documents(run, time) {
       const q = delivered.get(id) ?? 0;
       doc.status = q >= doc.q - 1e-6 ? "Delivered" : q > 0 ? "Partly delivered" : "Open";
     }
+  }
+
+  // ---- What it means in money ----
+  const booked = moves.map(({ t, q, posting }) => ({ t, q, doc: posting.doc })).sort((a, b) => a.t - b.t);
+  for (const { from, ...entry } of journal(run, time, list, booked)) {
+    make("fi", entry, from);
   }
   return list.sort((a, b) => a.t - b.t);
 }

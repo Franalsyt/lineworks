@@ -101,6 +101,12 @@ export const UNITS = MATERIALS.map((material) => material.unit);
 
 export const MATERIAL_CODES = MATERIALS.map((material) => material.code);
 
+/** The material type of SAP: finished (FERT), semifinished (HALB), raw material (ROH) or packaging (VERP). */
+export const materialType = (m) => {
+  const { level, whole } = MATERIALS[m];
+  return ["FERT", "HALB", "HALB"][level] ?? (whole ? "VERP" : "ROH");
+};
+
 /** A scenario uses the first ones, as many as it has shifts for. The fourth packs by hand. */
 export const LINE_NAMES = ["Blending", "Filling", "Packing", "Hand packing"];
 

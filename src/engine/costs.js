@@ -1,4 +1,5 @@
 import { LINE_NAMES, MATERIALS } from "./catalog.js";
+import { lineCenter } from "./organisation.js";
 import { isBought, round6, sum, times } from "./util.js";
 
 const HOUR = 3600;
@@ -21,6 +22,21 @@ const NAMES = {
   returned: "Returned packs",
 };
 
+/** The cost centers that carry what the lines do not. Penalties belong to none. */
+const WAREHOUSE = "4700";
+const MAINTENANCE = "4800";
+const OVERHEAD = "4900";
+const CENTERS = {
+  power: OVERHEAD,
+  repairs: MAINTENANCE,
+  trucks: WAREHOUSE,
+  rooms: WAREHOUSE,
+  stock: WAREHOUSE,
+  returned: WAREHOUSE,
+  late: null,
+  missing: null,
+};
+
 const BY_HAND = LINE_NAMES.indexOf("Hand packing");
 /** The operation as the routing has it. In a job that was packed by hand the two lines are swapped. */
 const plannedOn = (op) => (op.line === BY_HAND && op.alt ? op.alt : op);
@@ -39,19 +55,23 @@ const inForce = (list, t) => list.findLast((entry) => entry.t <= t);
  * is counted in one place only: materials when they are used, not when they are bought, so what was
  * spent on purchases is told apart.
  *
- * run: a finished result of runFactory with a site. Returns { lines, days, orders, rest, total, purchases }:
+ * run: a finished result of runFactory with a site. Returns { lines, days, orders, rest, total, purchases, centers }:
  *   lines: [{ key, name, amount }] and days, one amount per day, both add up to total
  *   orders: per production order that has begun { id, no, m, q, made, materials, people, energy, total,
  *     unit, standard, dearer }. dearer: what its materials cost above the first supplier's price. unit: per good piece, null before the first one. standard: what its whole
  *     quantity should cost, from the recipe at the first supplier's price and the hours of the routing.
  *     The order for packs does not contain its bottles: those are on their own orders.
  *   rest: what belongs to no order, such as waiting time, the dock, trucks, stock and late packs
+ *   centers: the same costs without materials by cost center, [{ key, center, days }]. A line has the people and
+ *     the energy of its work; people who are paid and do not work on a line are plant overhead.
  */
 export function costs(run) {
   const { site, customers } = run.config; // its prices are fixed for the whole run
   const { rates, power } = site;
   const amounts = Object.fromEntries(Object.keys(NAMES).map((key) => [key, times(28)]));
   const add = (key, day, amount) => (amounts[key][day] += amount);
+  const worked = LINE_NAMES.map(() => ({ people: times(28), energy: times(28) }));
+  const hired = { forklifts: times(28), teams: times(28) };
   const perOrder = new Map();
   const costOf = (id) => {
     if (!perOrder.has(id)) {
@@ -78,8 +98,8 @@ export function costs(run) {
     const dock = inForce(run.rules, (day + 1) * DAY - 1).config.site.hours;
     const from = day * DAY + Math.min(begin, dock[0]) * HOUR;
     const to = day * DAY + Math.max(begin + opened, dock[1]) * HOUR;
-    const hired = run.staff.filter(({ t }) => t > from && t < to);
-    return Math.max(...[inForce(run.staff, from), ...hired].map((entry) => entry[key]));
+    const later = run.staff.filter(({ t }) => t > from && t < to);
+    return Math.max(...[inForce(run.staff, from), ...later].map((entry) => entry[key]));
   };
   const energy = (line) => activityPrices(run.config, line).energy;
 
@@ -106,6 +126,8 @@ export function costs(run) {
         add("energy", d, hours * energy(line));
         costOf(job).energy += hours * energy(line);
         costOf(job).people += hours * wage(line, a);
+        worked[line].energy[d] += hours * energy(line);
+        worked[line].people[d] += hours * wage(line, a);
       }
     }
   });
@@ -114,7 +136,9 @@ export function costs(run) {
     add("people", day, hours * mostOf("crew", day) * rates.wage); // paid, worked or not
     if (day % 7 < 5 || hours > 0) {
       add("power", day, power.limit * rates.kw);
-      add("staff", day, mostOf("forklifts", day) * rates.forklift + mostOf("teams", day) * rates.team);
+      hired.forklifts[day] = mostOf("forklifts", day) * rates.forklift;
+      hired.teams[day] = mostOf("teams", day) * rates.team;
+      add("staff", day, hired.forklifts[day] + hired.teams[day]);
     }
     MATERIALS.slice(0, stock.length).forEach(({ finished }, m) => {
       if (finished) {
@@ -160,6 +184,17 @@ export function costs(run) {
     amount: sum(amounts[key], (n) => n),
   }));
   const total = round6(sum(lines, ({ amount }) => amount));
+  const idle = amounts.people.map((paid, day) => paid - sum(worked, ({ people }) => people[day]));
+  const centers = [
+    ...worked.flatMap(({ people, energy }, line) => [
+      { key: "people", center: lineCenter(line), days: people },
+      { key: "energy", center: lineCenter(line), days: energy },
+    ]),
+    { key: "people", center: OVERHEAD, days: idle },
+    { key: "staff", center: WAREHOUSE, days: hired.forklifts },
+    { key: "staff", center: MAINTENANCE, days: hired.teams },
+    ...Object.entries(CENTERS).map(([key, center]) => ({ key, center, days: amounts[key] })),
+  ];
   return {
     lines,
     days: times(28, (day) => sum(Object.values(amounts), (days) => days[day])),
@@ -167,6 +202,7 @@ export function costs(run) {
     rest: total - sum(orders, (order) => order.total),
     total,
     purchases: run.kpi.cost,
+    centers,
   };
 }
 

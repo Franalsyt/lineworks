@@ -1,6 +1,19 @@
 export const formatNumber = (value) =>
   Number.isFinite(value) ? Number(value.toFixed(2)).toLocaleString("en-US") : "—";
 
+/** An amount to the cent: "-€1,234.50". */
+export function euros(value) {
+  const cents = Math.round(value * 100) / 100;
+  const text = Math.abs(cents).toLocaleString("en-US", { minimumFractionDigits: 2 });
+  return (cents < 0 ? "-€" : "€") + text;
+}
+
+/** What one unit costs: "€2.40", or to a hundredth of a cent if it has parts of a cent: "€1.0773". */
+export function unitPrice(value) {
+  const isWhole = Math.abs(value * 100 - Math.round(value * 100)) < 1e-6;
+  return isWhole ? euros(value) : "€" + value.toFixed(4);
+}
+
 export const dayCode = (day) =>
   day >= 0 && day < 999 ? "D" + String(day + 1).padStart(2, "0") : day < 0 ? "Prior" : "—";
 

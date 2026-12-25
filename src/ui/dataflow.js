@@ -4,6 +4,7 @@ import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catal
 import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
+import { accountingSheet } from "./accounting.js";
 import { documentSheet } from "./docs.js";
 import { masterSheet } from "./master.js";
 import { organisationSheet } from "./organisation.js";
@@ -301,7 +302,11 @@ const DATA = [
   ],
   ["Stock movements", "Every one, as material documents with movement types", "Storage bins"],
   ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
-  ["Costs", "Purchase prices; wages, power, trucks and cost centers where there is a dock", "Ledger"],
+  [
+    "Costs",
+    "Standard and moving average prices, journal entries, order settlement; wages, power and trucks where there is a dock",
+    "Payments, taxes, currencies, overhead rates",
+  ],
   ["People", "How many are there", "Names, skills, holidays"],
 ];
 
@@ -320,6 +325,9 @@ export function flowView() {
     "</div>" +
     '<div id="documents">' +
     documentSheet() +
+    "</div>" +
+    '<div id="accounting">' +
+    accountingSheet() +
     "</div>" +
     '<details id="stages"><summary>What the plant has done up to the clock, stage by stage</summary>' +
     pathSheet() +
