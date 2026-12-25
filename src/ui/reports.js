@@ -4,7 +4,7 @@ import { flowView } from "./dataflow.js";
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { bufferZones } from "../engine/planning.js";
 import { orderStatus } from "../engine/prepare.js";
-import { byLevel, dayCode, formatNumber, openQty, salesAt } from "../engine/util.js";
+import { byLevel, dayCode, formatNumber, openQty } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, keepFocus, options, reportEl } from "./dom.js";
 import { DAY, DAY_LABELS, clock, duration, oneDecimal, percent, euroGap, quantity } from "./format.js";
@@ -39,6 +39,7 @@ import { boardSheets } from "./board.js";
 import { daysText, elementName } from "./progress.js";
 import { lateReason, makerOf } from "./late.js";
 import { missingSheet } from "./missing.js";
+import { materialsSheet, stockListTable } from "./stocklist.js";
 import { renderHeader } from "./header.js";
 import { inventorySheet } from "./plots.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
@@ -342,24 +343,6 @@ function placesText(material) {
   );
 }
 
-/** The needs of a material as they are known at the clock: customer orders in a world with their number. */
-function needsNow(material) {
-  const { run, time, config } = state;
-  const needs = run.req.filter((need) => need.m === material);
-  if (!config.world) {
-    return needs;
-  }
-  const isThere = ({ ref }) =>
-    !ref.startsWith("Order ") ||
-    run.orders.some((order) => order.no === ref.slice(6) && orderStatus(order, time));
-  return [
-    ...salesAt(run, time)
-      .filter(({ m }) => m === material)
-      .map(({ m, d, q, id }) => ({ m, d, q, why: "Sales order", ref: id })),
-    ...needs.filter((need) => !need.why.startsWith("Sales order") && isThere(need)),
-  ];
-}
-
 export function ledgerView() {
   const material = state.material;
   const mat = state.config.mats[material];
@@ -368,6 +351,7 @@ export function ledgerView() {
     "Follow one material through requirements, proposals and execution.",
     `<select data-mat aria-label="Ledger material">${options(materialNames(), material)}</select>`,
   );
+  html += materialsSheet();
   const zones = mat.mrp === "DD" && bufferZones(mat);
   const [target, level] = zones
     ? ["Red and yellow", zones.red + zones.yellow]
@@ -385,6 +369,7 @@ export function ledgerView() {
   if (!byLevel(mat)) {
     lines.splice(1, 0, ["Planned balance", state.run.projected[material], BASELINE_COLOR, true]);
   }
+  html += '<div id="oneMaterial"></div>';
   html += sheet(
     MATERIAL_NAMES[material] + " · " + UNITS[material],
     lineChart(lines, bufferBands(state.run, material)) +
@@ -402,17 +387,13 @@ export function ledgerView() {
   );
   const { finished } = MATERIALS[material];
   const tab = !finished && state.ledgerTab === 5 ? 0 : state.ledgerTab;
-  const tabs = [
-    "Daily",
-    "Requirements",
-    "Receipts",
-    "Movements",
-    "Locations",
-    ...(finished ? ["Promise"] : []),
-  ];
+  const tabs = ["List", "Daily", "Receipts", "Movements", "Locations", ...(finished ? ["Promise"] : [])];
   html += segments("log", tabs, tab);
   let content;
   if (tab === 0) {
+    content = stockListTable(material);
+  }
+  if (tab === 1) {
     content = table(
       [
         "Day",
@@ -447,21 +428,6 @@ export function ledgerView() {
   }
   if (tab === 5) {
     content = promiseTable(state.run, state.draft, material, state.time);
-  }
-  if (tab === 1) {
-    content = table(
-      ["Due", "Requirement", "Reference", "Quantity"],
-      needsNow(material)
-        .sort((a, b) => a.d - b.d)
-        .map((need) =>
-          tableRow([
-            dayCode(need.d),
-            need.why,
-            need.ref.startsWith("Order") ? button("order:" + need.ref.slice(6), need.ref, "link") : need.ref,
-            formatNumber(need.q),
-          ]),
-        ),
-    );
   }
   if (tab === 2) {
     content = receiptsTable(

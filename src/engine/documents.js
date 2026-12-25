@@ -3,9 +3,9 @@
 import { journal } from "./accounting.js";
 import { OWN_USE, PLANT, locationOf } from "./organisation.js";
 import { partsCheck, shortOf } from "./partscheck.js";
-import { quantityAt } from "./prepare.js";
+import { componentsOf, quantityAt, rulesAt } from "./prepare.js";
 import { manualIssues } from "./reservations.js";
-import { minus, salesAt, sum } from "./util.js";
+import { minus, round6, salesAt, sum } from "./util.js";
 
 const DAY = 86400;
 const HOUR = 3600;
@@ -136,7 +136,7 @@ function workOf({ des, planningData }, time) {
 
 /** How far the goods of a reservation have been taken. */
 function withdrawal(items) {
-  const isDone = items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
+  const isDone = items.every(({ open }) => open <= 1e-3);
   return isDone ? "Withdrawn" : items.some(({ withdrawn }) => withdrawn) ? "Partly withdrawn" : "Open";
 }
 
@@ -145,8 +145,9 @@ function withdrawal(items) {
  * { no, type, t, m, q, status, from, to, ref, order?, movement?, amount?, version?, center?, lines? }. from and to
  * hold the numbers of the documents before and after. ref is what the game calls the thing: an order or a sales
  * order; order is the id of that order. version is the production version of an order, center the cost center that
- * takes the goods, and lines what a journal entry posts, see accounting.js. isDone tells of a process order that
- * nothing more will come from.
+ * takes the goods, and lines what a journal entry posts, see accounting.js. For orders and sales orders, open is
+ * what is still to come or to be delivered; isDone tells of an order that nothing more will come from, and inTest
+ * how much of a batch is in quality inspection.
  */
 export function documents(run, time) {
   const list = [];
@@ -184,7 +185,7 @@ export function documents(run, time) {
     if (type === 1) {
       demand.set(id, make("fc", { t: enteredAt(id), m, q, d, ref: id, status: "Planned" }));
     } else if (type === 2) {
-      const items = [{ m, q, sloc: locationOf(m), withdrawn: 0 }];
+      const items = [{ m, q, sloc: locationOf(m), withdrawn: 0, open: q }];
       const doc = make("rs", { t: enteredAt(id), m, q, d, ref: id, items, center: OWN_USE });
       demand.set(id, doc);
       byHand.push(doc);
@@ -243,21 +244,27 @@ export function documents(run, time) {
   // ---- What happened: confirmations and material documents, one a day for each order and material ----
   const reservation = new Map(); // order id
   for (const [id, order] of firm) {
-    const { bom, placed, q: now } = orderOf(id);
+    const { bom, placed } = orderOf(id);
     if (order.type === "mo" && bom.length) {
-      const share = order.q / now; // of what an order closed early later on was planned for
-      const items = bom.map(({ m, q }) => ({ m, q: q * share, sloc: locationOf(m), withdrawn: 0 }));
-      reservation.set(id, make("rs", { t: placed, m: order.m, q: order.q, ref: order.ref, items }, [order]));
+      const parts = componentsOf(orderOf(id), time, rulesAt(run, time));
+      const items = parts.map(({ m, q }) => ({ m, q, sloc: locationOf(m), withdrawn: 0 }));
+      const base = { t: placed, m: order.m, q: order.q, ref: order.ref, order: id, items };
+      reservation.set(id, make("rs", base, [order]));
     }
   }
   const postings = new Map();
   const moves = []; // every single goods movement with the posting it belongs to: values need them in order
   const scrap = new Map(); // order id and day → rejected pieces
+  const rejects = new Map(); // order id → the same in all
+  const inTest = new Map(); // order id → bulk of it in a tank that may not be used yet
   let last = null;
   for (const event of run.des.events) {
     const { t, m, q, why, lot, inputs, quarantined, rejected } = event;
     if (t > time) {
       break;
+    }
+    if (quarantined) {
+      inTest.set(lot, (inTest.get(lot) ?? 0) + quarantined);
     }
     // A released batch that is taken back goes into the tank a second time: 322 says that already.
     const isBack = last?.why === "Back to quarantine" && last.lot === lot && last.t === t;
@@ -268,6 +275,7 @@ export function documents(run, time) {
     const day = Math.floor(t / DAY);
     if (why === "Rejected at inspection") {
       scrap.set(lot + "|" + day, (scrap.get(lot + "|" + day) ?? 0) + (rejected ?? 1));
+      rejects.set(lot, (rejects.get(lot) ?? 0) + (rejected ?? 1));
     }
     const movement = MOVEMENTS[why];
     const amount = why === "Into quarantine" || why === "Scrapped" ? Math.abs(quarantined ?? q) : Math.abs(q);
@@ -345,30 +353,39 @@ export function documents(run, time) {
   }
   const checks = partsCheck(run, time);
   for (const [id, order] of firm) {
+    const stocked = sum(receipts.get(id) ?? [], ({ movement, q }) => (movement === "101" ? q : 0));
+    const { finishAt } = orderOf(id);
+    order.isDone = finishAt != null && finishAt <= time;
+    order.open = order.isDone ? 0 : Math.max(0, minus(order.q, stocked));
     if (order.type === "mo") {
-      const stocked = sum(receipts.get(id) ?? [], ({ q }) => q);
-      const { finishAt } = orderOf(id);
-      order.isDone = finishAt != null && finishAt <= time;
+      order.inTest = Math.max(0, round6(inTest.get(id) ?? 0));
       order.status = orderStatuses(orderOf(id), order.isDone, stocked, issues.has(id), checks.get(id), time);
     }
   }
   for (const [id, needs] of reservation) {
     const parts = checks.get(id);
-    needs.items.forEach((item, k) => (item.confirmed = parts ? parts[k].confirmed : item.withdrawn));
-    // Technical completion deletes what is still reserved.
-    needs.status = firm.get(id).status.includes("TECO") ? "Deleted at TECO" : withdrawal(needs.items);
+    const { isDone, status } = firm.get(id);
+    const isClosed = status.includes("TECO"); // technical completion deletes what is still reserved
+    const taken = (m) => needs.items.find((item) => item.m === m).withdrawn;
+    const left = componentsOf(orderOf(id), time, rulesAt(run, time), taken, rejects.get(id));
+    needs.items.forEach((item, k) => {
+      item.confirmed = parts ? parts[k].confirmed : item.withdrawn;
+      item.open = isDone || isClosed ? 0 : left[k].left;
+    });
+    needs.status = isClosed ? "Deleted at TECO" : withdrawal(needs.items);
   }
   for (const { t, m, q, d } of manualIssues(run, time).issues) {
     let left = q;
     // For its own day; a replan can have moved the reservation since the stock was set aside.
     const open = byHand
-      .filter((doc) => doc.m === m && minus(doc.q, doc.items[0].withdrawn) > 1e-3)
+      .filter((doc) => doc.m === m && doc.items[0].open > 1e-3)
       .sort((a, b) => Number(b.d === d) - Number(a.d === d) || a.d - b.d);
     for (const doc of open) {
       const [item] = doc.items;
-      const part = Math.min(left, minus(item.q, item.withdrawn));
+      const part = Math.min(left, item.open);
       if (part > 1e-6) {
         item.withdrawn += part;
+        item.open = minus(item.q, item.withdrawn);
         left -= part;
         const posting = { t, m, q: part, ref: doc.ref, movement: "201", status: MOVEMENT_NAMES[201] };
         moves.push({ t, q: part, posting: { doc: make("md", { ...posting, center: OWN_USE }, [doc]) } });
@@ -386,7 +403,8 @@ export function documents(run, time) {
     if (tested) {
       const { state } = log.at(-1);
       const status = INSPECTED[state] ?? "In inspection";
-      make("il", { t: tested.t, m: batch.m, q: batch.made, ref: batch.no, status }, [firm.get(batch.id)]);
+      const base = { t: tested.t, m: batch.m, q: batch.made, ref: batch.no, order: batch.id, status };
+      make("il", base, [firm.get(batch.id)]);
     }
   }
 
@@ -424,6 +442,7 @@ export function documents(run, time) {
     if (doc.type === "so") {
       const q = delivered.get(id) ?? 0;
       doc.status = q >= doc.q - 1e-6 ? "Delivered" : q > 0 ? "Partly delivered" : "Open";
+      doc.open = Math.max(0, minus(doc.q, q));
     }
   }
 

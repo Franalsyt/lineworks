@@ -4,7 +4,7 @@ import { TERMS, findTerms } from "./glossary.js";
 
 const OPEN = 140; // ms of rest before a box opens
 const LOCK = 900; // ms until it locks
-const PROSE = "p, li, th, h3, h4, .note, .helper, .lead, .pane, .node, .tip";
+const PROSE = "p, li, th, h3, h4, .note, .helper, .lead, .pane, .node, .tip, .elements td";
 const SKIP =
   "button, a, select, option, input, textarea, summary, label, svg, script, style, .term, [data-action]";
 

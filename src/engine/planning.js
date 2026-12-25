@@ -1,5 +1,7 @@
 import { ELEMENT_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
+import { forecastLeft, forecastLines } from "./forecast.js";
 import { linkSupply } from "./links.js";
+import { scrapFactor } from "./prepare.js";
 import { byLevel, clone, dayCode, formatNumber, isBought, minus, round6, sum, times } from "./util.js";
 
 const EPS = 1e-6;
@@ -351,9 +353,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     addLoad(ready, ops);
     return job;
   }
-  /** Components planned per unit asked for: some vials will be rejected and made again. */
-  const allowance = ({ m, ops }) =>
-    quality && MATERIALS[m].level === 1 && ops.length === 1 ? 1 + quality.allowance / 100 : 1;
+  const allowance = (job) => scrapFactor(quality, job);
   const tankOf = (material) => config.limits?.[material] ?? Infinity;
   /** Bulk is made in batches: as few as the tank allows, none below its minimum fill. */
   function batchSizes(qty, tank) {
@@ -534,34 +534,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       addFixed(order, 0);
     }
   });
-  const forecastOn = (material, day) =>
-    sum(orders, (order) => (order.type === 1 && order.m === material && order.d === day ? order.q : 0));
-  /**
-   * Forecast left per day after sales have consumed it. Sales use the forecast of their own day
-   * first. What they still need then uses earlier days (up to `back`), then later ones (up to
-   * `ahead`), the nearest first. Past days count too, so replanning never consumes twice.
-   */
-  function netForecast(material) {
-    const { back = 0, ahead = 0 } = mats[material];
-    const net = times(
-      28,
-      (day) =>
-        forecastOn(material, day) -
-        sum(sales, (sale) => (sale.m === material && sale.d === day ? sale.q : 0)),
-    );
-    for (let day = 0; day < 28 && (back || ahead); day++) {
-      let excess = -net[day];
-      const window = [...times(back, (k) => day - k - 1), ...times(ahead, (k) => day + k + 1)];
-      for (const other of window) {
-        if (excess > EPS && net[other] > 0) {
-          const used = Math.min(excess, net[other]);
-          net[other] = round6(net[other] - used);
-          excess -= used;
-        }
-      }
-    }
-    return net.map((qty) => Math.max(0, qty));
-  }
+  const netForecast = (material) => forecastLeft(orders, sales, material, mats[material]);
   const addForecast = (from) =>
     mats.forEach((_, material) => {
       const net = netForecast(material);
@@ -1121,17 +1094,8 @@ export function createPlanner(config, { numbered = false } = {}) {
       if (!byLevel(mat)) {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
-      const forecast = netForecast(material);
-      for (let day = firstDay; day < 28; day++) {
-        // Sales consume the first forecast lines of a day.
-        let consumed = forecastOn(material, day) - forecast[day];
-        for (const line of orders) {
-          if (line.type === 1 && line.m === material && line.d === day) {
-            const net = Math.max(0, line.q - consumed);
-            consumed = Math.max(0, consumed - line.q);
-            needs.push({ m: material, d: day, q: net, kind: "Forecast", id: line.id });
-          }
-        }
+      for (const line of forecastLines(orders, sales, material, mat, firstDay)) {
+        needs.push({ m: material, ...line, kind: "Forecast" });
       }
     });
     for (const sale of sales) {
