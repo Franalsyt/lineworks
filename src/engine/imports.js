@@ -387,8 +387,8 @@ export function checkRows(kind, table, mapping, { start, count, lines, fixedSale
         }
         if (text.lot) {
           value.lot = text.lot.toUpperCase();
-          if (!["EX", "FX"].includes(value.lot)) {
-            reject("Lot sizing must be EX or FX: " + text.lot);
+          if (!["EX", "FX", "WB", "MB"].includes(value.lot)) {
+            reject("Lot sizing must be EX, FX, WB or MB: " + text.lot);
           }
         }
         if (text.size) {

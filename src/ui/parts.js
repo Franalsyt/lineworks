@@ -23,7 +23,19 @@ export const HINTS = {
   ],
   lot: [
     "Lot sizing",
-    "EX covers the exact shortfall. FX rounds up to whole fixed lots and creates a separate order for each. More batches mean more setups.",
+    "EX covers the exact shortfall of each day. FX rounds up to whole fixed lots and creates a separate order for each. WB makes one order for all needs of a calendar week, MB one for the whole month; both are due on the first day of need. Fewer orders mean fewer setups and more stock.",
+  ],
+  limits: [
+    "Smallest, largest, rounding",
+    "An order is rounded up to a multiple of the rounding value, for example a full pallet. It is never smaller than the smallest lot. A need above the largest lot becomes several orders. 0 means no limit. With a quota the lot is split between the suppliers after rounding.",
+  ],
+  early: [
+    "Safety time",
+    "Supplies are planned this many workdays before they are needed. It protects against lateness, safety stock against larger needs. Orders also start sooner, so stock rises.",
+  ],
+  fence: [
+    "Planning time fence",
+    "For this many workdays from today, a replan leaves open proposals as they are and adds none. What is missing there is planned for the first day after the fence. The near plan stays calm, but a new need inside the fence is met late. A run from day 1 still plans every day freely.",
   ],
   window: [
     "Forecast consumption",
@@ -74,6 +86,8 @@ export const field = (label, control, hint = "", unit = "") =>
 
 export const readValue = (path) =>
   path.startsWith("edit.") ? readPath({ edit: state.editing }, path) : readPath(state.draft, path);
+/** Settings that a material does not have are 0. */
+const numberAt = (path) => readValue(path) ?? 0;
 
 export const selectField = (label, path, labels, hint = "", values = null) =>
   field(
@@ -85,7 +99,7 @@ export const selectField = (label, path, labels, hint = "", values = null) =>
 export const numberField = (label, path, unit = "", step = 1, min = 0, max = 99999, hint = "", jump = step) =>
   field(
     label,
-    `<div class="stepper">${button("step:" + path + ":-" + jump, ICONS.Minus, "", "Decrease " + label)}<input type="number" aria-label="${label}" data-key="${path}" min="${min}" max="${max}" step="${step}" value="${readValue(path)}">${button("step:" + path + ":" + jump, ICONS.Plus, "", "Increase " + label)}</div>`,
+    `<div class="stepper">${button("step:" + path + ":-" + jump, ICONS.Minus, "", "Decrease " + label)}<input type="number" aria-label="${label}" data-key="${path}" min="${min}" max="${max}" step="${step}" value="${numberAt(path)}">${button("step:" + path + ":" + jump, ICONS.Plus, "", "Increase " + label)}</div>`,
     hint,
     unit,
   );

@@ -266,7 +266,7 @@ export function scenarioDialog() {
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the bottle supplier misses whole weeks"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty bottles arrive five days late", "Shorter shifts and a filler shutdown", "Orange and lemon share bottles and lines", "Five people, one cleaning unit, four lines", "Blend waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the bottle supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +

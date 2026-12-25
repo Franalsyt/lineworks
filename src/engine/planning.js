@@ -22,6 +22,41 @@ export function bufferZones({ buffer, vendors, usePIR, lead, lot, size }) {
   };
 }
 
+const isWorkday = (day) => ((day % 7) + 7) % 7 < 5;
+
+/**
+ * The first day the time fence of a material does not protect: `fence` workdays from `today` on. Within the
+ * fence a replan leaves proposals as they are and adds none; what is missing there is planned on this day.
+ */
+export function fenceEnd({ fence = 0, mrp }, today) {
+  let day = today;
+  for (let left = mrp === "PD" ? fence : 0; left > 0; day++) {
+    left -= isWorkday(day) ? 1 : 0;
+  }
+  return day;
+}
+
+/** The last day a lot of this procedure covers when it is first needed on `day`: a week, the month or the day. */
+const periodEnd = ({ lot }, day) => (lot === "WB" ? day - (day % 7) + 6 : lot === "MB" ? 27 : day);
+
+/**
+ * A need in lots: rounded up to the rounding value, none below the smallest and none above the largest lot.
+ * Fixed lots and the master schedule have their own quantities. Without limits it is one lot.
+ */
+export function lotSizes({ lot, mrp, size, least = 0, most = 0, round = 0 }, qty) {
+  if (lot === "FX") {
+    return times(Math.max(1, Math.ceil(qty / size - 1e-10)), () => size);
+  }
+  if (mrp === "M0" || !(least || most || round)) {
+    return [round6(qty)];
+  }
+  const up = (n) => (round ? Math.ceil(n / round - EPS) * round : n);
+  const largest = most ? (round ? Math.floor(most / round + EPS) * round : most) : Infinity;
+  const whole = largest < Infinity ? Math.max(0, Math.ceil(qty / largest - EPS) - 1) : 0;
+  const rest = round6(Math.min(largest, Math.max(up(least), up(whole ? qty - whole * largest : qty))));
+  return [...times(whole, () => largest), rest];
+}
+
 /** A first value for `use`: what the opening plan needs of a material per day, with one decimal. */
 export function averageUse(config, material) {
   const { gross } = createPlanner(clone(config));
@@ -298,18 +333,45 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
       return;
     }
-    const lots = mat.lot === "FX" ? Math.max(1, Math.ceil(qty / mat.size - 1e-10)) : 1;
-    if (plan.length + lots > 2500) {
-      throw Error("Over 2,500 proposals. Increase the fixed lot or reduce demand.");
+    const largest = mat.lot === "FX" ? mat.size : mat.most || Infinity;
+    if (plan.length + Math.max(1, Math.ceil(qty / largest - 1e-10)) > 2500) {
+      throw Error("Over 2,500 proposals. Increase the lot size or reduce demand.");
     }
-    for (let k = 0; k < lots; k++) {
-      const lotQty = mat.lot === "FX" ? mat.size : round6(qty);
+    for (const lotQty of lotSizes(mat, qty)) {
       if (mat.source === "F" || (mat.source === "X" && mat.buy)) {
         planPurchase(material, day, lotQty, earliest, why);
       } else {
         planJob(material, day, lotQty, "Planned order", false, earliest, why);
       }
     }
+  }
+  /**
+   * The needs of a material per day as MRP nets them: with a safety time they count some workdays sooner, so
+   * that supplies come before they are needed.
+   */
+  function neededBy(material) {
+    const { early = 0 } = mats[material];
+    if (!early) {
+      return gross[material];
+    }
+    const needs = times(28);
+    gross[material].forEach((qty, day) => {
+      needs[Math.max(Math.min(day, origin), workdaysBefore(day, early))] += qty;
+    });
+    return needs.map(round6);
+  }
+  /**
+   * What to order for a shortage of `short` on `day`: with weekly or monthly lots all that will be short by
+   * the end of the period. change(day) is by how much the balance moves on a later day.
+   */
+  function shortInPeriod(mat, day, short, change) {
+    let most = short;
+    let now = short;
+    for (let next = day + 1; next <= periodEnd(mat, day); next++) {
+      now = round6(now - change(next));
+      most = Math.max(most, now);
+    }
+    return most;
   }
   // ---- Master schedule: the player sets how much to make each week ----
   const byWeeks = (material) => mats[material].mrp === "M0";
@@ -480,20 +542,25 @@ export function createPlanner(config, { numbered = false } = {}) {
       coverWeeks(material, 0);
     }
     let balance = mat.stock;
+    const needs = neededBy(material);
+    const change = (day) => supply[material][day] - needs[day];
     for (let day = 0; day < 28; day++) {
-      balance = round6(balance + supply[material][day] - gross[material][day]);
+      balance = round6(balance + supply[material][day] - needs[day]);
       if (mat.mrp === "PD" && balance < mat.ss - 1e-7) {
         const before = supply[material][day];
         coverShortage(
           material,
           day,
-          mat.ss - balance,
+          shortInPeriod(mat, day, mat.ss - balance, change),
           0,
           "Net need " + formatNumber(mat.ss - balance) + " on " + dayCode(day),
         );
         balance = round6(balance + supply[material][day] - before);
       }
       projected[material][day] = balance;
+    }
+    if (mat.early) {
+      projectOne(material, mat.stock, 0); // on the days of the needs themselves
     }
   });
   // ---- From proposal to commitment ----
@@ -829,15 +896,15 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
   const openQty = (order) => (order.finish == null ? round6(order.q - (order.posted || 0)) : 0);
   let start = { day: 0, stock: mats.map((mat) => mat.stock) };
+  function projectOne(material, balance, from) {
+    for (let day = from; day < 28; day++) {
+      balance = round6(balance + supply[material][day] - gross[material][day]);
+      projected[material][day] = balance;
+    }
+  }
   /** Planned balance: from the last plan's starting stock, with all needs and supplies since. */
   function project() {
-    mats.forEach((_, material) => {
-      let balance = start.stock[material];
-      for (let day = start.day; day < 28; day++) {
-        balance = round6(balance + supply[material][day] - gross[material][day]);
-        projected[material][day] = balance;
-      }
-    });
+    mats.forEach((_, material) => projectOne(material, start.stock[material], start.day));
   }
   /**
    * Plans again from now. Kept: everything placed, everything fixed, stock on hand and work in
@@ -862,6 +929,10 @@ export function createPlanner(config, { numbered = false } = {}) {
     const renew = ({ m, d }) => (reorderDay[m] = Math.min(reorderDay[m] ?? today, d));
     for (const record of book) {
       if (record.dropped == null && record.placed == null && !record.order.fixed) {
+        const { m, d, invalid } = record.order;
+        if (!invalid && d >= today && d < fenceEnd((next ?? { mats }).mats[m], today)) {
+          continue; // the time fence protects it
+        }
         if (byLevel(mats[record.order.m])) {
           if (unchanged[record.order.m]) {
             continue;
@@ -951,6 +1022,8 @@ export function createPlanner(config, { numbered = false } = {}) {
         coverWeeks(material, today);
         return;
       }
+      const fence = fenceEnd(mat, today);
+      const needs = neededBy(material);
       const skipped = times(28);
       for (const [entry, qty] of declinedParts(material)) {
         skipped[entry.d] += qty;
@@ -965,14 +1038,18 @@ export function createPlanner(config, { numbered = false } = {}) {
           balance -= lateNeed[material][day];
           counted -= lateNeed[material][day];
         } else {
-          balance += supply[material][day] - gross[material][day] - (day === today ? counted : 0);
+          balance += supply[material][day] - needs[day] - (day === today ? counted : 0);
         }
         balance = round6(balance);
         const floor = day < today ? 0 : mat.ss; // safety stock is refilled from today on
-        if (balance < floor - 1e-7) {
+        if (balance < floor - 1e-7 && (day >= fence || fence === today)) {
           const before = supply[material][bucket];
           const text = "Net need " + formatNumber(floor - balance) + " on " + dayCode(day);
-          coverShortage(material, day, floor - balance, today, text);
+          const short =
+            day < today
+              ? floor - balance
+              : shortInPeriod(mat, day, floor - balance, (k) => supply[material][k] - needs[k] + skipped[k]);
+          coverShortage(material, day, short, today, text);
           const added = round6(supply[material][bucket] - before);
           balance = round6(balance + added);
           if (day < today) {

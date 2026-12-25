@@ -7,7 +7,7 @@ import {
   SCENARIO_NAMES,
 } from "../engine/catalog.js";
 import { IMPORT_KINDS } from "../engine/imports.js";
-import { prepareConfig } from "../engine/prepare.js";
+import { lotProblem, prepareConfig } from "../engine/prepare.js";
 import { sum } from "../engine/util.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
@@ -18,6 +18,8 @@ const WORDS = [
   "M0",
   "EX",
   "FX",
+  "WB",
+  "MB",
   "F",
   "X",
   "E",
@@ -456,7 +458,10 @@ export function checkConfig(config) {
     );
     assertValid([mat.stock, mat.quality, mat.ss, mat.rop, mat.lead, mat.make].every(isAmount));
     assertValid(isAmount(mat.size) && mat.size >= 1);
-    assertValid(["PD", "VB", "DD", "M0"].includes(mat.mrp) && ["EX", "FX"].includes(mat.lot));
+    assertValid(["PD", "VB", "DD", "M0"].includes(mat.mrp) && ["EX", "FX", "WB", "MB"].includes(mat.lot));
+    const { least = 0, most = 0, round = 0, early = 0, fence = 0 } = mat;
+    assertValid([least, most, round].every((n) => whole(n, 0, 99999)) && !lotProblem(mat));
+    assertValid(whole(early, 0, 10) && whole(fence, 0, 20));
     checkBuffer(mat, material);
     mat.vendors.forEach((vendor) => {
       assertValid([vendor.price, vendor.lead, vendor.delay, vendor.from, vendor.to].every(isAmount));
