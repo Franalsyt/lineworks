@@ -51,6 +51,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/trace.js` | Follows a batch of bulk to vials, packs and customer orders |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/reservations.js` | Stock set aside by hand, and its issue |
+| `src/engine/partscheck.js`, `src/ui/missing.js` | The availability check of components for released orders, and the missing parts list |
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for the antibiotic alone, eleven with the vitamin |
 | `src/floor/` | The 3D plant. It only draws what the engine reports. `boards.js` decides which order cards stand on the boards and their colour. `motion.js` turns engine events into the movements of the robot, the forklift and the workers. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
 | `src/ui/` | Planning desk, timeline, reports, dialogs. Shared values live in `state.js`. |
@@ -100,7 +101,8 @@ Known limits:
 - An order rounded up under a quota is split after rounding, so the two parts need not be full pallets.
 - The time fence protects from a replan only. The first plan, on day 1, is made freely; SAP would also keep the fence empty then. It works with demand planning (PD). The master schedule has its own frozen week.
 - In ten futures of "Plan the month", a safety time of 2 workdays on the empty vials gave 92.5% on time instead of 85.7%, a time fence of 5 workdays on all materials 81.3% with 82 changed proposals instead of 143. Weekly lots for the packs gave 66.6%, probably because the packs of a whole week are then due at once.
-- The availability check counts every open proposal as if it will come on its due day, and packs in the plant, not at the customer. It reserves nothing.
+- The availability check of a customer order counts every open proposal as if it will come on its due day, and packs in the plant, not at the customer. It reserves nothing.
+- The availability check of components counts stock, bulk in its test and orders that are placed or released, each on its planned day. It only informs: an order is released with missing parts too, and a line takes what lies in stock.
 - The SAP documents are written from a finished run. Confirmations and material documents are one a day for each order and material; supplier invoices are written from the goods receipt.
 - The books keep the standard prices of day 1 for the whole month. An order is settled when it is complete; SAP does it at the end of the month. Nobody pays, so what is owed only grows, and returned packs get no credit memo. The account numbers are made up.
 - The bill in the Schedule view and the books count differently on purpose. The bill counts opening stock that was made here as free, and an order for packs without its vials; the books value both at the standard price.

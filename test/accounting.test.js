@@ -162,12 +162,12 @@ test("what differs from the standard price of a bought vial is a price differenc
 test("an order that is complete carries nothing any more, and the open ones are work in process", () => {
   for (const { scene, run } of plants) {
     const docs = documents(run, END);
-    const status = new Map(docs.filter(({ type }) => type === "mo").map((doc) => [doc.order, doc.status]));
+    const isDone = new Map(docs.filter(({ type }) => type === "mo").map((doc) => [doc.order, doc.isDone]));
     let open = 0;
     let settled = 0;
     for (const { order, materials, activities, credit, settled: moved } of orderCosts(docs)) {
       const rest = materials + activities - credit;
-      if (/ DLV| TECO/.test(status.get(order))) {
+      if (isDone.get(order)) {
         near(moved, rest, `scene ${scene}, order ${order}`);
         settled += moved;
       } else {

@@ -19,6 +19,7 @@ import { checkWeeks } from "../engine/master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, fieldsEl, keepFocus, options } from "./dom.js";
 import { customerName } from "./customers.js";
+import { missingIfReleased } from "./missing.js";
 import {
   DAY,
   DAY_LABELS,
@@ -948,12 +949,16 @@ export function proposalList() {
   const open = openProposals();
   const mine = open.filter(isManual);
   const due = mine.filter((order) => (order.release ?? order.d) <= today);
+  const missing = missingIfReleased(due);
   const rows = (orders) =>
     orders
       .slice(0, 60)
       .map((order) => {
         const release = order.release ?? order.d;
-        const detail = `${MATERIAL_NAMES[order.m]} · for ${demandSummary(order)}`;
+        const lacks = missing.get(order.id);
+        const detail =
+          `${MATERIAL_NAMES[order.m]} · for ${demandSummary(order)}` +
+          (lacks ? `<span class="lacks">Missing ${lacks}</span>` : "");
         const when = (order.ops ? "Release " : "Place ") + dayCode(release);
         return (
           '<div class="incident">' +

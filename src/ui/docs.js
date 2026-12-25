@@ -17,7 +17,7 @@ import { dayCode, euros } from "../engine/util.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { button } from "./dom.js";
 import { oneDecimal, shortTime, quantity } from "./format.js";
-import { amountTable, note, pane, sheet, statRow, table, tableRow, totalRow } from "./parts.js";
+import { amountTable, note, pane, sheet, statRow, table, tableRow, totalRow, under } from "./parts.js";
 import { state } from "./state.js";
 
 const SHOWN = 25;
@@ -51,8 +51,8 @@ UNITS_OF.st = UNITS_OF.po;
 const amount = ({ q, m }) => quantity(m, Math.round(q * 10) / 10);
 export const documentLink = (doc) => button("doc:" + doc.no, doc.no, "link");
 
-/** True once an order has delivered everything, or was closed early: then it is settled. */
-export const isComplete = ({ status }) => / DLV| TECO/.test(status);
+/** True once an order has delivered everything, or was closed early and its last unit is done: then it is settled. */
+export const isComplete = ({ isDone }) => isDone;
 
 /** What a line of a journal entry is for: an order, a cost center or a material. */
 export function lineObject({ order, center, m, q }) {
@@ -170,6 +170,7 @@ export function documentDialog(no) {
       : '<p class="small">Nothing.</p>') +
     (list.length > 12 ? note(`${list.length - 12} more.`) : "");
   const isDemand = ["so", "dl", "bl"].includes(doc.type) || doc.movement === "601";
+  const isChecked = doc.items?.[0]?.confirmed != null; // what is reserved by hand is not
   openDialog(
     `${type.name} ${doc.no}`,
     pane(
@@ -201,10 +202,15 @@ export function documentDialog(no) {
       (doc.type === "mo" ? costPart(doc) : "") +
       (doc.items
         ? "<h3>Components</h3>" +
-          table(
-            ["Material", "Storage location", "Needed", "Withdrawn"],
-            doc.items.map(({ m, q, sloc, withdrawn }) =>
-              tableRow([MATERIAL_NAMES[m], sloc, amount({ m, q }), amount({ m, q: withdrawn })]),
+          amountTable(
+            ["Material", "Needed", ...(isChecked ? ["Confirmed"] : []), "Withdrawn"],
+            doc.items.map(({ m, q, sloc, confirmed, withdrawn }) =>
+              tableRow([
+                under(MATERIAL_NAMES[m], sloc),
+                amount({ m, q }),
+                ...(isChecked ? [amount({ m, q: confirmed })] : []),
+                amount({ m, q: withdrawn }),
+              ]),
             ),
           )
         : "") +

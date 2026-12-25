@@ -2,6 +2,8 @@
 // Read from a finished run; nothing here steers the plant.
 import { journal } from "./accounting.js";
 import { OWN_USE, PLANT, locationOf } from "./organisation.js";
+import { partsCheck, shortOf } from "./partscheck.js";
+import { quantityAt } from "./prepare.js";
 import { manualIssues } from "./reservations.js";
 import { minus, salesAt, sum } from "./util.js";
 
@@ -69,19 +71,21 @@ const BOUGHT = new Set(["Purchase req.", "Purchase order", "Shipping notice", "S
 const INSPECTED = { Released: "Accepted", Scrapped: "Rejected, scrapped", Rework: "Rejected, rework" };
 
 /**
- * The status line of a process order, which SAP builds up: released, confirmed, delivered, and closed
- * early (TECO). The game releases an order as it creates it, and books its receipt with the confirmation.
+ * The status line of a process order, which SAP builds up: released, or closed early (TECO), confirmed, goods
+ * moved, components checked, delivered. The game releases an order as it creates it, and books its receipt
+ * with the confirmation. `parts` is what the availability check says, none once the order is finished.
  */
-function orderStatuses({ finishAt, closedFrom }, stocked, time) {
-  const isDone = finishAt != null && finishAt <= time;
-  const isClosed = isDone && closedFrom != null;
+function orderStatuses({ closedAt }, isDone, stocked, hasIssues, parts, time) {
+  const isClosed = closedAt <= time;
   const isFull = isDone && !isClosed;
   const some = stocked > 0;
+  const isCommitted = isFull || parts?.every((item) => !shortOf(item));
   return [
-    "REL",
+    isClosed ? "TECO" : "REL",
     isFull ? "CNF" : some ? "PCNF" : "",
+    hasIssues || some ? "GMPS" : "",
+    isClosed ? "" : isCommitted ? "MACM" : "MSPT",
     isFull ? "DLV" : some ? "PDLV" : "",
-    isClosed ? "TECO" : "",
   ]
     .filter(Boolean)
     .join(" ");
@@ -141,7 +145,8 @@ function withdrawal(items) {
  * { no, type, t, m, q, status, from, to, ref, order?, movement?, amount?, version?, center?, lines? }. from and to
  * hold the numbers of the documents before and after. ref is what the game calls the thing: an order or a sales
  * order; order is the id of that order. version is the production version of an order, center the cost center that
- * takes the goods, and lines what a journal entry posts, see accounting.js.
+ * takes the goods, and lines what a journal entry posts, see accounting.js. isDone tells of a process order that
+ * nothing more will come from.
  */
 export function documents(run, time) {
   const list = [];
@@ -193,9 +198,9 @@ export function documents(run, time) {
     (order) => order.made <= time && !(order.dropped != null && order.dropped <= time) && !order.invalid,
   );
   for (const order of exists) {
-    const { id, m, q, d, no, ops, kind, placed, made, fixed, finishAt, version = 0 } = order;
+    const { id, m, d, no, ops, kind, placed, made, fixed, finishAt, version = 0 } = order;
     const isFirm = placed != null && placed <= time;
-    const base = { m, q, d, ref: no, order: id };
+    const base = { m, q: quantityAt(order, time), d, ref: no, order: id };
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
       // Converting a planned order deletes it: the process order only keeps its number.
@@ -238,9 +243,10 @@ export function documents(run, time) {
   // ---- What happened: confirmations and material documents, one a day for each order and material ----
   const reservation = new Map(); // order id
   for (const [id, order] of firm) {
-    const { bom, placed } = orderOf(id);
+    const { bom, placed, q: now } = orderOf(id);
     if (order.type === "mo" && bom.length) {
-      const items = bom.map(({ m, q }) => ({ m, q, sloc: locationOf(m), withdrawn: 0 }));
+      const share = order.q / now; // of what an order closed early later on was planned for
+      const items = bom.map(({ m, q }) => ({ m, q: q * share, sloc: locationOf(m), withdrawn: 0 }));
       reservation.set(id, make("rs", { t: placed, m: order.m, q: order.q, ref: order.ref, items }, [order]));
     }
   }
@@ -337,16 +343,18 @@ export function documents(run, time) {
     const [lot, day] = key.split("|").map(Number);
     link(done, ...(issues.get(lot) ?? []).filter(({ t }) => t < (day + 1) * DAY)); // what went into it
   }
+  const checks = partsCheck(run, time);
   for (const [id, order] of firm) {
     if (order.type === "mo") {
-      order.status = orderStatuses(
-        orderOf(id),
-        sum(receipts.get(id) ?? [], ({ q }) => q),
-        time,
-      );
+      const stocked = sum(receipts.get(id) ?? [], ({ q }) => q);
+      const { finishAt } = orderOf(id);
+      order.isDone = finishAt != null && finishAt <= time;
+      order.status = orderStatuses(orderOf(id), order.isDone, stocked, issues.has(id), checks.get(id), time);
     }
   }
   for (const [id, needs] of reservation) {
+    const parts = checks.get(id);
+    needs.items.forEach((item, k) => (item.confirmed = parts ? parts[k].confirmed : item.withdrawn));
     // Technical completion deletes what is still reserved.
     needs.status = firm.get(id).status.includes("TECO") ? "Deleted at TECO" : withdrawal(needs.items);
   }

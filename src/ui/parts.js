@@ -181,6 +181,9 @@ export const totalRow = (...cells) =>
     "total",
   );
 
+/** A cell of such a table with a second line in small letters. */
+export const under = (text, small) => `${text}<small>${small}</small>`;
+
 /** Amounts to the right, the first column to the left; with "entries" the second one too. */
 export const amountTable = (headings, rows, empty, className = "") =>
   `<div class="amounts ${className}">${table(headings, rows, empty)}</div>`;

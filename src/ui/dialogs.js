@@ -2,7 +2,7 @@ import { batchPane } from "./batches.js";
 import { costPane } from "./costs.js";
 import { checkText } from "./promise.js";
 import { saleDialog, saleLink } from "./sale.js";
-import { orderStatus } from "../engine/prepare.js";
+import { orderStatus, quantityAt } from "../engine/prepare.js";
 import {
   CUSTOMER_NAMES,
   ELEMENT_NAMES,
@@ -13,7 +13,7 @@ import {
   UNITS,
   versionText,
 } from "../engine/catalog.js";
-import { dayCode, formatNumber, gapSince, sum } from "../engine/util.js";
+import { dayCode, formatNumber, gapSince, round6, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
 import { button, byId, chip, dialogEl, iconButton } from "./dom.js";
 import {
@@ -63,6 +63,7 @@ import {
 } from "./parts.js";
 import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
 import { elementName, lateText, madeSoFar } from "./progress.js";
+import { missingIfReleased, missingNow } from "./missing.js";
 import { renderDesk } from "./desk.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 
@@ -442,6 +443,22 @@ function demandPane(order) {
   );
 }
 
+/** What the availability check says of the components of an order: released, or one that you may release now. */
+function partsText(order, isMine) {
+  if (isMine) {
+    const missing = missingIfReleased([order]).get(order.id);
+    return missing
+      ? `<p class="blocked-text">If you release it now, this is missing: ${missing}.</p>`
+      : note("If you release it now, all components are confirmed.");
+  }
+  const missing = missingNow(order);
+  return missing
+    ? `<p class="blocked-text">Missing: ${missing}.</p>`
+    : missing == null
+      ? ""
+      : note("All components are confirmed: in stock, or on order for the start day.");
+}
+
 /** The status of an order in the words of the floor, with what holds it up. */
 function statusText(order, status) {
   if (!status) {
@@ -480,7 +497,8 @@ export function orderDialog(no) {
   const late = lateText(order, time, !!state.config.world);
   const done = order.finishAt != null && order.finishAt <= time;
   const placed = order.placed != null && order.placed <= time;
-  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + quantity(order.m, order.q) + "</p>";
+  const planned = quantityAt(order, time);
+  let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + quantity(order.m, planned) + "</p>";
   html += late ? '<p class="blocked-text">' + late + "</p>" : "";
   const gap = order.ops || done ? null : gapSince(state.run, order.m, order.vendor ?? 0, time);
   if (gap != null) {
@@ -494,7 +512,7 @@ export function orderDialog(no) {
       (placed
         ? statRow(
             order.ops ? "Made so far" : "Arrived so far",
-            formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(order.q) + unit,
+            formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(planned) + unit,
           ) +
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
         : ""),
@@ -533,11 +551,16 @@ export function orderDialog(no) {
         .map((item) =>
           button(
             "ledger:" + item.m,
-            "<span>" + MATERIAL_NAMES[item.m] + "</span><span>" + quantity(item.m, item.q) + "</span>",
+            "<span>" +
+              MATERIAL_NAMES[item.m] +
+              "</span><span>" +
+              quantity(item.m, round6((item.q * planned) / order.q)) +
+              "</span>",
             "listitem",
           ),
         )
         .join("") +
+      (order.invalid ? "" : partsText(order, isOpen && isManual(order))) +
       note(
         "Component issue · " +
           (order.start == null || (world && !started) ? "Pending" : dayCode(order.start)),
@@ -561,7 +584,7 @@ export function orderDialog(no) {
   if (order.invalid) {
     html += note("Review the selected production version or supplier validity.");
   }
-  if (order.closedFrom && order.closedFrom !== order.q) {
+  if (order.closedAt <= time) {
     html += note("Closed early. It was planned for " + quantity(order.m, order.closedFrom) + ".");
   }
   if (["Running", "Put aside"].includes(status) && order.ops.length === 1 && !isClosed(order)) {
