@@ -656,6 +656,10 @@ export function renderReport() {
   open.forEach((id) => byId(id) && (byId(id).open = true));
   reportEl.scrollTop = scroll;
   reportEl.querySelectorAll(".scroll").forEach((table, k) => (table.scrollLeft = offsets[k] || 0));
+  const traced = byId("traced");
+  if (traced) {
+    traced.scrollLeft = (traced.scrollWidth - traced.clientWidth) / 2; // the figure stands in the middle
+  }
 }
 
 let places = []; // how far each view was scrolled when the player left it
