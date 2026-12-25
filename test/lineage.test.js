@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
-import { NODES, figures, layout } from "../src/ui/lineage.js";
+import { NODES, WIDTH, figures, layout, links } from "../src/ui/lineage.js";
 
 const plants = [0, 8, 9].map((scene) => {
   const config = prepareConfig(createScenario(scene));
@@ -44,14 +44,40 @@ test("cards never overlap, pipes run downwards, and a fold can be opened", () =>
       }
       for (const { cards, pipes, width } of [graph, layout(plant, figure, 99)]) {
         for (const a of cards) {
-          assert.ok(a.x >= 0 && a.x + 164 <= width, figure);
-          assert.ok(!cards.some((b) => b !== a && b.y === a.y && Math.abs(a.x - b.x) < 164), figure);
+          assert.ok(a.x >= 0 && a.x + WIDTH <= width, figure);
+          assert.ok(!cards.some((b) => b !== a && b.y === a.y && Math.abs(a.x - b.x) < WIDTH), figure);
         }
         const level = Object.fromEntries(cards.map((card) => [card.id, card.level]));
         assert.ok(
           pipes.every(({ from, to }) => level[from] < level[to]),
           figure,
         );
+      }
+    }
+  }
+});
+
+test("a card's path holds all it is made of and all it goes into", () => {
+  const [, plant] = plants;
+  const shown = layout(plant, "service", 99).cards.map(({ id }) => id);
+  const { up, down, path } = links(plant, shown, "mrp");
+  assert.deepEqual(up, ["demand", "stock", "rules", "recipes"]);
+  assert.deepEqual(down.sort(), ["jobs", "purchases"]);
+  for (const id of ["sales", "forecast", "jobs", "made", "delivered", "service"]) {
+    assert.ok(path.has(id), id);
+  }
+  assert.ok(!path.has("suppliers") && !path.has("lines"));
+});
+
+test("a long pipe passes between the cards, never through one", () => {
+  for (const plant of plants) {
+    for (const figure of figures(plant)) {
+      const { cards, pipes } = layout(plant, figure, 99);
+      for (const { d, from, to } of pipes) {
+        for (const [, x, y] of d.matchAll(/L([\d.]+) ([\d.]+)/g)) {
+          const crossed = cards.find((card) => card.y + 52 === Number(y) && card.x < x && x < card.x + WIDTH);
+          assert.equal(crossed, undefined, `${figure}: ${from} to ${to} runs through ${crossed?.id}`);
+        }
       }
     }
   }

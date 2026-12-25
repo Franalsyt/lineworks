@@ -4,7 +4,7 @@ import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catal
 import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
-import { NODES, figures, layout } from "./lineage.js";
+import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
 import { DAY, money, percent, timestamp } from "./format.js";
 import { daySelect, note, pageHeading, sheet, table, tableRow } from "./parts.js";
@@ -64,30 +64,37 @@ function traceSheet() {
   const { cards, pipes, width, height, total } = layout(plant, figure, trace.steps, trace.open);
   const picked = cards.some(({ id }) => id === trace.node) ? trace.node : figure;
   const node = NODES[picked];
+  const everything = layout(plant, figure, 99).cards.map(({ id }) => id);
+  const { up, down, path } = links(plant, everything, picked);
   const replay = trace.replay;
   trace.replay = false;
   const lines = pipes
     .map(
       ({ from, to, d, level }) =>
-        `<path d="${d}" style="--k:${level}" class="${NODES[from].kind === "You set" ? "set" : ""}${from === picked || to === picked ? " hot" : ""}"/>`,
+        `<path d="${d}" style="--k:${level}" class="${NODES[from].kind === "You set" ? "set" : ""}${path.has(from) && path.has(to) ? (picked === figure ? "" : " hot") : " off"}"/>`,
     )
     .join("");
   const boxes = cards
     .map(({ id, x, y, level, hidden }) => {
       const { kind, name, value } = NODES[id];
       const tone = id === figure ? " figure" : kind === "You set" ? " set" : "";
+      const mark = (id === picked ? " picked" : "") + (path.has(id) ? "" : " off");
       return (
         `<div class="trace" style="left:${x}px;top:${y}px;--k:${level}">` +
-        button(
-          "traceNode:" + id,
-          `<small>${kind}</small><span>${name}</span><b>${value(plant)}</b>`,
-          "gnode" + tone + (id === picked ? " picked" : ""),
-        ) +
+        button("traceNode:" + id, `<span>${name}</span><b>${value(plant)}</b>`, "gnode" + tone + mark) +
         (hidden ? button("traceOpen:" + id, `▲ +${hidden}`, "unfold", "Show what feeds " + name) : "") +
         "</div>"
       );
     })
     .join("");
+  const jumps = (title, ids) =>
+    ids.length
+      ? `<h4>${title}</h4><div class="jumps">` +
+        ids
+          .map((id) => button("traceGo:" + id, `${NODES[id].name} <b>${NODES[id].value(plant)}</b>`))
+          .join("") +
+        "</div>"
+      : "";
   return sheet(
     "Where a number comes from",
     '<div class="segments">' +
@@ -95,17 +102,28 @@ function traceSheet() {
         .map((id) => button("traceFigure:" + id, NODES[id].name, id === figure ? "selected" : ""))
         .join("") +
       "</div>" +
-      `<div class="traced" id="traced"><div class="graph${replay ? " replay" : ""}" style="width:${width}px;height:${height}px">` +
+      `<div class="tracing${trace.node ? " open" : ""}"><div class="traced" id="traced"><div class="graph${replay ? " replay" : ""}" style="width:${width}px;height:${height}px">` +
       `<svg width="${width}" height="${height}" aria-hidden="true">${lines}</svg>${boxes}</div></div>` +
-      `<div class="pane" id="tracedNode"><h3>${node.name} · ${node.value(plant)}</h3><p>${node.text}</p>` +
+      `<div class="pane" id="tracedNode">` +
+      button("traceClose", "Close", "link shut") +
+      `<small>${node.kind}</small><h3>${node.name}</h3><p class="big">${node.value(plant)}</p><p>${node.text}</p>` +
       (node.expr ? `<p><b>Calculation:</b> ${node.expr}</p>` : "") +
-      button(node.go, node.kind === "You set" ? "Change it" : "Show it", "link") +
-      "</div>" +
-      note("Dashed pipes start at something you set. The figures are for the whole 28 days."),
+      button(node.go, node.kind === "You set" ? "Change it" : "Show it", "secondary wide") +
+      jumps("Fed by", up) +
+      jumps("Goes into", down) +
+      "</div></div>" +
+      note("Dashed cards are yours to set, the dark one is the result. Totals are for the whole 28 days."),
     (cards.length < total ? button("traceAll", "Unfold all", "secondary") : "") +
       button("traceReplay", "Replay the flow", "secondary"),
   );
 }
+
+const days = () =>
+  '<div class="row days">' +
+  iconButton("prev", "ChevronLeft", "Day before") +
+  daySelect() +
+  iconButton("next", "ChevronRight", "Day after") +
+  "</div>";
 
 function pathSheet() {
   const { mats, orders, shifts } = state.config;
@@ -190,11 +208,6 @@ function pathSheet() {
       note(
         "Select a box to open its place. Move the clock and the numbers follow; steps 1 to 4 count up to it.",
       ),
-    '<div class="row days">' +
-      iconButton("prev", "ChevronLeft", "Day before") +
-      daySelect() +
-      iconButton("next", "ChevronRight", "Day after") +
-      "</div>",
   );
 }
 
@@ -214,7 +227,7 @@ function chainSheet() {
   const sales = salesAt(state.run, state.time).toSorted((a, b) => a.d - b.d);
   const sale = chosenSale(sales);
   if (!sale) {
-    return sheet("Follow one customer order", note("No customer order is known at this moment."));
+    return sheet("Follow one customer order", note("No customer order is known at this moment."), days());
   }
   const steps = chainOf(sale, state.run, state.time);
   // An order has the links of the last plan that touched it. After a replan two can name the same demand.
@@ -254,6 +267,7 @@ function chainSheet() {
             ? " Two plans overlap here, so the pack orders add up to more than the customer wants."
             : ""),
       ),
+    days(),
   );
 }
 
@@ -281,8 +295,10 @@ export function flowView() {
     '<div id="trace">' +
     traceSheet() +
     "</div>" +
-    pathSheet() +
     chainSheet() +
+    '<details id="stages"><summary>What the plant has done up to the clock, stage by stage</summary>' +
+    pathSheet() +
+    "</details>" +
     '<div id="dataList">' +
     sheet(
       "Which data is there",

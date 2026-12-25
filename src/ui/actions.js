@@ -514,6 +514,10 @@ export function handleAction(command) {
       Object.assign(trace, { figure: first, steps: 8, open: [], node: null });
     } else if (action === "traceNode") {
       trace.node = first;
+    } else if (action === "traceClose") {
+      trace.node = null;
+    } else if (action === "traceGo") {
+      Object.assign(trace, { node: first, steps: 99 }); // from the details, also into what was folded
     } else if (action === "traceOpen") {
       trace.open.push(first);
     } else if (action === "traceAll") {

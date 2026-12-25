@@ -1307,9 +1307,10 @@ test("the data flow follows the clock and one customer order, and leads to each 
       await app.scene(scene);
     }
     await app.press("view:4");
+    await app.page.evaluate(() => (document.querySelector("#stages").open = true));
     const text = () => app.page.evaluate(() => document.querySelector("#report").innerText);
     const before = await text();
-    assert.match(before, /5 · Result[^]*Follow one customer order[^]*Which data is there/);
+    assert.match(before, /Follow one customer order[^]*5 · Result[^]*Which data is there/);
     for (let k = 0; k < 9; k++) {
       await app.press("next");
     }
@@ -1437,6 +1438,9 @@ test("a number can be traced back, unfolded and replayed", async (t) => {
   await app.page.locator('[data-action="traceNode:mrp"]').click();
   assert.match(await app.page.innerText("#tracedNode"), /bill of material/);
   assert.ok(await app.page.locator("#tracedNode .term").count(), "its words are explained");
+  assert.ok(await app.page.locator("#trace .gnode.off").count(), "what has nothing to do with it fades");
+  await app.page.locator('#tracedNode [data-action="traceGo:demand"]').click();
+  assert.match(await app.page.innerText("#tracedNode"), /Demand to cover/);
   await app.press("traceFigure:spend");
   assert.match(await app.page.innerText("#tracedNode"), /Purchase spend/);
   await app.press("traceReplay");
