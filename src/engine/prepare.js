@@ -3,6 +3,20 @@ import { formatNumber } from "./util.js";
 
 const PREFIXES = ["SO", "FC", "RS", "PO", "PR", "ST", "SN", "PL", "MO", "PC"];
 
+/** What is wrong with the smallest, largest and rounded lot of a material together, or null. */
+export function lotProblem({ least = 0, most = 0, round = 0 }) {
+  if (!most) {
+    return null;
+  }
+  if (round > most) {
+    return "The rounding value is larger than the largest lot.";
+  }
+  const [low, high] = round
+    ? [Math.ceil(least / round) * round, Math.floor(most / round) * round]
+    : [least, most];
+  return low > high ? "The smallest lot, rounded up, is larger than the largest one." : null;
+}
+
 /**
  * Completes a config for runFactory: every demand line and fixed receipt gets a lasting id
  * (SO-1, FC-2, PO-3...), never reused. Changes the config in place and returns it.
@@ -12,6 +26,12 @@ export function prepareConfig(config) {
   config.manual ??= { buy: false, make: false };
   config.lastLine ??= 0;
   const { quality } = config;
+  config.mats.forEach((mat, m) => {
+    const problem = lotProblem(mat);
+    if (problem) {
+      throw Error(MATERIALS[m].name + ": " + problem);
+    }
+  });
   if (quality && quality.least > quality.most) {
     throw Error("The smallest batch is larger than the largest one.");
   }

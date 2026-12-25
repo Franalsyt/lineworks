@@ -148,6 +148,9 @@ export function applyField(path, value) {
     }
     writeDraft(path, value);
     const mat = state.draft.mats[state.material];
+    if (path.endsWith(".mrp") && value !== "PD" && ["WB", "MB"].includes(mat.lot)) {
+      mat.lot = "EX"; // lots per week or month need the demand of the days ahead
+    }
     if (path.endsWith(".mrp") && value === "DD") {
       startBuffer(mat);
     }

@@ -102,6 +102,8 @@ const MRP = { PD: "Demand", VB: "Reorder point", DD: "Buffer", M0: "Weekly quant
 const yes = (value) => (value ? "yes" : "no");
 const list = (values) => (values ? values.map(formatNumber).join(" / ") : "none");
 
+const hasLimits = ({ lot, mrp }) => lot !== "FX" && mrp !== "M0";
+
 /** What a planner sets per material: the name on the screen, its value as a text, and when it is used. */
 const SETTINGS = [
   ["", ({ mrp }) => MRP[mrp]],
@@ -112,7 +114,12 @@ const SETTINGS = [
   ["reorder point", ({ rop }) => formatNumber(rop), ({ mrp }) => mrp === "VB"],
   ["weekly quantities", ({ weeks }) => list(weeks), ({ mrp }) => mrp === "M0"],
   ["safety stock", ({ ss }) => formatNumber(ss)],
-  ["lot size", ({ lot }) => (lot === "FX" ? "Fixed" : "Lot-for-lot")],
+  ["lot size", ({ lot }) => ({ EX: "Lot-for-lot", FX: "Fixed", WB: "Weekly", MB: "Monthly" })[lot]],
+  ["smallest lot", ({ least = 0 }) => formatNumber(least), hasLimits],
+  ["largest lot", ({ most = 0 }) => (most ? formatNumber(most) : "none"), hasLimits],
+  ["rounding value", ({ round = 0 }) => formatNumber(round), hasLimits],
+  ["safety time", ({ early = 0 }) => formatNumber(early) + " workdays", ({ mrp }) => mrp === "PD"],
+  ["time fence", ({ fence = 0 }) => formatNumber(fence) + " workdays", ({ mrp }) => mrp === "PD"],
   ["fixed lot size", ({ size }) => formatNumber(size), ({ lot }) => lot === "FX"],
   ["procurement", ({ source }) => ({ E: "In-house", F: "External", X: "Both" })[source]],
   ["external preferred", ({ buy }) => yes(buy), ({ source }) => source === "X"],

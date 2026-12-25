@@ -252,9 +252,33 @@ export function materialTab() {
   if (mat.mrp === "VB") {
     html += numberField("Reorder point", path + "rop", unit, 1, 1, 99999, "", 50);
   }
-  html += segmentField("Lot size", path + "lot", ["EX · Lot-for-lot", "FX · Fixed"], ["EX", "FX"], "lot");
+  const isDemand = mat.mrp === "PD";
+  const lots = [
+    ["EX", "EX · Lot-for-lot"],
+    ["FX", "FX · Fixed"],
+    ...(isDemand
+      ? [
+          ["WB", "WB · Weekly"],
+          ["MB", "MB · Monthly"],
+        ]
+      : []),
+  ];
+  html += segmentField(
+    "Lot size",
+    path + "lot",
+    lots.map(([, name]) => name),
+    lots.map(([lot]) => lot),
+    "lot",
+  );
   if (mat.lot === "FX") {
     html += numberField("Fixed lot size", path + "size", unit, 1, 1, 99999, "", 10);
+  } else if (mat.mrp !== "M0" && !(state.draft.quality && MATERIALS[state.material].level === 2 && !bought)) {
+    // Blend has its own limits, those of its tank and batches.
+    html +=
+      pair(
+        numberField("Smallest lot", path + "least", unit, 1, 0, 99999, "limits", 10),
+        numberField("Largest lot", path + "most", unit, 1, 0, 99999, "", 10),
+      ) + numberField("Rounding value", path + "round", unit, 1, 0, 99999, "", 10);
   }
   html += selectField(
     "Procurement type",
@@ -271,6 +295,12 @@ export function materialTab() {
   }
   if (!byLevel(mat)) {
     html += numberField("Safety stock", path + "ss", unit, 1, 0, 99999, "ss", 10);
+    if (isDemand) {
+      html += pair(
+        numberField("Safety time", path + "early", "workdays", 1, 0, 10, "early"),
+        numberField("Time fence", path + "fence", "workdays", 1, 0, 20, "fence"),
+      );
+    }
     if (finished) {
       html += pair(
         numberField("Forecast, earlier", path + "back", "days", 1, 0, 27, "window"),

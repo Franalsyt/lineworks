@@ -84,6 +84,9 @@ async function open(t, width = 1440, opening = null) {
 for (const width of [1440, 390]) {
   test(`every scenario, view and tab works at ${width} pixels wide`, async (t) => {
     const app = await open(t, width);
+    await app.press("scenarios");
+    await app.healthy("the list of scenarios");
+    await app.close();
     for (let scene = 0; scene < 10; scene++) {
       await app.scene(scene);
       await app.clock(2, 36000);
@@ -1352,4 +1355,29 @@ test("in Who comes first a new turn changes who is late, and an order has a cust
     ),
   );
   await app.healthy("with an order of the cafés");
+});
+
+test("lot rules, safety time and time fence can be set and lead to a run", async (t) => {
+  const app = await open(t);
+  await app.press("tab:0");
+  await app.press("materials");
+  await app.press("choose:1");
+  await app.press("pick:mats.1.lot:WB");
+  for (const [key, value] of [
+    ["round", "240"],
+    ["early", "1"],
+    ["fence", "3"],
+  ]) {
+    await app.page.fill(`[data-key="mats.1.${key}"]`, value);
+    await app.page.press(`[data-key="mats.1.${key}"]`, "Tab");
+  }
+  await app.press("run");
+  await app.close();
+  const config = (await saved(app)).pool?.find((entry) => entry?.mats?.[1]?.lot === "WB");
+  const { round, early, fence } = config.mats[1];
+  assert.deepEqual([round, early, fence], [240, 1, 3]);
+  await app.press("pick:mats.1.mrp:VB");
+  assert.equal(await app.page.locator('[data-action="pick:mats.1.lot:WB"]').count(), 0);
+  assert.equal(await app.page.locator('[data-key="mats.1.fence"]').count(), 0);
+  await app.healthy("with the lot rules");
 });

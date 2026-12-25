@@ -1,6 +1,6 @@
 import { DISPATCH_RULES, FLAVOURS, LINE_NAMES, MATERIALS, MATERIAL_NAMES } from "./catalog.js";
 import { costs, customerBill } from "./costs.js";
-import { createPlanner } from "./planning.js";
+import { createPlanner, fenceEnd } from "./planning.js";
 import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
 
@@ -435,7 +435,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         );
         const short = round6(demand + mat.ss - position);
         if (short > EPS) {
-          coverShortage(material, today, short, today, "New component demand");
+          const day = Math.min(27, fenceEnd(mat, today)); // not inside its time fence
+          coverShortage(material, day, short, today, "New component demand");
         }
       }
     });
