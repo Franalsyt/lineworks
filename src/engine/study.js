@@ -62,7 +62,7 @@ function otherPlant(base, plan) {
       return `the delivery time of ${name(m)} differs`; // the engine takes it as the real one
     }
     if (differs("versions")) {
-      return `the recipe or routing of ${name(m)} differs`;
+      return `the recipe of ${name(m)} differs`;
     }
     const vendor = [0, 1].find((v) => differ(({ mats }) => without(mats[m].vendors[v], "allowed")));
     if (vendor !== undefined) {

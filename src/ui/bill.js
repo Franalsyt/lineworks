@@ -48,13 +48,13 @@ export function billText(run, base) {
 /** True once an order has made its whole quantity. Before that its standard cannot be compared. */
 export const isWhole = ({ made, q }) => made >= q - EPS;
 
-/** The production orders with the largest cost above their standard, the largest first. */
+/** The process orders with the largest cost above their standard, the largest first. */
 export const furthestAbove = (run) =>
   billOf(run)
     .orders.filter((order) => isWhole(order) && order.total - order.standard >= 0.5)
     .sort((a, b) => b.total - b.standard - (a.total - a.standard));
 
-/** The bill of one production order, or undefined before its first work. */
+/** The bill of one process order, or undefined before its first work. */
 export const orderBill = (run, id) => billOf(run).orders.find((order) => order.id === id);
 
 /**

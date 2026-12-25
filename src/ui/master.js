@@ -26,7 +26,7 @@ function chosen(kind) {
   const list = recordsOf(state.draft, kind);
   const ids = list.map(([id]) => id);
   const own = ids.find((id) => id.split("-")[0] === String(state.material));
-  const isMaterial = !["workcenter", "center", "partner"].includes(kind);
+  const isMaterial = !["resource", "center", "partner"].includes(kind);
   const id = ids.includes(state.master.id) ? state.master.id : ((isMaterial && own) ?? ids[0]);
   return { list, id: id || ids[0] };
 }

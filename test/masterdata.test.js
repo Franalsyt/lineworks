@@ -98,20 +98,37 @@ test("material types: what is sold, made on the way, bought to use up, bought to
   assert.deepEqual(types, ["FERT", "HALB", "HALB", "ROH", "VERP", "VERP"]);
 });
 
-test("a production version names its BOM and routing, and says if MRP may choose it", () => {
+test("a production version names its BOM and recipe, and says if MRP may choose it", () => {
   const config = plant(0, ({ mats }) => {
     mats[1].anyVersion = true;
     mats[2].version = 1;
   });
   const of = (id, label) => valueOf(config, "version", id, label);
   assert.deepEqual([of("1-0", "Version"), of("1-1", "Version")], ["0001", "0002"]);
-  assert.deepEqual([of("1-1", "Alternative BOM"), of("1-1", "Group counter")], ["02", "2"]);
+  assert.deepEqual([of("1-1", "Alternative BOM"), of("1-1", "Recipe")], ["02", "2"]);
   assert.equal(of("1-1", "Use in planning"), "MRP may choose it");
   assert.deepEqual([of("2-0", "Use in planning"), of("2-1", "Use in planning")], ["Not in use", "Chosen"]);
   // A value of the version that is not on the desk leads to the choice of the version.
   const at = (id) => recordViews(config, "bom", id)[1].rows[0][3].at;
   assert.equal(at("2-1"), "mats.2.versions.1.bom.0.q");
   assert.equal(at("2-0"), "mats.2.version");
+});
+
+test("a medicine is made by a master recipe, in phases on resources", () => {
+  const config = plant(5);
+  const [header, steps] = recordViews(config, "recipe", "0-0");
+  assert.equal(header.fields.find(({ label }) => label === "Task list type").value, "2 · Master recipe");
+  assert.deepEqual(
+    steps.rows.map((row) => row.slice(0, 3).map(({ value }) => value)),
+    [
+      ["0010 / 0011", "PACK01", "PI01"],
+      ["0010 / 0011, alternative", "HAND01", "PI01"],
+    ],
+  );
+  assert.equal(valueOf(config, "resource", "1", "Resource"), "FILL01");
+  config.mats[0].versions[0].ops.push({ ...config.mats[0].versions[0].ops[0], alt: undefined });
+  const [, more] = recordViews(config, "recipe", "0-0");
+  assert.equal(more.rows.at(-1)[0].value, "0020 / 0021");
 });
 
 test("cost centers have a price per hour only where the plant counts money", () => {

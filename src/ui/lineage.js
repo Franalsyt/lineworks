@@ -46,18 +46,18 @@ export const NODES = {
   },
   recipes: {
     kind: "You set",
-    name: "Recipes and routings",
+    name: "Recipes",
     value: ({ config }) =>
       formatNumber(config.mats.filter((mat) => mat.source !== "F" && mat.versions.length).length) +
       " made here",
-    text: "The bill of material and the routing of each product made here, with two production versions.",
+    text: "The bill of material and the master recipe of each product made here, with two production versions.",
     go: "wikiShow:bom",
   },
   lines: {
     kind: "You set",
     name: "Line hours and rates",
     value: ({ config }) => formatNumber(config.shifts.length) + " lines",
-    text: "The capacity of each work center. MRP ignores it; the plant does not.",
+    text: "The capacity of each resource. MRP ignores it; the plant does not.",
     go: "tab:2",
   },
   suppliers: {
@@ -111,7 +111,7 @@ export const NODES = {
   },
   jobs: {
     kind: "Worked out",
-    name: "Production orders",
+    name: "Process orders",
     from: () => ["mrp", "lines"],
     value: ({ run }) => orders(jobs(run).length),
     text: "What MRP proposes to make, put on the lines by their dates.",
@@ -131,7 +131,7 @@ export const NODES = {
     from: () => ["jobs", "receipts", "lines"],
     value: ({ run }) => packs(run.kpi.packed),
     expr: "What the lines finished in 28 days.",
-    text: "A line makes a pack only with a released production order, parts in stock and open hours.",
+    text: "A line makes a pack only with a released process order, parts in stock and open hours.",
     go: "view:0",
   },
   delivered: {

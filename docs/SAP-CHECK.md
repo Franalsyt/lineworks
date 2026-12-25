@@ -14,7 +14,7 @@ in it can be misread.
 The book is about SAP ERP, not S/4HANA. What exists only in S/4HANA (the `MATDOC` table, MRP Live, business
 partners) is not covered by it, nor by the course below.
 
-**Result:** 31 confirmed, 11 wrong or missing and now fixed, 5 simpler or different, 2 missing, 11 not in the book.
+**Result:** 31 confirmed, 12 wrong or missing and now fixed, 4 simpler or different, 2 missing, 11 not in the book.
 
 ## Organisation and master data
 
@@ -24,9 +24,9 @@ partners) is not covered by it, nor by the course below.
 | 2 | MRP per plant? | **Confirmed**. MRP areas are an option, not in the game. | 17, 271 |
 | 3 | A storage location for production and one for purchasing? | **Simpler**: SAP has both fields, the game has one location per material. | 444 |
 | 4 | Where the planning settings live | **Confirmed**: MRP views of the material master, per plant. | 96–97 |
-| 5 | Routing separate from the bill of material | **Confirmed**. | 91–92 |
+| 5 | Routing separate from the bill of material | **Confirmed**. Here a master recipe takes the place of the routing, see 7. | 91–92 |
 | 6 | What links them | **Confirmed**: production version, with dates and lot sizes. | 145 |
-| 7 | Master recipes and resources in process industry? | **Different**: a bottler would usually run process orders with master recipes. The game shows discrete production orders. | 65, 70–71 |
+| 7 | Master recipes and resources in process industry? | **Fixed**: the plant makes medicine and shows process orders, master recipes with phases, and resources. It showed production orders, routings and work centers. Control recipes, instruction sheets and process messages are missing. | 65, 70–72 |
 | 8 | Supplier price and delivery time | **Confirmed**: purchasing info record. | 277 |
 | 9 | Which supplier is allowed | **Confirmed**: source list. | 273, 318 |
 | 10 | Business partner for customers and suppliers | **Not in the book** (S/4HANA). | |
@@ -68,12 +68,12 @@ partners) is not covered by it, nor by the course below.
 
 | # | Question | Result | Page |
 |---|---|---|---|
-| 34 | Planned order after conversion | **Fixed**: it is deleted. The production order keeps its number. | 358 |
+| 34 | Planned order after conversion | **Fixed**: it is deleted. The process order keeps its number. | 358 |
 | 35 | Requisition after the purchase order | **Not in the book**; it stays (own knowledge). | |
 | 36 | Production order statuses | **Fixed**: they build up, for example REL PCNF PDLV, then REL CNF DLV, with TECO when closed short. The game releases at creation, which SAP can be set to do, so CRTD does not show. | 435–458 |
 | 37 | Availability check at release | **Missing**: SAP can check components and flag missing parts. | 379–387 |
 | 38 | When the reservation is created | **Confirmed**: with the order. | 438 |
-| 39 | Confirmation per operation or order | **Confirmed**, per order is allowed; per operation is usual. A routing has one operation unless you add more. | 447–450 |
+| 39 | Confirmation per operation or order | **Confirmed**, per order is allowed; per operation is usual. A recipe has one operation with one phase unless you add more. | 447–450 |
 | 40 | Backflush | **Confirmed**: an option, and what the daily posting amounts to. | 444 |
 | 41 | Automatic goods receipt | **Confirmed**: an option. | 455 |
 | 42 | Scrap on the confirmation | **Confirmed**. | 447 |
@@ -104,7 +104,7 @@ partners) is not covered by it, nor by the course below.
 | 57 | Ledger posting of a goods movement | **Fixed**: every movement that changes a value posts a journal entry. | 440, 453 |
 | 58 | Settlement of a production order | **Fixed**: the balance of a complete order goes to a price difference account. SAP settles at the end of the month, the game at once. | 456–457 |
 | 59 | Valuation price | **Fixed**: a standard price for what is made here, a moving average price for what is bought. | 457 |
-| 60 | Standard cost | **Fixed**: a cost estimate adds up the recipe and the hours of the routing at the prices of the cost center. | 38–39, 125 |
+| 60 | Standard cost | **Fixed**: a cost estimate adds up the materials and the hours of the recipe at the prices of the cost center. | 38–39, 125 |
 
 Own knowledge, because neither source has it: the kinds of journal entry, the keys that find an account (BSX, GBB,
 PRD, WRX), the valuation classes, work in process at the end of the month, and the finance transactions. The account
@@ -112,8 +112,12 @@ numbers are made up. Overhead rates, variance categories, payments, taxes and cr
 
 ## Transaction codes
 
-The book confirms these codes of the game: CM01, CM21, CO02, CO14, CO40, MC81, MD01, MD04, MD12, MD43, MD61,
-MM02 and MMBE. The planning board now shows CM21, the book's code; it showed CM25.
+The book confirms these codes of the game: CM01, CM21, MC81, MD01, MD04, MD12, MD43, MD61, MM02 and MMBE. The
+planning board now shows CM21, the book's code; it showed CM25.
+
+For production orders the book has CO02, CO14 and CO40. The game shows the codes for process orders (COR2, COR3,
+COR7, CORT), master recipes (C203) and resources (CRC3), with order category 40 and control key PI01: all own
+knowledge.
 
 The book lists the create and change codes for some screens (CA01/CA02, CS01/CS02, CR01/CR02, CO01/CO02), and the
 game shows the display code (…03). Its sales, purchasing, quality and maintenance codes are outside this book.
@@ -131,7 +135,7 @@ Any of these can also be a misreading of the scan.
 Checked against the participant handbook of SAP course S4210, *Basic Data for Manufacturing and Product
 Management*, course version 12. It covers master data and scheduling, not finance, buying or delivery.
 
-**Result:** 14 confirmed, 13 wrong or not shown and now fixed, 4 simpler or different, 9 missing.
+**Result:** 14 confirmed, 14 wrong or not shown and now fixed, 3 simpler or different, 9 missing.
 
 ## Organisation
 
@@ -179,7 +183,7 @@ Management*, course version 12. It covers master data and scheduling, not financ
 | 90 | Components without an operation go to the first one | **Confirmed**: an order needs all of them at its start. | 144 |
 | 91 | The order copies operations, work centers and control keys | **Confirmed**. | 137 |
 | 92 | Alternative sequences | **Simpler**: only hand packing in place of the packing line. | 201–203 |
-| 93 | Process industry uses master recipes | **Different**, see 7. | 135 |
+| 93 | Process industry uses master recipes | **Fixed**, see 7. | 135 |
 
 ## Scheduling
 

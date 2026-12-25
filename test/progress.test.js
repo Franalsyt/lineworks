@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { orderStatus, prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
-import { lateText, madeSoFar } from "../src/ui/progress.js";
+import { elementName, lateText, madeSoFar } from "../src/ui/progress.js";
 
 const DAY = 86400;
 const run = (scene) => runFactory(prepareConfig(createScenario(scene)));
@@ -25,6 +25,29 @@ test("only what is made by now counts as made", () => {
       }
     }
   }
+});
+
+test("a proposal gets another name once it is released or placed", () => {
+  const config = prepareConfig(createScenario(0));
+  config.orders.push({ id: "P-1", type: 8, m: 2, d: 5, q: 20, locked: true });
+  const { orders } = runFactory(config);
+  const seen = new Set();
+  for (const order of orders) {
+    const before = elementName(order, (order.placed ?? Infinity) - 1);
+    assert.equal(before, order.kind, order.no);
+    if (order.placed != null) {
+      seen.add(before + " → " + elementName(order, order.placed));
+    }
+  }
+  assert.deepEqual([...seen].sort(), [
+    "Planned order → Process order",
+    "Production order → Process order",
+    "Purchase order → Purchase order",
+    "Purchase req. → Purchase order",
+    "Quality release → Quality release",
+    "Shipping notice → Shipping notice",
+    "Stock transfer → Stock transfer",
+  ]);
 });
 
 test("a late order says by how much, and what it holds up", () => {

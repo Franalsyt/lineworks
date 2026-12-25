@@ -208,7 +208,7 @@ test("the lines pass on all their costs, and the rest is what the bill says", ()
   near(-balanceOf(docs, 400000), run.kpi.revenue, "revenue");
 });
 
-test("a cost estimate adds up the recipe and the hours of the routing, level by level", () => {
+test("a cost estimate adds up the materials and the hours of the recipe, level by level", () => {
   const config = prepareConfig(createScenario(9));
   const { price, lot, items } = costEstimate(config, 0);
   const { bom, ops } = config.mats[0].versions[0];

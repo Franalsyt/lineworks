@@ -3,14 +3,19 @@
 
 /** Transaction codes: what you type in SAP to open that screen. */
 const CODES = {
-  CO14: "Shows the confirmations of orders.",
+  C203: "Shows a master recipe: the operations and phases of a product.",
+  COR2: "Changes a process order, for example to release it.",
+  COR3: "Shows a process order, with its costs.",
+  COR7: "Turns one planned order into a process order.",
+  CORT: "Shows the confirmations of a process order.",
+  CRC3: "Shows a resource: its hours and its capacity.",
   CK11N: "Creates a cost estimate for a material.",
   CK13N: "Shows the cost estimate of a material.",
-  CO88: "Settles all production orders of a plant, at the end of a month.",
+  CO88: "Settles all production and process orders of a plant, at the end of a month.",
   FAGLB03: "Shows the balance of an account and leads to its entries.",
   FB03: "Shows a journal entry.",
-  KKBC_ORD: "Compares what a production order cost with what it was credited for.",
-  KO88: "Settles one production order.",
+  KKBC_ORD: "Compares what an order cost with what it was credited for.",
+  KO88: "Settles one order.",
   KSB1: "Lists the costs booked to a cost center.",
   MB52: "Lists the stock of materials with its value.",
   MB25: "Lists reservations.",
@@ -24,15 +29,13 @@ const CODES = {
   VF03: "Shows a billing document.",
   VL03N: "Shows an outbound delivery.",
   BP: "Maintains a business partner: a customer, a supplier or both.",
-  CA03: "Shows a routing: the work steps of a product.",
+  CA03: "Shows a routing: the work steps of a product. For a master recipe it is C203.",
   C223: "Maintains production versions.",
-  CM01: "Capacity evaluation: how full each work center is, per week or day.",
-  CM21: "Capacity planning table: orders drawn as bars on the work centers, which you can move.",
-  CO02: "Changes a production order, for example to release it.",
-  CO03: "Shows a production order, with its costs.",
+  CM01: "Capacity evaluation: how full each resource is, per week or day.",
+  CM21: "Capacity planning table: orders drawn as bars on the resources, which you can move.",
+  CO03: "Shows a production order, with its costs. For a process order it is COR3.",
   CO09: "Availability overview: what is free to promise, day by day.",
-  CO40: "Turns one planned order into a production order.",
-  CR03: "Shows a work center: its hours and its capacity.",
+  CR03: "Shows a work center: its hours and its capacity. For a resource it is CRC3.",
   CS03: "Shows a bill of material.",
   IP10: "Schedules a maintenance plan.",
   IW31: "Creates a maintenance order.",
@@ -79,7 +82,7 @@ const WORDS = [
   [
     "Cost center",
     "cost center",
-    "A place where costs arise, such as a line or the warehouse. A work center belongs to one.",
+    "A place where costs arise, such as a line or the warehouse. A resource belongs to one.",
   ],
   [
     "Activity type",
@@ -129,7 +132,7 @@ const WORDS = [
   [
     "Order settlement",
     "order settlement|settlement rule",
-    "Passes on what is left on an order. For a production order that is the difference between its costs and its output.",
+    "Passes on what is left on an order. For a process order that is the difference between its costs and its output.",
   ],
   [
     "Work in process",
@@ -139,7 +142,7 @@ const WORDS = [
   [
     "Cost estimate",
     "cost estimate",
-    "What a product should cost by its bill of material and routing, for one lot. Once released it is the standard price.",
+    "What a product should cost by its bill of material and master recipe, for one lot. Once released it is the standard price.",
   ],
   [
     "Purchasing organisation",
@@ -172,7 +175,7 @@ const WORDS = [
   [
     "Pooled capacity",
     "pooled capacity",
-    "A capacity that several work centers share, such as the people of a shift.",
+    "A capacity that several resources share, such as the people of a shift.",
   ],
   ["Control key", "control key", "Says how an operation is treated: scheduled, costed, confirmed, printed."],
   ["Company code", "company code", "A legal company with its own accounts. It has one or more plants."],
@@ -237,13 +240,18 @@ const WORDS = [
   [
     "Planned order",
     "planned order",
-    "A proposal from MRP to make or buy. Nothing happens until it becomes a production order or a purchase requisition.",
+    "A proposal from MRP to make or buy. Nothing happens until it becomes a process order or a purchase requisition.",
   ],
   ["Proposal", "proposal", "A supply that MRP suggests and that nobody has released or placed yet."],
   [
     "Production order",
     "production order",
-    "The order to the shop floor to make a quantity by a date. It copies the bill of material and the routing.",
+    "The order to make a quantity by a date where parts are assembled. A plant that works by recipe has process orders instead.",
+  ],
+  [
+    "Process order",
+    "process order",
+    "The order to make a quantity by a date. It copies the bill of material and the master recipe. Chemistry, food and medicine use it in place of a production order.",
   ],
   [
     "Purchase requisition",
@@ -252,11 +260,7 @@ const WORDS = [
   ],
   ["Purchase order", "purchase order", "The order sent to a supplier."],
   ["Sales order", "sales order", "What a customer ordered: which product, how many, and by when."],
-  [
-    "Reservation",
-    "reservation",
-    "Stock set aside for a use, for example the components of a production order.",
-  ],
+  ["Reservation", "reservation", "Stock set aside for a use, for example the components of a process order."],
   [
     "Forecast",
     "forecast",
@@ -273,17 +277,40 @@ const WORDS = [
     "The list of parts and quantities needed to make a product. BOM for short.",
   ],
   ["BOM", "BOM", "Bill of material: the parts and quantities needed to make a product."],
-  ["Routing", "routing", "The work steps of a product: on which work center, how long to set up and to run."],
-  ["Work center", "work center", "A line, machine or team that does work and has a limited number of hours."],
+  [
+    "Master recipe",
+    "master recipe",
+    "How a product is made in the process industry: operations with their phases, on which resource, how long to set up and to run.",
+  ],
+  [
+    "Phase",
+    "phase",
+    "A step inside an operation of a master recipe. Times, materials and confirmations belong to it.",
+  ],
+  [
+    "Resource",
+    "resource",
+    "A line, tank or team that does work and has a limited number of hours. Other industries call it a work center.",
+  ],
+  [
+    "Routing",
+    "routing",
+    "The work steps of a product where parts are assembled: on which work center, how long to set up and to run.",
+  ],
+  [
+    "Work center",
+    "work center",
+    "What a resource is called where parts are assembled: a line, machine or team.",
+  ],
   [
     "Production version",
     "production version",
-    "One bill of material paired with one routing, valid for some dates and quantities.",
+    "One bill of material paired with one master recipe, valid for some dates and quantities.",
   ],
   [
     "Capacity",
     "capacity",
-    "The hours a work center has. MRP ignores it; scheduling has to fit the orders into it.",
+    "The hours a resource has. MRP ignores it; scheduling has to fit the orders into it.",
   ],
   [
     "Material master",
@@ -293,7 +320,7 @@ const WORDS = [
   [
     "Master data",
     "master data",
-    "What stays for a long time: materials, bills of material, routings, suppliers. Orders are built from it.",
+    "What stays for a long time: materials, bills of material, recipes, suppliers. Orders are built from it.",
   ],
   ["MRP type", "MRP type", "How a material is planned: PD by demand, VB by reorder point."],
   ["PD", "PD", "MRP type: plan for every need that is known or forecast."],
@@ -317,10 +344,10 @@ const WORDS = [
   [
     "Release",
     "released",
-    "A released production order may be worked on; a placed purchase order is with the supplier.",
+    "A released process order may be worked on; a placed purchase order is with the supplier.",
   ],
-  ["Setup", "setup|changeover", "The time to prepare a work center for another product."],
-  ["Dispatching", "dispatching|sequencing", "Deciding which job a free work center takes next."],
+  ["Setup", "setup|changeover", "The time to prepare a line for another product."],
+  ["Dispatching", "dispatching|sequencing", "Deciding which job a free line takes next."],
   ["Goods receipt", "goods receipt", "Booking goods into stock."],
   ["Goods issue", "goods issue", "Booking goods out of stock, to an order or to a customer."],
   [
@@ -382,7 +409,7 @@ const WORDS = [
   [
     "Standard cost",
     "standard cost|above standard|below standard",
-    "What an order should cost by its bill of material and routing. The difference from the real cost is the variance.",
+    "What an order should cost by its bill of material and recipe. The difference from the real cost is the variance.",
   ],
 ];
 
