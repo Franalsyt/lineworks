@@ -5,6 +5,7 @@ import { createScenario } from "../engine/scenarios.js";
 import { averageUse } from "../engine/planning.js";
 import { clone, formatNumber } from "../engine/util.js";
 import { drawWorld, withWorld } from "../engine/world.js";
+import { checkText } from "./promise.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, DAY_LABELS, money, signedMoney } from "./format.js";
@@ -130,6 +131,14 @@ function startBuffer(mat) {
   };
 }
 
+/** The dialog of a customer order: its availability check follows the quantity. */
+function showCheck() {
+  const box = byId("atp");
+  if (box) {
+    box.innerHTML = checkText(state);
+  }
+}
+
 export function applyField(path, value) {
   if (path.startsWith("edit.")) {
     if (["edit.m", "edit.c"].includes(path)) {
@@ -141,6 +150,9 @@ export function applyField(path, value) {
     }
     if (path !== "edit.q" && !state.editing.no) {
       elementDialog(-2);
+    }
+    if (path === "edit.q") {
+      showCheck();
     }
   } else {
     if (path.endsWith(".out") || path.startsWith("site.rank.")) {
@@ -293,6 +305,11 @@ export function handleAction(command) {
       field.value = value;
       applyField(first, value);
     }
+    return;
+  }
+  if (action === "promise") {
+    state.editing.d = index;
+    elementDialog(-2);
     return;
   }
   if (action === "pick") {
@@ -858,6 +875,9 @@ export function bindEvents() {
         field.value = value;
         if (path.startsWith("edit.")) {
           writePath({ edit: state.editing }, path, value);
+          if (path === "edit.q") {
+            showCheck();
+          }
         } else {
           writeDraft(path, value);
           if (path.startsWith("world.")) {

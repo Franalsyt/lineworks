@@ -1,5 +1,6 @@
 import { batchPane } from "./batches.js";
 import { costPane } from "./costs.js";
+import { checkText } from "./promise.js";
 import { saleDialog, saleLink } from "./sale.js";
 import { orderStatus } from "../engine/prepare.js";
 import {
@@ -380,6 +381,9 @@ export function elementDialog(index = -1) {
     html += note(
       type === 2 ? "The plant protects this stock as soon as it becomes available." : HINTS.forecast[1],
     );
+  }
+  if (type === 0) {
+    html += '<div id="atp">' + checkText(state) + "</div>";
   }
   openDialog(
     state.editing.index < 0 ? "New element" : "Edit element",

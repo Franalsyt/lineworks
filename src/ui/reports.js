@@ -1,5 +1,6 @@
+import { promiseTable } from "./promise.js";
 import { flowView } from "./dataflow.js";
-import { LINE_NAMES, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catalog.js";
 import { bufferZones } from "../engine/planning.js";
 import { orderStatus } from "../engine/prepare.js";
 import { byLevel, dayCode, formatNumber, openQty, salesAt } from "../engine/util.js";
@@ -404,9 +405,12 @@ export function ledgerView() {
       "</div>",
     button("csv", ICONS.FileDown + " CSV", "secondary"),
   );
-  html += segments("log", ["Daily", "Requirements", "Receipts", "Movements"], state.ledgerTab);
+  const { finished } = MATERIALS[material];
+  const tab = !finished && state.ledgerTab === 4 ? 0 : state.ledgerTab;
+  const tabs = ["Daily", "Requirements", "Receipts", "Movements", ...(finished ? ["Promise"] : [])];
+  html += segments("log", tabs, tab);
   let content;
-  if (state.ledgerTab === 0) {
+  if (tab === 0) {
     content = table(
       [
         "Day",
@@ -436,7 +440,10 @@ export function ledgerView() {
       ),
     );
   }
-  if (state.ledgerTab === 1) {
+  if (tab === 4) {
+    content = promiseTable(state.run, state.draft, material, state.time);
+  }
+  if (tab === 1) {
     content = table(
       ["Due", "Requirement", "Reference", "Quantity"],
       needsNow(material)
@@ -451,13 +458,13 @@ export function ledgerView() {
         ),
     );
   }
-  if (state.ledgerTab === 2) {
+  if (tab === 2) {
     content = receiptsTable(
       planNow().filter((receipt) => receipt.m === material),
       false,
     );
   }
-  if (state.ledgerTab === 3) {
+  if (tab === 3) {
     const movements = stockMoves(state.run.des.series[material])
       .filter((movement) => movement.d === state.day)
       .slice(0, 2000);

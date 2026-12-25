@@ -1381,3 +1381,25 @@ test("lot rules, safety time and time fence can be set and lead to a run", async
   assert.equal(await app.page.locator('[data-key="mats.1.fence"]').count(), 0);
   await app.healthy("with the lot rules");
 });
+
+test("a new customer order is checked for availability, and the ledger shows what can be promised", async (t) => {
+  const app = await open(t);
+  await app.press("tab:1");
+  await app.press("new");
+  const box = () => app.page.innerText("#atp");
+  assert.match(await box(), /Availability check/);
+  await app.page.fill('[data-key="edit.q"]', "99999");
+  await app.page.press('[data-key="edit.q"]', "Tab");
+  assert.match(await box(), /not all by D28/);
+  await app.page.fill('[data-key="edit.q"]', "10");
+  await app.page.press('[data-key="edit.q"]', "Tab");
+  assert.match(await box(), /All 10 by D01/);
+  await app.press("step:edit.q:10");
+  assert.match(await box(), /All 20 by D01/, "the buttons refresh it too");
+  await app.close();
+  await app.press("view:2");
+  await app.page.selectOption("[data-mat]", "0");
+  await app.press("log:4");
+  assert.match(await app.page.innerText("#report"), /Free to promise/);
+  await app.healthy("the promise table");
+});
