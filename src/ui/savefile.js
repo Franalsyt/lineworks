@@ -466,7 +466,8 @@ export function checkConfig(config) {
     mat.vendors.forEach((vendor) => {
       assertValid([vendor.price, vendor.lead, vendor.delay, vendor.from, vendor.to].every(isAmount));
     });
-    assertValid(mat.versions.length === 2 && mat.vendors.length === 2);
+    assertValid(mat.versions.length === 2 && mat.vendors.length === 2 && mat.versions[mat.version]);
+    assertValid([undefined, true, false].includes(mat.anyVersion));
     mat.versions.forEach((version) => {
       assertValid(version.ops.length && !(version.ops.length > 4));
       const line = ({ line, rate, setup }) =>

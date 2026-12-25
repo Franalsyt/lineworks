@@ -7,6 +7,7 @@ import { clone, formatNumber } from "../engine/util.js";
 import { drawWorld, withWorld } from "../engine/world.js";
 import { checkText } from "./promise.js";
 import { documentDialog } from "./docs.js";
+import { masterChange, refreshMaster } from "./master.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, DAY_LABELS, money, signedMoney } from "./format.js";
@@ -174,6 +175,7 @@ export function applyField(path, value) {
       mat.weeks ??= followDemand(state.draft, state.material);
     }
     renderDesk(true);
+    refreshMaster();
   }
 }
 
@@ -882,6 +884,7 @@ export function bindEvents() {
     }
     importChange(field);
     boardChange(field);
+    masterChange(field);
     if (field.hasAttribute("data-doctype")) {
       state.docType = field.value;
       renderReport();

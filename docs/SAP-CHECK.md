@@ -1,15 +1,20 @@
-# Lineworks against SAP: 60 questions
+# Lineworks against SAP: 100 points
+
+Two sources: a textbook on SAP ERP (points 1 to 60) and an SAP course on S/4HANA (points 61 to 100). Both are
+told in our own words; the page numbers say where to read them.
+
+"Own knowledge" means the answer comes from neither source and has not been checked against SAP.
+
+# SAP ERP: 60 questions
 
 Checked against J. T. Dickersbach and G. Keller, *Production Planning and Control with SAP ERP*, Galileo Press,
 2nd edition (SAP ERP 6.0). Page numbers are the printed ones. The book was read from a scanned text, so a code
 in it can be misread.
 
 The book is about SAP ERP, not S/4HANA. What exists only in S/4HANA (the `MATDOC` table, MRP Live, business
-partners) is not covered by it.
+partners) is not covered by it, nor by the course below.
 
 **Result:** 31 confirmed, 7 wrong and now fixed, 7 simpler or different, 4 missing, 11 not in the book.
-
-"Own knowledge" means the answer does not come from the book and has not been checked against SAP.
 
 ## Organisation and master data
 
@@ -116,3 +121,77 @@ game shows the display code (…03). Its sales, purchasing, quality and maintena
 - Pages 273 and 277 disagree on whether delivery time counts calendar days or workdays.
 
 Any of these can also be a misreading of the scan.
+
+# S/4HANA: 40 points
+
+Checked against the participant handbook of SAP course S4210, *Basic Data for Manufacturing and Product
+Management*, course version 12. It covers master data and scheduling, not finance, buying or delivery.
+
+**Result:** 14 confirmed, 13 wrong or not shown and now fixed, 4 simpler or different, 9 missing.
+
+## Organisation
+
+| # | Point | Result | Page |
+|---|---|---|---|
+| 61 | Client: the highest level, three digits | **Fixed**: now shown. | 7 |
+| 62 | Company code: four characters, its own accounts | **Confirmed**. | 8 |
+| 63 | Controlling area: holds one or more company codes | **Fixed**: now shown. | 8 |
+| 64 | Stock is valued per plant when products are costed | **Confirmed**: one plant, one value per material. | 8 |
+| 65 | Purchasing organisation and purchasing group | **Fixed**: now on requisitions and purchase orders. | 9–10 |
+| 66 | Sales area: organisation, channel and division; each sales document has one | **Fixed**: now on sales orders, deliveries and bills. | 11 |
+| 67 | Shipping point: every delivery leaves from one | **Fixed**: now on deliveries. | 11 |
+| 68 | Storage location: four characters, unique in its plant | **Confirmed**. | 286–287 |
+| 69 | MRP areas | **Missing**. | 289–291 |
+
+## Material master and bill of material
+
+| # | Point | Result | Page |
+|---|---|---|---|
+| 70 | Finished products (FERT) are made, never ordered by purchasing | **Fixed**: the game let you buy packs. | 29 |
+| 71 | Raw materials (ROH) are always bought | **Fixed**: the game let you make concentrate. | 29 |
+| 72 | Semifinished products (HALB) can be made or bought | **Confirmed**. | 29 |
+| 73 | What is made in-house has procurement type E or X | **Confirmed**. | 12 |
+| 74 | The material master is divided into views and tables | **Fixed**: "Master data" shows the views with table and field. | 24–26 |
+| 75 | Material status that locks a material | **Missing**. | 51–52 |
+| 76 | Bill of material: header with base quantity, items of one level | **Confirmed**. | 13 |
+| 77 | Usage: a bill of material for production | **Confirmed**. | 70–71 |
+| 78 | The low-level code gives the order of planning | **Confirmed**. | 71–72 |
+| 79 | Component scrap raises the need for that component only | **Fixed**: it did, under another name. | 219 |
+| 80 | Assembly scrap and operation scrap | **Missing**. | 219–220 |
+| 81 | Phantom assemblies | **Missing**. | 171–173 |
+| 82 | Co-products and by-products | **Missing**. | 174–176 |
+| 83 | Components that run out, alternative components | **Missing**. | 177–182 |
+| 84 | Change numbers | **Missing**. Only versions have dates. | 88–92 |
+
+## Work center, routing and production version
+
+| # | Point | Result | Page |
+|---|---|---|---|
+| 85 | Standard values of an operation: setup, machine, labor | **Confirmed**. | 117 |
+| 86 | A work center belongs to one cost center at a time | **Fixed**: now shown. | 124 |
+| 87 | Pooled capacity: people that several lines share | **Confirmed**: the crew of the plant. | 126–128 |
+| 88 | A production order needs a production version | **Fixed**: every order now names its version. | 150 |
+| 89 | The version that fits the lot size is taken | **Fixed**: MRP can now choose it by date and lot size. | 143, 151 |
+| 90 | Components without an operation go to the first one | **Confirmed**: an order needs all of them at its start. | 144 |
+| 91 | The order copies operations, work centers and control keys | **Confirmed**. | 137 |
+| 92 | Alternative sequences | **Simpler**: only hand packing in place of the packing line. | 201–203 |
+| 93 | Process industry uses master recipes | **Different**, see 7. | 135 |
+
+## Scheduling
+
+| # | Point | Result | Page |
+|---|---|---|---|
+| 94 | Dates from in-house production time or delivery time | **Confirmed**: scheduling "Basic". | 209–210 |
+| 95 | Lead-time scheduling: dates from the operations | **Confirmed**: scheduling "Routing". | 209–210 |
+| 96 | Planned orders load the lines only with lead-time scheduling | **Different**: the game always shows the load. | 210 |
+| 97 | Floats before and after production | **Missing**. | 211–212 |
+| 98 | Parts of an operation: queue, setup, processing, teardown, wait | **Simpler**: setup, processing and wait. Queues arise in the run. | 212–213 |
+| 99 | Wait time does not follow the factory calendar | **Fixed**: the plan counted eight hours of waiting as a day, so one day became three. | 213 |
+| 100 | Splitting, overlapping and shortening of operations | **Missing**. | 214–216 |
+
+## Found on the way
+
+- Stock reserved by hand had no document. It now has a reservation and a goods issue with movement 201, to a cost
+  center (own knowledge).
+- A batch taken back after its release was received a second time, with 101. Now only 322 is posted.
+- The table and field names under "Master data" are own knowledge; the handbook names only the tables.

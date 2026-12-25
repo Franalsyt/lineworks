@@ -5,6 +5,7 @@ import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
 import { documentSheet } from "./docs.js";
+import { masterSheet } from "./master.js";
 import { organisationSheet } from "./organisation.js";
 import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
@@ -275,8 +276,17 @@ function chainSheet() {
 
 /** What stands in the game and what a real SAP system also holds. */
 const DATA = [
-  ["Material", "Planning rules, stock, lot size, store size", "Weights, shelf life"],
-  ["Recipe and work steps", "Quantities, line, rate, setup, two versions", "Tools, texts, change history"],
+  [
+    "Company",
+    "One company code and plant, storage locations, units for buying and selling",
+    "More plants, MRP areas",
+  ],
+  ["Material", "Type, unit, MRP views, stock, store size", "Weights, shelf life, status"],
+  [
+    "Recipe and work steps",
+    "Quantities, scrap, line, rate, setup, wait, two versions",
+    "Tools, texts, change numbers, alternative components",
+  ],
   ["Lines", "Hours, weekends, days out", "Holidays, single machines, shift teams"],
   ["Suppliers", "Two per bought material: price, lead time, dates, share", "Names, contracts, addresses"],
   [
@@ -291,7 +301,7 @@ const DATA = [
   ],
   ["Stock movements", "Every one, as material documents with movement types", "Storage bins"],
   ["Batches and quality", "Status, test date, passed or failed", "Measured values, certificates"],
-  ["Costs", "Purchase prices; wages, power, trucks where there is a dock", "Ledger, cost centers"],
+  ["Costs", "Purchase prices; wages, power, trucks and cost centers where there is a dock", "Ledger"],
   ["People", "How many are there", "Names, skills, holidays"],
 ];
 
@@ -304,6 +314,9 @@ export function flowView() {
     chainSheet() +
     '<div id="organisation">' +
     organisationSheet() +
+    "</div>" +
+    '<div id="masterdata">' +
+    masterSheet() +
     "</div>" +
     '<div id="documents">' +
     documentSheet() +

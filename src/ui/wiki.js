@@ -56,6 +56,28 @@ export const AREAS = [
     "Master data",
     [
       {
+        id: "records",
+        name: "All records of the plant",
+        sap: "Material master, work center, info record, business partner",
+        code: "MM03, CR03, ME13, BP",
+        text: "Every record divided into views as in SAP, with the table and field behind each value. A green value leads to its setting.",
+        play: "Choose the material master of the filled bottle and select its lot size. Change it, then look at the record again.",
+        course: "data",
+        go: ["view:4"],
+        at: ["#masterdata"],
+      },
+      {
+        id: "org",
+        name: "Company, plant and storage locations",
+        sap: "Organisational structure and stock overview",
+        code: "MMBE",
+        text: "A client holds company codes, a company code has plants, a plant has storage locations. Buying and selling have units of their own.",
+        play: "Open a material in the list and read where it lies and how much of it may be used.",
+        course: "processes",
+        go: ["view:4"],
+        at: ["#organisation"],
+      },
+      {
         id: "bom",
         name: "Recipe and work steps",
         sap: "Bill of material and routing",
@@ -78,6 +100,28 @@ export const AREAS = [
         at: [field("mats.1.version"), "#recipe"],
       },
       {
+        id: "anyversion",
+        name: "Version by date and lot size",
+        sap: "Selection of the production version in MRP",
+        code: "C223, MD13",
+        text: "MRP takes the first version that allows the due day and the quantity of an order.",
+        play: "Let version A of the filled bottle end at 300 and version B begin at 301, then switch this on: small lots use A, large ones B.",
+        course: "data",
+        go: ["recipe:1"],
+        at: [field("mats.1.anyVersion"), "#recipe"],
+      },
+      {
+        id: "wait",
+        name: "Waiting time after a step",
+        sap: "Wait time of an operation, lead-time scheduling",
+        code: "CA03, MM02, view MRP 2",
+        text: "The product must rest before it may be used. Nights and weekends count. The line is free meanwhile.",
+        play: "Let the orange pack wait 48 hours after packing and run MRP: 77% are on time. Then choose Routing under Scheduling: 96%.",
+        course: "data",
+        go: ["recipe:0"],
+        at: [field("mats.0.versions.0.ops.0.wait"), "#recipe"],
+      },
+      {
         id: "workcenter",
         name: "Line hours",
         sap: "Work center and available capacity",
@@ -87,6 +131,18 @@ export const AREAS = [
         course: "capacity",
         go: ["tab:2", "line:1"],
         at: [field("shifts.1.hours")],
+      },
+      {
+        id: "crew",
+        name: "People shared by the lines",
+        sap: "Pooled capacity",
+        code: "CR03",
+        text: "One crew works on all lines. A line without enough people waits for them.",
+        play: "Add a sixth person and run MRP: on-time delivery rises from 85% to 99%.",
+        needs: "cleaning",
+        course: "capacity",
+        go: ["tab:2"],
+        at: [field("plant.crew")],
       },
     ],
   ],
@@ -125,17 +181,6 @@ export const AREAS = [
         needs: "customers",
         go: ["view:1"],
         at: ["#customers"],
-      },
-      {
-        id: "org",
-        name: "Company, plant and storage locations",
-        sap: "Organisational structure and stock overview",
-        code: "MMBE",
-        text: "A company code has plants, a plant has storage locations. Stock is always in one of them.",
-        play: "Open a material in the list and read where it lies and how much of it may be used.",
-        course: "processes",
-        go: ["view:4"],
-        at: ["#organisation"],
       },
       {
         id: "docflow",
@@ -463,6 +508,18 @@ export const AREAS = [
         at: ['#report [data-action^="trace:"]', "=Batches of blend"],
       },
       {
+        id: "scrap",
+        name: "Component scrap",
+        sap: "Component scrap in the bill of material",
+        code: "CS03, MM02, view MRP 4",
+        text: "One bottle in forty is rejected and made again. The plan orders a little more of every component to cover that.",
+        play: "Set it to 10% and run MRP: more packs are on time, and the plant buys more bottles than it needs.",
+        course: "data",
+        needs: "quality",
+        go: ["tab:2", "line:1"],
+        at: [field("quality.allowance")],
+      },
+      {
         id: "qstock",
         name: "Stock in quality",
         sap: "Quality inspection stock",
@@ -570,7 +627,7 @@ export const AREAS = [
 
 /** Common production functions of SAP that the game does not have. */
 const MISSING =
-  "Not in the game: make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products and phantom assemblies.";
+  "Not in the game: make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products, phantom assemblies, alternative components, and change numbers for bills of material.";
 
 const all = () => AREAS.flatMap(([, list]) => list);
 const lacks = ({ needs }) => (needs && !NEEDS[needs][1](state.config) ? NEEDS[needs][0] : null);
@@ -638,7 +695,7 @@ function placeOf(at) {
       [...document.querySelectorAll("h3")].find((h3) => h3.textContent.trim().startsWith(place.slice(1)));
     const element = place[0] === "=" ? heading?.closest(".sheet") || heading : document.querySelector(place);
     if (element) {
-      return element.closest(".field") ?? element;
+      return element.closest(".field, .switch") ?? element;
     }
   }
   return null;
@@ -652,6 +709,18 @@ function openOne({ click, until }) {
       return;
     }
   }
+}
+
+/** The presses that lead to a setting on the desk. `path` is its place in the planning data. */
+function wayTo(path) {
+  const [root, key, index] = path.split(".");
+  if (root === "mats") {
+    return ["choose:" + key];
+  }
+  const line = { shifts: key, plant: index, quality: ["allowance", "rejectEvery"].includes(key) ? 1 : 0 }[
+    root
+  ];
+  return ["tab:2", ...(line == null ? [] : ["line:" + line])];
 }
 
 /** Goes to the place of a function and lights it up for a moment. */
@@ -690,6 +759,10 @@ export function wikiAction(action, id, act, hasChanges) {
   const entry = all().find((one) => one.id === id);
   if (action === "wiki") {
     wikiDialog();
+  } else if (action === "setting") {
+    // What is bought shows no recipe: then its procurement type is the way to it.
+    const places = [field(id), pick(id), field(id.split(".").slice(0, 2).join(".") + ".source")];
+    show({ id: last, name: "This is where it is set.", go: wayTo(id), at: places }, act);
   } else if (action === "wikiShow") {
     const scene = lacks(entry);
     if (scene == null) {

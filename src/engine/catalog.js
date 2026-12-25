@@ -104,6 +104,11 @@ export const MATERIAL_CODES = MATERIALS.map((material) => material.code);
 /** A scenario uses the first ones, as many as it has shifts for. The fourth packs by hand. */
 export const LINE_NAMES = ["Blending", "Filling", "Packing", "Hand packing"];
 
+/** The production versions of a material. The screens call them A and B, SAP 0001 and 0002. */
+export const VERSION_NAMES = ["Standard", "High speed"];
+export const versionText = (index = 0) => "AB"[index] + " · " + VERSION_NAMES[index];
+export const versionCode = (index) => "000" + (index + 1);
+
 /** The products that share a line, in the order of the cleaning table. */
 export const FLAVOURS = ["Orange", "Lemon"];
 

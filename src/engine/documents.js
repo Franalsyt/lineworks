@@ -1,7 +1,8 @@
 // The run as SAP would record it: one document for every step, with its number, table and predecessors.
 // Read from a finished run; nothing here steers the plant.
-import { PLANT, locationOf } from "./organisation.js";
-import { salesAt, sum } from "./util.js";
+import { OWN_USE, PLANT, locationOf } from "./organisation.js";
+import { manualIssues } from "./reservations.js";
+import { minus, salesAt, sum } from "./util.js";
 
 const DAY = 86400;
 
@@ -46,6 +47,7 @@ const MOVEMENTS = {
 };
 export const MOVEMENT_NAMES = {
   101: "Goods receipt",
+  201: "Goods issue to a cost center",
   261: "Goods issue to an order",
   311: "Transfer between storage locations",
   321: "Quality stock released",
@@ -81,10 +83,17 @@ function orderStatuses({ finishAt, closedFrom }, stocked, time) {
     .join(" ");
 }
 
+/** How far the goods of a reservation have been taken. */
+function withdrawal(items) {
+  const isDone = items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
+  return isDone ? "Withdrawn" : items.some(({ withdrawn }) => withdrawn) ? "Partly withdrawn" : "Open";
+}
+
 /**
  * All documents that exist at `time`, in the order of their dates:
- * { no, type, t, m, q, status, from, to, ref, movement?, amount? }. from and to hold the numbers of the
- * documents before and after. ref is what the game calls the thing: an order or a sales order.
+ * { no, type, t, m, q, status, from, to, ref, movement?, amount?, version?, center? }. from and to hold the
+ * numbers of the documents before and after. ref is what the game calls the thing: an order or a sales order.
+ * version is the production version of an order, center the cost center that takes the goods.
  */
 export function documents(run, time) {
   const list = [];
@@ -108,15 +117,24 @@ export function documents(run, time) {
   };
   const orderOf = (lot) => run.orders[lot - 1];
 
+  const rules = run.planningData().filter(({ t }) => t <= time);
+  const enteredAt = (id) => rules.find(({ config }) => config.orders.some((line) => line.id === id)).t;
+
   // ---- Demand ----
   const demand = new Map(); // game number → document
   for (const sale of salesAt(run, time)) {
     const { id, m, q, d, known = 0 } = sale;
     demand.set(id, make("so", { t: known, m, q, d, ref: id }));
   }
-  for (const { id, type, m, q, d } of run.config.orders) {
+  const byHand = []; // reservations that belong to no order
+  for (const { id, type, m, q, d } of rules.at(-1).config.orders) {
     if (type === 1) {
-      demand.set(id, make("fc", { t: 0, m, q, d, ref: id, status: "Planned" }));
+      demand.set(id, make("fc", { t: enteredAt(id), m, q, d, ref: id, status: "Planned" }));
+    } else if (type === 2) {
+      const items = [{ m, q, sloc: locationOf(m), withdrawn: 0 }];
+      const doc = make("rs", { t: enteredAt(id), m, q, d, ref: id, items, center: OWN_USE });
+      demand.set(id, doc);
+      byHand.push(doc);
     }
   }
 
@@ -127,17 +145,17 @@ export function documents(run, time) {
     (order) => order.made <= time && !(order.dropped != null && order.dropped <= time) && !order.invalid,
   );
   for (const order of exists) {
-    const { id, m, q, d, no, ops, kind, placed, made, fixed, finishAt, posted, closedFrom } = order;
+    const { id, m, q, d, no, ops, kind, placed, made, fixed, finishAt, version = 0 } = order;
     const isFirm = placed != null && placed <= time;
     const base = { m, q, d, ref: no };
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
       // Converting a planned order deletes it: the production order only keeps its number.
       const status = isFirm ? "Deleted at conversion" : fixed ? "Firmed" : "Open";
-      const planned = make("pl", { ...base, t: made, status, ...(isFirm && { gone: true }) });
+      const planned = make("pl", { ...base, t: made, status, version, ...(isFirm && { gone: true }) });
       proposal.set(id, planned);
       if (isFirm) {
-        firm.set(id, make("mo", { ...base, t: placed, status: "REL" }, [planned]));
+        firm.set(id, make("mo", { ...base, t: placed, status: "REL", version }, [planned]));
       }
     } else if (BOUGHT.has(kind)) {
       if (kind === "Purchase req.") {
@@ -180,10 +198,17 @@ export function documents(run, time) {
   }
   const postings = new Map();
   const scrap = new Map(); // order id and day → rejected pieces
+  let last = null;
   for (const event of run.des.events) {
     const { t, m, q, why, lot, inputs, quarantined, rejected } = event;
     if (t > time) {
       break;
+    }
+    // A released batch that is taken back goes into the tank a second time: 322 says that already.
+    const isBack = last?.why === "Back to quarantine" && last.lot === lot && last.t === t;
+    last = event;
+    if (isBack && why === "Into quarantine") {
+      continue;
     }
     const day = Math.floor(t / DAY);
     if (why === "Rejected at inspection") {
@@ -250,16 +275,28 @@ export function documents(run, time) {
     }
   }
   for (const [id, needs] of reservation) {
-    const isDone = needs.items.every(({ q, withdrawn }) => withdrawn >= q - 1e-3);
-    const some = needs.items.some(({ withdrawn }) => withdrawn);
     // Technical completion deletes what is still reserved.
-    needs.status = firm.get(id).status.includes("TECO")
-      ? "Deleted at TECO"
-      : isDone
-        ? "Withdrawn"
-        : some
-          ? "Partly withdrawn"
-          : "Open";
+    needs.status = firm.get(id).status.includes("TECO") ? "Deleted at TECO" : withdrawal(needs.items);
+  }
+  for (const { t, m, q, d } of manualIssues(run, time).issues) {
+    let left = q;
+    // For its own day; a replan can have moved the reservation since the stock was set aside.
+    const open = byHand
+      .filter((doc) => doc.m === m && minus(doc.q, doc.items[0].withdrawn) > 1e-3)
+      .sort((a, b) => Number(b.d === d) - Number(a.d === d) || a.d - b.d);
+    for (const doc of open) {
+      const [item] = doc.items;
+      const part = Math.min(left, minus(item.q, item.withdrawn));
+      if (part > 1e-6) {
+        item.withdrawn += part;
+        left -= part;
+        const posting = { t, m, q: part, ref: doc.ref, movement: "201", status: MOVEMENT_NAMES[201] };
+        make("md", { ...posting, center: OWN_USE }, [doc]);
+      }
+    }
+  }
+  for (const doc of byHand) {
+    doc.status = withdrawal(doc.items);
   }
 
   // ---- Quality ----

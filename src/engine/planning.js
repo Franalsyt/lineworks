@@ -1,6 +1,6 @@
 import { ELEMENT_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
 import { linkSupply } from "./links.js";
-import { byLevel, clone, dayCode, formatNumber, minus, round6, sum, times } from "./util.js";
+import { byLevel, clone, dayCode, formatNumber, isBought, minus, round6, sum, times } from "./util.js";
 
 const EPS = 1e-6;
 
@@ -57,9 +57,20 @@ export function lotSizes({ lot, mrp, size, least = 0, most = 0, round = 0 }, qty
   return [...times(whole, () => largest), rest];
 }
 
+/**
+ * The production version of an order: the one set for the material or, with `anyVersion`, the first whose
+ * dates and lot sizes allow it. `isFit` tells if the version allows it at all.
+ */
+export function versionFor({ versions, version, anyVersion }, day, qty) {
+  const allows = ({ from, to, min, max }) => day >= from && day <= to && qty >= min && qty <= max;
+  const first = anyVersion ? versions.findIndex(allows) : -1;
+  const index = first < 0 ? version : first;
+  return { index, isFit: allows(versions[index]) };
+}
+
 /** A first value for `use`: what the opening plan needs of a material per day, with one decimal. */
 export function averageUse(config, material) {
-  const { gross } = createPlanner(clone(config));
+  const { gross } = createPlanner(clone(config), { numbered: true });
   return Math.max(0.1, Math.round((sum(gross[material], (qty) => qty) / 28) * 10) / 10);
 }
 
@@ -71,8 +82,9 @@ export function averageUse(config, material) {
  * (purchase placed or job released), dropped. Nothing arrives or runs before it is placed. In
  * automatic mode the planner places each order itself on its release day.
  *
- * With `numbered`, texts use the stable number (PK420-D09-1: material, due day, rank) and each
- * order is linked to its demand. Without it they use the plain counter of the original app.
+ * With `numbered`, texts use the stable number (PK420-D09-1: material, due day, rank), each order is
+ * linked to its demand, and wait time runs around the clock. Without it, all is as in the original app:
+ * a plain counter, and eight hours of waiting count as one day.
  */
 export function createPlanner(config, { numbered = false } = {}) {
   const mats = [...config.mats];
@@ -112,6 +124,35 @@ export function createPlanner(config, { numbered = false } = {}) {
       finish = day;
     }
     return finish;
+  }
+  /** When a line opens: at 06:00, or earlier if its hours would not fit in the day. */
+  const opensAt = (line, day) => Math.min(6, 24 - openHours(line, day));
+  /** A point of the plan is a day and the share of its shift that is over. In hours since the start: */
+  const hourOf = (line, day, share) => day * 24 + opensAt(line, day) + share * openHours(line, day);
+  function pointAt(line, hour) {
+    const day = Math.floor(hour / 24);
+    const open = openHours(line, day);
+    const share = open ? (hour - day * 24 - opensAt(line, day)) / open : 0;
+    return day + Math.max(0, Math.min(1, share));
+  }
+  /**
+   * Until when an operation must be done, so that its wait is over when the next one starts at `start`. After
+   * the last operation, `start` is the end of the shift on the due day.
+   */
+  function doneBefore(start, op, next) {
+    if (!op.wait || !numbered) {
+      return start - op.wait / 8;
+    }
+    const day = next ? Math.floor(start) : start - 1;
+    return pointAt(op.line, hourOf((next ?? op).line, day, start - day) - op.wait);
+  }
+  /** When the next operation can start after one that ended at `end`. */
+  function readyAfter(end, op, next) {
+    if (!op.wait || !numbered) {
+      return end + op.wait / 8;
+    }
+    const day = Math.ceil(end) - 1; // the end of a shift belongs to its own day
+    return pointAt((next ?? op).line, hourOf(op.line, day, end - day) + op.wait);
   }
   const plan = [];
   const jobs = [];
@@ -235,7 +276,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
   function addLoad(ready, ops) {
     let cursor = ready;
-    for (const op of ops) {
+    for (const [k, op] of ops.entries()) {
       let hours = op.hrs;
       for (; hours > 1e-8 && cursor < 28; ) {
         const onDay = Math.floor(cursor);
@@ -245,29 +286,25 @@ export function createPlanner(config, { numbered = false } = {}) {
         hours -= worked;
         cursor = hours > 1e-8 || !open ? onDay + 1 : cursor + worked / open;
       }
-      cursor += op.wait / 8;
+      cursor = readyAfter(cursor, op, ops[k + 1]);
     }
   }
   function planJob(material, day, qty, kind, fixed, earliest, why, no) {
     const mat = mats[material];
-    const version = mat.versions[mat.version];
     const validOn = Math.max(day, today);
+    const { index, isFit } = versionFor(mat, validOn, qty);
+    const version = mat.versions[index];
     if (quality && MATERIALS[material].level === 2 && qty > tankOf(material) + EPS) {
       const sizes =
         formatNumber(qty) + " L does not fit its tank of " + formatNumber(tankOf(material)) + " L.";
       throw Error("A batch of " + sizes + " Use a smaller lot or order.");
     }
-    if (
-      !(validOn >= version.from && validOn <= version.to && qty >= version.min && qty <= version.max) &&
-      !fixed
-    ) {
+    if (!isFit && !fixed) {
       issues.push({
         m: material,
         d: day,
         msg:
-          "Version " +
-          (mat.version ? "B" : "A") +
-          " excludes " +
+          (mat.anyVersion ? "No version allows " : "Version " + (index ? "B" : "A") + " excludes ") +
           formatNumber(qty) +
           " " +
           UNITS[material] +
@@ -281,7 +318,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     if (mat.schedule === "Routing") {
       ready = day + 1;
       for (let k = ops.length - 1; k >= 0; k--) {
-        ready = startFromFinish(ready - ops[k].wait / 8, ops[k]);
+        ready = startFromFinish(doneBefore(ready, ops[k], ops[k + 1]), ops[k]);
       }
     }
     ready = Math.max(earliest, ready);
@@ -303,6 +340,7 @@ export function createPlanner(config, { numbered = false } = {}) {
         step: 0,
         left: ops[0].hrs,
         why,
+        ...(numbered && index && { version: index }), // left out for the first one
       },
       no,
     );
@@ -326,7 +364,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
   function coverShortage(material, day, qty, earliest, why) {
     const mat = mats[material];
-    const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+    const bought = isBought(mat);
     if (quality && MATERIALS[material].level === 2 && mat.lot !== "FX" && !bought) {
       for (const size of batchSizes(qty, tankOf(material))) {
         planJob(material, day, size, "Planned order", false, earliest, why);
@@ -338,7 +376,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       throw Error("Over 2,500 proposals. Increase the lot size or reduce demand.");
     }
     for (const lotQty of lotSizes(mat, qty)) {
-      if (mat.source === "F" || (mat.source === "X" && mat.buy)) {
+      if (isBought(mat)) {
         planPurchase(material, day, lotQty, earliest, why);
       } else {
         planJob(material, day, lotQty, "Planned order", false, earliest, why);
@@ -380,7 +418,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   function finishDays(material, week) {
     const mat = mats[material];
     const days = times(7, (k) => week * 7 + k);
-    const bought = mat.source === "F" || (mat.source === "X" && mat.buy);
+    const bought = isBought(mat);
     const { line } = mat.versions[mat.version].ops.at(-1);
     const open = bought ? [] : days.filter((day) => openHours(line, day) > 0);
     return open.length ? open : days.slice(0, 5);
@@ -738,8 +776,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       throw Error("The quantity must be above zero.");
     }
     if (order.ops) {
-      const { from, to, min, max } = mats[order.m].versions[mats[order.m].version];
-      if (day < from || day > to || qty < min || qty > max) {
+      if (!versionFor(mats[order.m], day, qty).isFit) {
         throw Error("The production version does not allow this quantity on " + dayCode(day) + ".");
       }
     } else if (order.vendor != null) {
@@ -1141,6 +1178,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     mats,
     sequence,
     openHours,
+    opensAt,
     coverShortage,
     allowance,
     close,

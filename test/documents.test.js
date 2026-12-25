@@ -47,7 +47,8 @@ test("what was made, received, issued and delivered is what the documents say", 
 test("every posting follows from a document that is not later", () => {
   const postings = ["mo", "po", "cf", "md", "dl", "iv", "bl", "il", "rs"];
   for (const { scene, list, byNo } of plants) {
-    for (const doc of list.filter(({ type }) => postings.includes(type))) {
+    const follows = ({ type, center }) => postings.includes(type) && !(type === "rs" && center); // or by hand
+    for (const doc of list.filter(follows)) {
       const what = `scene ${scene}, ${DOC_TYPES[doc.type].name} ${doc.no}`;
       if (!["md", "po"].includes(doc.type)) {
         assert.ok(doc.from.length, what + " has nothing before it");
@@ -60,6 +61,63 @@ test("every posting follows from a document that is not later", () => {
       );
     }
   }
+});
+
+test("stock reserved by hand is issued to a cost center on its day, and only then", () => {
+  for (const { scene, run, list, byNo } of plants) {
+    const reserved = list.filter(({ type, center }) => type === "rs" && center);
+    assert.deepEqual(
+      reserved.map(({ m, q, d, status }) => ({ m, q, d, status })),
+      [{ m: 4, q: 180, d: 4, status: "Withdrawn" }],
+      "scene " + scene,
+    );
+    const [doc] = reserved;
+    const issues = doc.to.map((no) => byNo.get(no));
+    assert.ok(issues.every((one) => one.movement === "201" && one.center === doc.center));
+    near(total(issues), 180, "scene " + scene + " issued");
+    assert.equal(list.filter(({ movement }) => movement === "201").length, issues.length);
+    const before = documents(run, 3 * 86400).find(({ no }) => no === doc.no);
+    assert.equal(before.status, "Open");
+    assert.equal(before.to.length, 0);
+  }
+});
+
+test("a replan that adds a forecast and a reservation enters them at its own time", () => {
+  const opening = prepareConfig(createScenario(0));
+  const config = structuredClone(opening);
+  config.orders.push(
+    { id: "RS-900", type: 2, m: 5, d: 9, q: 12.5, locked: true },
+    { id: "FC-901", type: 1, m: 0, d: 20, q: 30, locked: true },
+  );
+  config.lastLine = 901;
+  const t = 5 * 86400 + 30000;
+  const run = runFactory(opening, { decisions: [{ t, type: "replan", config }] });
+  const list = documents(run, END);
+  const find = (type, id) => list.find((doc) => doc.type === type && doc.ref === id);
+  assert.equal(find("rs", "RS-900").t, t);
+  assert.equal(find("fc", "FC-901").t, t);
+  assert.equal(documents(run, t - 1).filter(({ ref }) => ["RS-900", "FC-901"].includes(ref)).length, 0);
+  const issued = list.filter(({ movement, m }) => movement === "201" && m === 5);
+  near(total(issued), 12.5, "the exact quantity, not the rounded one of the text");
+});
+
+test("a batch taken back after its release is received once and blocked again", () => {
+  const { run, list } = plants[1];
+  const used = run.des.events.find((event) => event.inputs?.some((input) => input.m === 2 && input.lot));
+  const { lot } = used.inputs.find((input) => input.m === 2);
+  const { no } = run.batches.find((batch) => batch.id === lot);
+  const t = used.t + 1800;
+  const recall = [{ t, type: "batch", order: no, action: "hold" }];
+  const after = documents(runFactory(run.config, { decisions: recall }), END);
+  const of = (docs, movement) => docs.filter((doc) => doc.ref === no && doc.movement === movement);
+  const made = run.orders[lot - 1].posted;
+  near(total(of(list, "101")), made, "received without the recall");
+  near(total(of(after, "101")), made, "received with the recall");
+  const back = of(after, "322");
+  assert.equal(back.length, 1);
+  assert.ok(back[0].t === t && back[0].q > 0 && back[0].q < made);
+  const confirmed = after.filter(({ type, ref }) => type === "cf" && ref === no);
+  near(total(confirmed), made, "confirmed once");
 });
 
 test("a delivery can be traced back to what was bought for it", () => {

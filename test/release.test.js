@@ -79,14 +79,21 @@ test("automatic mode gives the same run with and without the Stage 1 records", (
   for (let seed = 201; seed <= 208; seed++) cases.push([`seed ${seed}`, () => randomConfig(seed)]);
   for (const lot of ["EX", "FX"])
     for (const cartons of [0, 180]) cases.push([lot + cartons, () => workedExample({ lot, cartons })]);
+  // The plan of the game counts waiting around the clock, the original counts eight hours of it as a day.
+  const withoutWaits = (config) => {
+    config.mats.forEach((mat) => mat.versions.forEach(({ ops }) => ops.forEach((op) => (op.wait = 0))));
+    return config;
+  };
+  const same = (a, b, name) => assert.ok(JSON.stringify(a) === JSON.stringify(b), name); // too long for a diff
   for (const [name, make] of cases) {
-    const before = simulate(make());
-    const after = runFactory(prepareConfig(make()));
+    const before = simulate(withoutWaits(make()));
+    const after = runFactory(prepareConfig(withoutWaits(make())));
     const facts = (run) => run.events.map(({ ref, inputs, ...event }) => event);
-    assert.deepEqual(facts(after), facts(before), name);
+    same(facts(after), facts(before), name + ": events");
     assert.deepEqual(after.kpi, before.kpi, name);
-    assert.deepEqual(after.snap, before.snap, name);
+    same(after.snap, before.snap, name + ": evenings");
     checkAll(after, name);
+    checkAll(runFactory(prepareConfig(make())), name + " with its waits");
   }
 });
 

@@ -11,6 +11,7 @@ import {
   MATERIAL_NAMES,
   SCENARIO_NAMES,
   UNITS,
+  versionText,
 } from "../engine/catalog.js";
 import { dayCode, formatNumber, gapSince, sum } from "../engine/util.js";
 import { ICONS } from "./icons.js";
@@ -504,6 +505,7 @@ export function orderDialog(no) {
           : statRow("Expected arrival", end[1])
         : statRow(end[0], order.finishAt == null ? end[1] : minute(order.finishAt))) +
       (order.fixed ? statRow("Date and quantity", "Fixed") : "") +
+      (order.ops && !order.invalid ? statRow("Production version", versionText(order.version)) : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
   html += costPane(order) + demandPane(order) + batchPane(order);

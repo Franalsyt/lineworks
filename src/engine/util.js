@@ -47,6 +47,9 @@ export const pickupsAt = (run, t) =>
 
 export const minus = (a, b) => round6(a - b);
 
+/** Procured from outside: always, or because the player prefers it. */
+export const isBought = ({ source, buy }) => source === "F" || (source === "X" && !!buy);
+
 /** Planned by its level, not by single needs: reorder level (VB) and buffer (DD). */
 export const byLevel = ({ mrp }) => mrp === "VB" || mrp === "DD";
 

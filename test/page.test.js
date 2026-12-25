@@ -1471,13 +1471,121 @@ test("SAP documents are listed by kind, and each leads to the one before", async
   }
 });
 
+test("every value of the master data that can be changed leads to its setting", async (t) => {
+  for (const [width, scene] of [
+    [1440, 9],
+    [390, 0],
+  ]) {
+    const app = await open(t, width);
+    await app.close();
+    if (scene) {
+      await app.scene(scene);
+    }
+    const kinds = await app.page.evaluate(() => {
+      const view = [...document.querySelectorAll("[data-action]")].find((e) => e.dataset.action === "view:4");
+      view.click();
+      return [...document.querySelector('select[data-master="kind"]').options].map(({ value }) => value);
+    });
+    assert.equal(kinds.length, 9);
+    const seen = new Set();
+    for (const kind of kinds) {
+      await app.press("view:4");
+      await app.page.selectOption('select[data-master="kind"]', kind);
+      const ids = await app.page.evaluate(() =>
+        [...document.querySelector('select[data-master="id"]').options].map(({ value }) => value),
+      );
+      for (const id of ids) {
+        await app.press("view:4");
+        await app.page.selectOption('select[data-master="id"]', id);
+        const actions = await app.page.evaluate(() =>
+          [...document.querySelectorAll('#masterdata [data-action^="setting:"]')].map(
+            (e) => e.dataset.action,
+          ),
+        );
+        for (const action of actions) {
+          const like = kind + action.replace(/\d+/g, "#"); // one of each kind is enough
+          if (seen.has(like)) {
+            continue;
+          }
+          seen.add(like);
+          await app.press("view:4");
+          const spot = await app.page.evaluate((name) => {
+            document.querySelectorAll(".spot").forEach((e) => e.classList.remove("spot"));
+            [...document.querySelectorAll("#masterdata [data-action]")]
+              .find((e) => e.dataset.action === name)
+              .click();
+            const element = document.querySelector(".spot");
+            const box = element?.getBoundingClientRect();
+            return !!box && box.width > 0 && box.bottom > 0 && box.top < innerHeight;
+          }, action);
+          assert.ok(spot, `${kind} ${id}: ${action} at ${width}`);
+        }
+      }
+    }
+    assert.ok(seen.size > (scene ? 50 : 35), "only " + seen.size);
+    await app.healthy("master data at " + width);
+  }
+});
+
+test("a record shows an edit at once, and the version MRP chose is on the order", async (t) => {
+  const app = await open(t);
+  await app.close();
+  await app.press("view:4");
+  await app.page.selectOption('select[data-master="kind"]', "material");
+  await app.page.selectOption('select[data-master="id"]', "1");
+  await app.press("materials");
+  await app.press("choose:1");
+  await app.press("pick:mats.1.lot:FX");
+  assert.match(
+    await app.page.innerText("#masterdata"),
+    /Fixed lot size[^]*FX · Fixed|FX · Fixed[^]*Fixed lot size/,
+  );
+  await app.press("pick:mats.1.lot:EX");
+  await app.page.evaluate(() => (document.querySelector("#recipe").open = true));
+  const set = (key, value) =>
+    app.page.evaluate(
+      ([name, next]) => {
+        const field = document.querySelector(`[data-key="${name}"]`);
+        if (field.type === "checkbox") {
+          field.checked = next;
+        } else {
+          field.value = next;
+        }
+        field.dispatchEvent(new Event("input", { bubbles: true }));
+        field.dispatchEvent(new Event("change", { bubbles: true }));
+      },
+      [key, value],
+    );
+  await set("mats.1.versions.0.max", "300");
+  await set("mats.1.anyVersion", true);
+  await app.page.selectOption('select[data-master="kind"]', "version");
+  await app.page.selectOption('select[data-master="id"]', "1-0");
+  assert.match(await app.page.innerText("#masterdata"), /Lot size to[^]*300[^]*MRP may choose it/);
+  await app.press("run");
+  await app.close();
+  await app.clock(9, 9 * 86400);
+  await app.press("view:4");
+  await app.page.selectOption("select[data-doctype]", "mo");
+  const versions = new Set();
+  for (const button of await app.page.locator('#documents [data-action^="doc:"]').all()) {
+    await button.click();
+    const text = await app.dialog();
+    if (/Filled bottle/.test(text)) {
+      versions.add(text.match(/Production version\s+(\d{4} · [A-Za-z ]+)/)[1].trim());
+    }
+    await app.close();
+  }
+  assert.deepEqual([...versions].sort(), ["0001 · Standard", "0002 · High speed"]);
+  await app.healthy("versions chosen by MRP");
+});
+
 test("plant and storage locations show where each material lies", async (t) => {
   const app = await open(t);
   await app.close(); // the welcome
   await app.scene(8);
   await app.press("view:4");
   const text = await app.page.innerText("#organisation");
-  assert.match(text, /Company code 1000[^]*Plant 1000[^]*RM01[^]*Unrestricted/i);
+  assert.match(text, /Client[^]*100[^]*Company code[^]*1000[^]*Sales area[^]*RM01[^]*Unrestricted/i);
   await app.press("ledger:1");
   await app.press("log:4");
   assert.match(await app.page.innerText("#report"), /BB01 · Bottle buffer/);
