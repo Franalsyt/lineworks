@@ -4,6 +4,7 @@ import { ELEMENT_NAMES, MATERIALS, MATERIAL_NAMES, UNITS } from "../engine/catal
 import { orderStatus } from "../engine/prepare.js";
 import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
 import { customerName } from "./customers.js";
+import { NODES, figures, layout } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
 import { DAY, money, percent, timestamp } from "./format.js";
 import { daySelect, note, pageHeading, sheet, table, tableRow } from "./parts.js";
@@ -54,6 +55,57 @@ function ordersNow() {
 
 const card = (action, name, value, detail = "") =>
   button(action, `<span>${name}</span><b>${value}</b>${detail ? `<small>${detail}</small>` : ""}`, "node");
+
+function traceSheet() {
+  const plant = { config: state.config, run: state.run };
+  const list = figures(plant);
+  const trace = state.trace;
+  const figure = list.includes(trace.figure) ? trace.figure : list[0];
+  const { cards, pipes, width, height, total } = layout(plant, figure, trace.steps, trace.open);
+  const picked = cards.some(({ id }) => id === trace.node) ? trace.node : figure;
+  const node = NODES[picked];
+  const replay = trace.replay;
+  trace.replay = false;
+  const lines = pipes
+    .map(
+      ({ from, to, d, level }) =>
+        `<path d="${d}" style="--k:${level}" class="${NODES[from].kind === "You set" ? "set" : ""}${from === picked || to === picked ? " hot" : ""}"/>`,
+    )
+    .join("");
+  const boxes = cards
+    .map(({ id, x, y, level, hidden }) => {
+      const { kind, name, value } = NODES[id];
+      const tone = id === figure ? " figure" : kind === "You set" ? " set" : "";
+      return (
+        `<div class="trace" style="left:${x}px;top:${y}px;--k:${level}">` +
+        button(
+          "traceNode:" + id,
+          `<small>${kind}</small><span>${name}</span><b>${value(plant)}</b>`,
+          "gnode" + tone + (id === picked ? " picked" : ""),
+        ) +
+        (hidden ? button("traceOpen:" + id, `▲ +${hidden}`, "unfold", "Show what feeds " + name) : "") +
+        "</div>"
+      );
+    })
+    .join("");
+  return sheet(
+    "Where a number comes from",
+    '<div class="segments">' +
+      list
+        .map((id) => button("traceFigure:" + id, NODES[id].name, id === figure ? "selected" : ""))
+        .join("") +
+      "</div>" +
+      `<div class="traced" id="traced"><div class="graph${replay ? " replay" : ""}" style="width:${width}px;height:${height}px">` +
+      `<svg width="${width}" height="${height}" aria-hidden="true">${lines}</svg>${boxes}</div></div>` +
+      `<div class="pane" id="tracedNode"><h3>${node.name} · ${node.value(plant)}</h3><p>${node.text}</p>` +
+      (node.expr ? `<p><b>Calculation:</b> ${node.expr}</p>` : "") +
+      button(node.go, node.kind === "You set" ? "Change it" : "Show it", "link") +
+      "</div>" +
+      note("Dashed pipes start at something you set. The figures are for the whole 28 days."),
+    (cards.length < total ? button("traceAll", "Unfold all", "secondary") : "") +
+      button("traceReplay", "Replay the flow", "secondary"),
+  );
+}
 
 function pathSheet() {
   const { mats, orders, shifts } = state.config;
@@ -226,6 +278,9 @@ const DATA = [
 export function flowView() {
   return (
     pageHeading("Data flow", "Where the data comes from, what it turns into, and what is not there.") +
+    '<div id="trace">' +
+    traceSheet() +
+    "</div>" +
     pathSheet() +
     chainSheet() +
     '<div id="dataList">' +

@@ -1425,3 +1425,21 @@ test("words of SAP are underlined, their box locks and opens the next one", asyn
   await app.page.waitForFunction(() => !document.querySelector(".tip")); // closing is told a moment later
   await app.healthy("after the boxes");
 });
+
+test("a number can be traced back, unfolded and replayed", async (t) => {
+  const app = await open(t);
+  await app.close(); // the welcome
+  await app.press("view:4");
+  const cards = () => app.page.locator("#trace .gnode").count();
+  const some = await cards();
+  await app.press("traceAll");
+  assert.ok((await cards()) > some);
+  await app.page.locator('[data-action="traceNode:mrp"]').click();
+  assert.match(await app.page.innerText("#tracedNode"), /bill of material/);
+  assert.ok(await app.page.locator("#tracedNode .term").count(), "its words are explained");
+  await app.press("traceFigure:spend");
+  assert.match(await app.page.innerText("#tracedNode"), /Purchase spend/);
+  await app.press("traceReplay");
+  assert.equal(await app.page.locator(".graph.replay").count(), 1);
+  await app.healthy("the traced number");
+});

@@ -474,3 +474,12 @@ dialog.future :is(td,th){padding:10px 6px}dialog.future td:first-child{white-spa
 .tip .ring{position:absolute;right:10px;top:12px;width:13px;height:13px;border-radius:50%;background:conic-gradient(var(--green) var(--p,0%),var(--b) 0)}
 .tip.locked{border-width:2px}
 .tip.locked .ring{background:var(--green)}
+#trace .segments{margin:0 20px 10px}.traced{overflow-x:auto;padding:0 12px}.graph{position:relative;margin:0 auto}.graph svg{position:absolute;left:0;top:0}
+.graph path{fill:none;stroke:var(--b);stroke-width:3}.graph path.set{stroke-dasharray:6 5}.graph path.hot{stroke:var(--green)}
+.trace{position:absolute;width:164px;height:66px}.gnode{display:block;width:100%;height:100%;text-align:left;background:#fff;border:1px solid var(--b);border-radius:10px;padding:5px 10px;line-height:1.25;overflow:hidden}
+.gnode small,.gnode span{display:block;font-size:.7rem;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.gnode span{font-size:.82rem;color:var(--ink)}.gnode b{font-size:.98rem}
+.gnode.set{background:var(--paper);border-style:dashed}.gnode.figure{background:var(--strong);border-color:var(--strong);color:#fff}.gnode.figure :is(small,span){color:#fff}.gnode.picked{outline:2px solid var(--orange);outline-offset:2px}
+.unfold{position:absolute;right:4px;top:-24px;font-size:.72rem;padding:1px 9px;border-radius:12px;background:var(--mint);border:1px solid var(--b);color:var(--strong)}
+#tracedNode{margin:10px 20px}#trace .sheet>.small{margin:10px 20px 16px!important}
+@keyframes flow-in{from{opacity:.08}}.graph.replay :is(.trace,path){animation:flow-in .5s calc(var(--k)*.45s) both}
+@media(prefers-reduced-motion:reduce){.graph.replay :is(.trace,path){animation:none}}

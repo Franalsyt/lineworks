@@ -38,6 +38,7 @@ export const state = {
   orderTab: 0,
   orderFilter: -1,
   ledgerTab: 0,
+  trace: { figure: "service", steps: 8, open: [], node: null, replay: false }, // see dataflow.js
   editing: null,
   scene: 0,
   policies: [], // plans kept for "Which plan is better?": planning data only, two at most

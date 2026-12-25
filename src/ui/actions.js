@@ -508,6 +508,22 @@ export function handleAction(command) {
     renderReport();
     return;
   }
+  if (action.startsWith("trace")) {
+    const trace = state.trace;
+    if (action === "traceFigure") {
+      Object.assign(trace, { figure: first, steps: 8, open: [], node: null });
+    } else if (action === "traceNode") {
+      trace.node = first;
+    } else if (action === "traceOpen") {
+      trace.open.push(first);
+    } else if (action === "traceAll") {
+      trace.steps = 99;
+    } else {
+      trace.replay = true;
+    }
+    renderReport();
+    return;
+  }
   if (action === "log") {
     state.ledgerTab = index;
     renderReport();
