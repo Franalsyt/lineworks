@@ -1,6 +1,6 @@
 // Players for the tests of the investigation. They get what a player sees, and nothing of the answer.
 import { LINE_NAMES } from "../src/engine/catalog.js";
-import { recipesOf } from "../src/engine/hidden.js";
+import { countedBy, recipesOf } from "../src/engine/hidden.js";
 import { finding } from "../src/enquete/checks.js";
 import { levelOf } from "../src/enquete/draw.js";
 
@@ -41,6 +41,11 @@ export function detective(theCase) {
     const work = run.snap.slice(0, today + 1).map(({ lines }) => lines[line]);
     const [busy, done] = ["used", "done"].map((key) => work.reduce((all, one) => all + one[key], 0));
     const share = done / (busy * Math.max(...recipes.map(({ op }) => op.rate)));
+    // The counter on the line against the log, evening by evening.
+    const counted = work.reduce((all, _, d) => all + countedBy(run, line, (d + 1) * 86400 - 1), 0);
+    if (counted < 0.95 * done) {
+      add("count:" + [2, 1, 0, 0][line], 900 * (1 - counted / done));
+    }
     add("time:" + line, busy > 5 ? 0.4 * (1 - share) : 0);
   }
   first.forEach(({ m, late }) => run.des.bookedAt(m, now) > 0.3 * late && add("count:" + m, 1000));
@@ -74,7 +79,13 @@ export function detective(theCase) {
     } else {
       const { text } = finding(theCase, id);
       const how = TRACES.find(([words]) => words.test(text))?.[1];
-      if (how) {
+      if (/the line confirmed/.test(text)) {
+        answer = {
+          place:
+            "line:" + LINES.find((one) => recipesOf(config, one).some(({ made }) => made === Number(key))),
+          how: "over",
+        };
+      } else if (how) {
         answer = { place: "store:" + key, how };
       } else {
         // A line took it: the one that uses this material.

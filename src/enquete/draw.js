@@ -61,13 +61,14 @@ function drawer(seed, key) {
 }
 
 /** The same habit, but so small that the stores can take it. */
-const faint = ({ losses, doses, paces, shorts }) => ({
+const faint = ({ losses, doses, paces, shorts, claims }) => ({
   losses: losses?.map((one) => ({ ...one, q: Math.max(1, Math.round(one.q * 0.08)) })),
   doses: doses?.map((one) => ({ ...one, factor: 1 + Math.round((one.factor - 1) * 12) / 100 })),
   paces: paces?.map((one) => ({ ...one, factor: 0.95 })),
   shorts: shorts?.map((one) => ({ ...one, factor: 0.97 })),
+  claims: claims?.map((one) => ({ ...one, factor: 0.97 })),
 });
-const KINDS = ["losses", "doses", "paces", "shorts"];
+const KINDS = ["losses", "doses", "paces", "shorts", "claims"];
 const both = (one, other) =>
   Object.fromEntries(KINDS.map((kind) => [kind, [...(one[kind] ?? []), ...(other[kind] ?? [])]]));
 /** The stores and lines that something hidden touches. */

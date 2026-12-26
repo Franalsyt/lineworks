@@ -1,6 +1,7 @@
 // What the floor does and no record shows.
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { countedBy } from "../src/engine/hidden.js";
 import { runFactory } from "../src/engine/simulate.js";
 import { clone, sum } from "../src/engine/util.js";
 import { makeCase, plantOf } from "../src/enquete/draw.js";
@@ -31,6 +32,21 @@ test("a short delivery is booked in full", () => {
   const gap = (t) => run.des.bookedAt(4, t) - run.des.stockAt(4, t);
   assert.ok(gap(11.9 * DAY) > 100);
   assert.equal(gap(12 * DAY + 1), 0);
+});
+
+test("a line that confirms too much fills only the books, and its counter knows", () => {
+  const honest = play();
+  const run = play({ claims: [{ line: 1, m: 1, factor: 0.5, from: 0 }], found: 9 * DAY });
+  assert.ok(run.des.bookedAt(1, 8 * DAY) - run.des.stockAt(1, 8 * DAY) > 100);
+  assert.equal(run.des.bookedAt(1, 9 * DAY + 1), run.des.stockAt(1, 9 * DAY + 1));
+  const evening = (d) => (d + 1) * DAY - 1;
+  for (const line of [0, 1, 2, 3]) {
+    for (const d of [0, 1, 4, 7]) {
+      const { done } = honest.snap[d].lines[line];
+      assert.ok(Math.abs(countedBy(honest, line, evening(d)) - done) < 0.01, `line ${line}, day ${d}`);
+    }
+  }
+  assert.ok(countedBy(run, 1, evening(1)) < 0.9 * run.snap[1].lines[1].done);
 });
 
 test("a store never gives more than it has", () => {

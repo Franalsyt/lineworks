@@ -59,6 +59,24 @@ test("a case is played to its end, and says nothing before", async (t) => {
   assert.equal(await pins(".ghost"), await pins(""));
   assert.ok((await pins("")) >= 14);
 
+  await press("pins");
+  // Walking along with somebody costs nothing, and the truck shows its paper.
+  await press("tab:check");
+  await press("follow:magda");
+  await page.waitForSelector("#enquete .lifechip.person");
+  await press("play");
+  await press("tab:records");
+  await press("record:gate");
+  await press("delivery:0");
+  assert.match(
+    await page.evaluate(() => document.querySelector(".lifechip.gate").innerText),
+    /Paper: .* kg\nScale: .* kg/,
+  );
+  assert.equal(await page.locator("#enquete .counter").count(), 4);
+  await press("tab:check");
+  assert.match(await page.evaluate(() => document.querySelector(".left").innerText), /^3 of 3/);
+  await press("pins");
+
   // Three checks, then no more. The page can be closed in between.
   await press("tab:check");
   await press("pick:line:1");
@@ -111,6 +129,7 @@ test("the case file fits a phone", async (t) => {
     "record:log",
     "record:recipes",
     "record:orders",
+    "record:gate",
     "tab:accuse",
   ]) {
     await press(deed);

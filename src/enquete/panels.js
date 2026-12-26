@@ -3,7 +3,7 @@ import { LINE_NAMES, MATERIALS, WEEKDAYS } from "../engine/catalog.js";
 import { recipesOf } from "../engine/hidden.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "../ui/icons.js";
-import { HOW } from "./causes.js";
+import { HOW, PEOPLE } from "./causes.js";
 import {
   DRY,
   LINES,
@@ -18,6 +18,7 @@ import {
   verdict,
 } from "./checks.js";
 import { LEVELS, levelOf } from "./draw.js";
+import { kilos } from "./life.js";
 import { planPanel } from "./plan.js";
 
 export const press = (action, content, className = "", more = "") =>
@@ -68,6 +69,7 @@ function casePanel(theCase, file) {
 <li>Watch the plant. You can go back to D01, but not into the future.</li>
 <li>Click what looks odd. Looking is free. Not everything that is odd does harm.</li>
 <li>The records are free too. They say what people booked, not what is there. The button below the plant puts them on the plant: every figure is a belief, with a question mark, until you check it.</li>
+<li>Look at the small things. Each line has a counter, there is a scale at the gate, and whoever books something by hand scans it. Not every box needs a scan: many hold nothing that was ever in stock.</li>
 <li>The evening is long enough for ${levelOf(theCase.level).checks} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li>${theCase.level === "apprentice" ? "<li>A way to begin: does a line, or a customer, wait for something that the books say is there?</li>" : ""}</ul>
 <h3>Notebook</h3>${notes || "<p class='small'>Still empty. Begin where the hospital is, or begin with what looks odd.</p>"}${notes || file.done ? "" : levels(theCase, "Another level?")}`;
 }
@@ -95,7 +97,12 @@ function checkPanel(theCase, file) {
   }
   const list = (places) =>
     `<div class="chips">${places.map((place) => press("pick:" + place, placeName(place), picked === place ? "selected" : "", `aria-pressed="${picked === place}"`)).join("")}</div>`;
-  return `<p class="left"><b>${left}</b> of ${most} checks left</p>${top}<h3>Lines</h3>${list(LINES)}<h3>Stores</h3>${list(STORES)}`;
+  return `<p class="left"><b>${left}</b> of ${most} checks left</p>${top}<h3>Lines</h3>${list(LINES)}<h3>Stores</h3>${list(STORES)}
+<h3>People</h3><p class="small">Walk along with somebody before the shift. It costs no check. Press again for the next time.</p><div class="chips">${Object.entries(
+    PEOPLE,
+  )
+    .map(([who, { name }]) => press("follow:" + who, name.split(",")[0]))
+    .join("")}</div>`;
 }
 
 function shiftLog({ run, today }, line) {
@@ -118,6 +125,7 @@ const RECORDS = [
   ["log", "Shift log"],
   ["recipes", "Recipes"],
   ["orders", "Orders"],
+  ["gate", "Gate"],
 ];
 function recordsPanel(theCase, { record, line }) {
   const { run, now, today, choices } = theCase;
@@ -133,6 +141,16 @@ function recordsPanel(theCase, { record, line }) {
             `<tr><td>${name}<small>${MATERIALS[made].name}</small></td><td>${amount(made, op.rate)}</td><td>${bom.map(({ m, q }) => `${amount(m, q)}<small>${MATERIALS[m].name}</small>`).join("")}</td></tr>`,
         ),
     ).join("")}</tbody></table>`;
+  }
+  if (record === "gate") {
+    const past = theCase.deliveries.map((one, k) => [one, k]).filter(([{ t }]) => t <= now);
+    return `${tabs}<p class="small">What came in, as the paper says it. The system books the paper. The scale stands at the gate, and nobody writes down what it shows.</p><table><thead><tr><th>Day</th><th>On the paper, and booked</th><th></th></tr></thead><tbody>${past
+      .reverse()
+      .map(
+        ([{ t, items, kilos: weight }, k]) =>
+          `<tr><td>${weekday(Math.floor(t / 86400))} ${dayCode(Math.floor(t / 86400))}</td><td>${items.map(({ m, q }) => `${amount(m, q)}<small>${MATERIALS[m].name}</small>`).join("")}<small>${kilos(weight)}</small></td><td>${press("delivery:" + k, "See the truck", "link")}</td></tr>`,
+      )
+      .join("")}</tbody></table>`;
   }
   if (record === "orders") {
     const past = run.sales.filter(({ d }) => d <= today).reverse();

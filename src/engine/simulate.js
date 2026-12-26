@@ -690,12 +690,25 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     return null;
   }
+  const claimed = mats.map(() => 0); // booked as made and not there, not yet a whole piece
+  function dropClaimed({ m, ops }, qty) {
+    claimed[m] += qty * (1 - habit("claims", ops[0].line, m));
+    const gone = Math.min(Math.floor(claimed[m] + EPS), stock[m]);
+    if (gone > EPS) {
+      claimed[m] -= gone;
+      moveStock(m, -gone, "Unseen");
+      miss(m, gone);
+    }
+  }
   /** Books output of a job: the goods receipt, or for managed bulk the filling of its batch. */
   function book(job, qty, index) {
     if (qualityNow() && MATERIALS[job.m].level === 2) {
       fillBatch(job, qty);
     } else {
       moveStock(job.m, qty, job.kind, planner.label(job), job.id, index);
+      if (hidden?.claims) {
+        dropClaimed(job, qty);
+      }
     }
     job.posted = round6(job.posted + qty);
   }

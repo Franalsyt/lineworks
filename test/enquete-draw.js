@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CAUSES, HOW } from "../src/enquete/causes.js";
-import { LINES, STORES, checksAt, finding, gapOf, story, verdict } from "../src/enquete/checks.js";
+import { LINES, STORES, checksAt, finding, gapOf, proofOf, story, verdict } from "../src/enquete/checks.js";
 import { levelOf, tryCase } from "../src/enquete/draw.js";
 
 function firstCase(key) {
@@ -30,8 +30,12 @@ export function checkCauses(from, to) {
 
       // The records and the floor differ at the origin, and that check is the proof.
       const checks = checksAt(place).map(([id]) => id);
-      const odd = checks.filter((id) => finding(one, id).odd);
-      assert.equal(odd.length, 1, checks.join());
+      const odd = [proofOf(answer)];
+      assert.ok(finding(one, odd[0]).odd);
+      assert.deepEqual(
+        checks.filter((id) => finding(one, id).odd),
+        how === "over" ? [] : odd, // a line that confirms too much works by the book in all else
+      );
       const guess = { place, how, dry: String(dry.lines[0] ?? "none"), next };
       assert.deepEqual(
         { ...verdict(one, guess, odd), proof: verdict(one, guess, odd).proof.done },

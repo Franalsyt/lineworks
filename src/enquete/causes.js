@@ -12,6 +12,7 @@ export const HOW = {
   slow: "The line works slower than the standard",
   place: "The goods are there, but not where the system looks",
   fewer: "A delivery was smaller than the paper said",
+  over: "The line confirms more than it makes",
   late: "Work is done, but booked too late",
   plan: "The plan is wrong, and the floor is right",
 };
@@ -182,6 +183,7 @@ export const CAUSES = [
   },
   {
     key: "carpet",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:5",
     stops: PACKING,
     how: "gone",
@@ -200,6 +202,7 @@ export const CAUSES = [
   },
   {
     key: "garden",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:4",
     stops: FROM_FILLING,
     how: "gone",
@@ -217,6 +220,7 @@ export const CAUSES = [
   },
   {
     key: "label",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:3",
     stops: ALL,
     how: "place",
@@ -239,6 +243,7 @@ export const CAUSES = [
   },
   {
     key: "pyramid",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:0",
     stops: [],
     how: "place",
@@ -257,6 +262,7 @@ export const CAUSES = [
   // The same things again, and this time they mean something else.
   {
     key: "gate",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:1",
     stops: PACKING,
     how: "gone",
@@ -354,6 +360,7 @@ export const CAUSES = [
   },
   {
     key: "fertiliser",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:2",
     stops: FROM_FILLING,
     how: "gone",
@@ -370,6 +377,7 @@ export const CAUSES = [
   },
   {
     key: "parked",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:2",
     stops: FROM_FILLING,
     how: "place",
@@ -409,6 +417,50 @@ export const CAUSES = [
     sap: "Confirm quantity and time together for every operation. The difference to the standard values is the missing speed.",
   },
   // Nothing on the floor points to these.
+  {
+    key: "ear",
+    place: "line:1",
+    stops: PACKING,
+    how: "over",
+    clue: null,
+    who: "bruno",
+    guilty: "I type in what Sabine should have made. She tries so hard. Who am I to write down less?",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 1, m: 1, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed vials were made`,
+      };
+    },
+    truth:
+      "Bruno confirmed what the filler should have made, and not what the counter showed. The system saw a full vial buffer, and packing saw an empty one.",
+    lesson:
+      "A confirmation is a statement by a person, and a counter is a measurement. When the two differ, the plan follows the person.",
+    sap: "Compare the confirmed yield (CO11N, or the process order confirmation) with the machine counter. An interface from the line can post the yield by itself.",
+  },
+  {
+    key: "round",
+    place: "line:2",
+    stops: [],
+    how: "over",
+    clue: null,
+    who: "tomek",
+    guilty: "I write round numbers. A round number looks as if somebody has worked. The rest comes tomorrow.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 2, m: 0, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed packs were made`,
+      };
+    },
+    truth:
+      "Tomek confirmed round numbers, always above what the packing line had made. The system promised packs to the hospital that had never been packed.",
+    lesson:
+      "The last confirmation before the customer is the one that turns into a promise. An error there is late the same day.",
+    sap: "Compare the confirmed yield with the counter of the line at the end of every shift, and correct it with a cancellation (CO13) before the truck is planned.",
+  },
   ...[
     [3, ALL, "broth", "The driver is a poet. He said the drums are full of possibility."],
     [
