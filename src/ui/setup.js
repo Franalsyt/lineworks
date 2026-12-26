@@ -53,7 +53,7 @@ const pictures = (path, value, choices) =>
   choices
     .map(([own, title, small, picture]) =>
       button(
-        `set:${path}:${JSON.stringify(own)}`,
+        `set:${path}:${JSON.stringify(own).replaceAll('"', "&quot;")}`,
         picture + `<b>${title}</b><small>${small}</small>`,
         own === value ? "selected" : "",
       ),

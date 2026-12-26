@@ -1,3 +1,5 @@
+import { judge } from "./chaos.js";
+import { factsOf } from "./jury.js";
 import { decisionsUntil, prepareConfig } from "../engine/prepare.js";
 import { clone } from "../engine/util.js";
 import { createScenario } from "../engine/scenarios.js";
@@ -121,6 +123,7 @@ export function runMrp(replay = false, confirmed = false) {
     const game = same ? currentGame() : { opening, decisions: [] };
     const run = same ? state.run : runGame(game);
     const { kpi } = state.run;
+    const known = factsOf(state.run);
     adoptGame(game, run);
     matchBaseline(); // the edits may have drawn another future
     showChange(kpi);
@@ -133,6 +136,7 @@ export function runMrp(replay = false, confirmed = false) {
       state.tab = 3;
     }
     refreshAll();
+    judge(known);
     let message = same ? "Nothing changed, so the result is the same." : resultText(kpi, run.kpi);
     if (isByHand) {
       message = "Planned. Nothing you took over moves until you place, release or post it.";
@@ -195,10 +199,12 @@ export function decide(decision, message, confirmed = false) {
     };
     const edited = !sameData(state.config, state.draft);
     const { kpi } = state.run;
+    const known = factsOf(state.run);
     const met = meetsGoal();
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
     showChange(kpi);
     refreshAll();
+    judge(known);
     if (!met && meetsGoal() && !state.run.issues.length) {
       goalDialog(true);
       return;
