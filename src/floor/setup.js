@@ -3,9 +3,10 @@
 import { LINE_NAMES, MATERIALS, madeOn } from "../engine/catalog.js";
 import { createScenario } from "../engine/scenarios.js";
 import { formatNumber } from "../engine/util.js";
+import { BAY, FLOOR, FRONT_Z, LEVEL, LINE, MACHINES, RACK, RACK_Z, TANKS, TRAY, VIALS } from "./places.js";
 
-const FRONT = 3.86; // z of the row in front of the lines
-const YARD = 5.35; // z where the roads of the suppliers begin
+const FRONT = 4.45; // z of the row in front of the rooms
+const YARD = FLOOR.z1 + 0.3; // z where the roads of the suppliers begin
 export const ROAD_DAYS = 8;
 export const PER_DAY = 0.44; // metres of road per day of delivery
 const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
@@ -109,25 +110,23 @@ export function settingsOf(config, models) {
     });
     const fast = mat.version === 1;
     const [x, y, z] = [
-      [-7.0, 0.5, -0.0],
-      [-0.98, 2.585, 1.45],
-      [3.72, 2.26, 1.3],
+      [(TANKS[0].x + TANKS[1].x) / 2, 2.78, TANKS[0].z],
+      [MACHINES.filler - 0.5, 2.14, LINE - 0.27],
+      [MACHINES.packer + 0.12, 1.62, LINE + 0.18],
     ][line];
     list.push({
       key: "speed:" + line,
       name: name + " speed",
       value: fast ? "High speed" : "Standard",
-      chip: line ? [x, y + 0.5, z] : [-5.25, 3.75, -1.34],
-      items: line
-        ? [[fast ? models.setup.turbo : models.setup.fan, x, y, z, 1, null]]
-        : [[fast ? models.setup.turbo : models.setup.fan, -5.25, 3.84, -1.34, 1, null]],
+      chip: [x, y + 0.5, z],
+      items: [[fast ? models.setup.turbo : models.setup.fan, x, y, z, 1, null]],
     });
   });
   // The stores: how much fits, and the red part that is never planned to be used.
   const tops = [
-    [0, [2.92, -2.72], 1.22 * [...rackLevels(config).get(0)].length + 0.25],
-    [1, [5.02, -1.42], 0.513 * trayLayers(config, 1) + 0.6],
-    [2, [-6.35, 2.55], clamp(0.95 * ratioOf(config, 2), 0.35, 2.6)],
+    [0, [RACK.packs[0] + BAY / 2 + 0.25, RACK_Z + 0.75], LEVEL * [...rackLevels(config).get(0)].length + 0.2],
+    [1, [VIALS[0] - 0.82, FRONT_Z + 0.5], TRAY.high * trayLayers(config, 1) + 0.6],
+    [2, [-8.9, 3.45], clamp(0.95 * ratioOf(config, 2), 0.35, 2.6)],
   ];
   for (const [m, [x, z], height] of tops) {
     const limit = config.limits[m];

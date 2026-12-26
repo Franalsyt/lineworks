@@ -1,11 +1,12 @@
 // The plant with a dock in 3D: every move of the engine is one trip, trucks come and go, nothing jumps.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LINE_NAMES } from "../src/engine/catalog.js";
+import { LINE_NAMES, MATERIALS } from "../src/engine/catalog.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory, simulate } from "../src/engine/simulate.js";
 import { boardsAt } from "../src/floor/boards.js";
-import { GOODS, dockPlace, goodsSpot, loadSize } from "../src/floor/dock.js";
+import { dockPlace, loadSize } from "../src/floor/dock.js";
+import { RACK, RACK_Z, goodsSpot, mostLoads } from "../src/floor/places.js";
 import { quietUntil } from "../src/ui/night.js";
 import { drawStanding, dockTexts } from "../src/floor/dock-view.js";
 import { loadSpot, motionAt } from "../src/floor/motion.js";
@@ -137,7 +138,10 @@ test("each move is one trip, from where the goods stood to where they stand afte
       const after = at(run, b).dock;
       assert.notEqual(after.lifts[lift].load?.move, no, `${where} is set down`);
       if (from === "Store") {
-        assert.ok(forks.z < -3.3 && forks.x < 2.5, `${where}: taken from the rack`);
+        assert.ok(
+          Math.abs(forks.z - RACK_Z) < 0.1 && RACK.packs.some((x) => Math.abs(forks.x - x) < 0.1),
+          `${where}: taken from the rack`,
+        );
         const pallet = after.pallets.find((other) => other.no === pno);
         assert.ok(pallet && !end.dock.pallets.some((other) => other.no === pno), `${where} stands`);
         places.set(pno, pallet.place);
@@ -155,9 +159,9 @@ test("each move is one trip, from where the goods stood to where they stand afte
       } else {
         const truck = at(run, taken).dock.trucks.find((other) => other.no === from);
         assert.ok(truck?.place === "door" && far(forks, truck) < 2.4, `${where}: out of the truck`);
-        if (GOODS[m]) {
+        if (MATERIALS[m].level === 3) {
           const loads = Math.ceil(des.stockAt(m, b - 0.02) / loadSize(m, config) - 1e-8);
-          const spot = goodsSpot(m, Math.min(GOODS[m].most - 1, loads));
+          const spot = goodsSpot(m, Math.min(mostLoads(m, true) - 1, loads));
           assert.ok(far(down, spot) < 0.1 && Math.abs(down.y - spot.y) < 0.02, `${where}: to its place`);
         }
       }
@@ -388,7 +392,6 @@ test("the picture without a graphics card shows the truck that is there after a 
       motion,
       config: plain.config,
       picks: new Map(numbers),
-      stock: plain.des.at(t).stock,
     });
     return items;
   };

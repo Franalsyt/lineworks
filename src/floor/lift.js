@@ -1,13 +1,14 @@
 // The forklift: how it drives, and the way from the robot's pallet to the rack.
 import { MATERIALS } from "../engine/catalog.js";
-import { NORTH, clamp, count, ease, mix, wayOf } from "./ways.js";
+import { AISLE, FORKS, FRONT_Z, LEVEL, RACK, RACK_FLOOR, REACH } from "./places.js";
+import { NORTH, SOUTH, clamp, count, ease, mix, wayOf } from "./ways.js";
 
-export const OUTFEED = { x: 6.7, y: 0.23, z: -1.75 }; // the pallet the robot fills
+export const OUTFEED = { x: 8.65, y: 0.23, z: FRONT_Z }; // the pallet the robot fills
 export const BATCH = 8; // packs on a full pallet
-export const FORKS = 1.42; // from the middle of the forklift to the middle of its load
-export const AISLE = -1.8;
-export const HOME = { x: 4.4, z: AISLE, turn: 0, h: 0 };
-export const BAYS = [1.8, 0.06, -1.68]; // the rack fills from the dock side
+export const HOME = { x: 7.6, z: AISLE, turn: 0, h: 0 };
+export const BAYS = RACK.packs;
+/** From the lower side of a pallet on the forks to that of one on a level of the rack. */
+export const heightOf = (y) => y - 0.21;
 
 /** The finished products of a run: [0], or [0, 6] with two medicines. */
 export const productsOf = (des) =>
@@ -75,16 +76,19 @@ export function rackPlace(des, m, packs) {
   const room = 48 / products.length;
   const share = Math.ceil((room * packs) / des.limit[m] - 1e-8);
   const box = products.indexOf(m) * room + Math.min(room - 1, Math.max(0, share));
-  return { x: Math.max(BAYS[1], BAYS[Math.floor((box % 24) / 8)]), h: box < 24 ? 0.06 : 1.28 };
+  return { x: BAYS[Math.floor((box % 24) / 8)], h: heightOf(RACK_FLOOR + 0.12) + (box < 24 ? 0 : LEVEL) };
 }
-export const atRack = ({ x, h }) => [{ x }, { turn: NORTH, h: h + 0.12 }, { z: -2.09 }];
+export const atRack = ({ x, h }) => [{ x }, { turn: NORTH, h: h + 0.12 }, { z: AISLE - REACH }];
+/** In front of a place on the other side of the aisle. */
+export const atFront = (x, h) => [{ x }, { turn: SOUTH, h }, { z: AISLE + REACH }];
 export const fromRack = [{ z: AISLE }, { turn: 0, h: 0.12 }];
 
 export function putAway(start, packs, place) {
   return drive(start, [
-    { x: OUTFEED.x - FORKS },
+    ...atFront(OUTFEED.x, 0.02),
     { load: { kind: "pack", q: packs.length, packs } },
     { h: 0.12 },
+    ...fromRack,
     ...atRack(place),
     { h: place.h },
     { load: null },
@@ -92,3 +96,5 @@ export function putAway(start, packs, place) {
     HOME,
   ]);
 }
+/** When the forklift has the packs of such a trip. */
+export const grabbedAt = (keys) => keys.find(({ load }) => load).t;
