@@ -1,6 +1,7 @@
 // What happens on the floor and is in no record. `config.hidden` is plain data, drawn before the run like the world:
 //
 //   losses  [{ t, m, q }]                 at t that much of a material leaves its store, as far as there is any
+//   shorts  [{ m, factor, from }]         from then on only that share of a delivery is in it, and all of it is booked
 //   doses   [{ line, m, factor, from }]   from then on the line takes `factor` times what the recipe says
 //   paces   [{ line, factor, from }]      from then on the line works at that share of its speed
 //   found   t                             somebody counts: the records are put right, all of this ends, and MRP runs

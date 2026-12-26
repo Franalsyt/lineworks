@@ -9,7 +9,7 @@ import { clock } from "../ui/format.js";
 import { ICONS } from "../ui/icons.js";
 import { quietUntil } from "../ui/night.js";
 import { beliefs, checksAt, noteOf, spotOf, story } from "./checks.js";
-import { MOST_CHECKS, makeCase } from "./draw.js";
+import { LEVELS, levelOf, makeCase } from "./draw.js";
 import { planPins } from "./plan.js";
 import { QUESTIONS, panel, press, tabsOf } from "./panels.js";
 
@@ -39,8 +39,9 @@ let drawing = 0; // counts the cases that were begun, so that an old one does no
 let onLeave = () => {};
 let comeFrom = null;
 
-const freshFile = (seed) => ({
+const freshFile = (seed, level = "planner") => ({
   seed,
+  level,
   checks: [],
   seen: [],
   guess: {},
@@ -57,8 +58,8 @@ const freshFile = (seed) => ({
 /** Only the number of the case and what the player did. The cause is in neither. */
 function keep() {
   try {
-    const { seed, checks, seen, guess, done } = file;
-    localStorage.setItem(KEY, JSON.stringify({ seed, checks, seen, guess, done }));
+    const { seed, level, checks, seen, guess, done } = file;
+    localStorage.setItem(KEY, JSON.stringify({ seed, level, checks, seen, guess, done }));
   } catch {
     // Without storage the case lasts as long as the page.
   }
@@ -67,14 +68,14 @@ function keep() {
 function kept() {
   try {
     const old = JSON.parse(localStorage.getItem(KEY));
-    if (!Number.isInteger(old?.seed)) {
-      return null;
+    if (!Number.isInteger(old?.seed) || !Object.hasOwn(LEVELS, old.level)) {
+      return null; // without a level it is from before there were any, and the number meant another case
     }
     const texts = (list) =>
       Array.isArray(list) ? [...new Set(list.filter((one) => typeof one === "string"))] : [];
-    const [checks, seen] = [texts(old.checks).slice(0, MOST_CHECKS), texts(old.seen)];
+    const [checks, seen] = [texts(old.checks).slice(0, levelOf(old.level).checks), texts(old.seen)];
     return {
-      ...freshFile(old.seed),
+      ...freshFile(old.seed, old.level),
       ...((checks.length || seen.length) && { tab: "case" }), // the player is in the middle of it
       checks,
       seen,
@@ -283,7 +284,7 @@ function onPick(hit) {
 function check(id) {
   if (
     file.done ||
-    file.checks.length >= MOST_CHECKS ||
+    file.checks.length >= levelOf(file.level).checks ||
     file.checks.includes(id) ||
     !checksAt(file.picked).some(([one]) => one === id)
   ) {
@@ -328,12 +329,12 @@ async function openCase(next) {
   view?.show(false);
   part("enqtabs").innerHTML = "";
   part("enqpins").hidden = true;
-  part("enqnumber").textContent = "Case " + file.seed;
+  part("enqnumber").textContent = `Case ${file.seed} · ${levelOf(file.level).name}`;
   part("enqbody").innerHTML =
     "<div class='wait' role='status'><h3>Something is going wrong somewhere…</h3><p>A month is being played, with one thing in it that no record shows. This takes a few seconds.</p></div>";
   const breathe = () => new Promise((go) => setTimeout(go, 20));
   await breathe();
-  const [found] = await Promise.all([makeCase(file.seed, breathe), startView()]);
+  const [found] = await Promise.all([makeCase(file.seed, breathe, file.level), startView()]);
   if (mine !== drawing) {
     return;
   }
@@ -422,7 +423,7 @@ const DEEDS = {
     }
     showPins();
   },
-  another: () => openCase(freshFile(newSeed())),
+  another: (level) => openCase(freshFile(newSeed(), level)),
 };
 /** What works while a case is still being drawn. */
 const ALWAYS = ["leave"];

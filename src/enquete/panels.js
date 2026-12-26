@@ -17,7 +17,7 @@ import {
   story,
   verdict,
 } from "./checks.js";
-import { MOST_CHECKS } from "./draw.js";
+import { LEVELS, levelOf } from "./draw.js";
 import { planPanel } from "./plan.js";
 
 export const press = (action, content, className = "", more = "") =>
@@ -31,6 +31,14 @@ const TABS = [
   ["records", "Records"],
   ["accuse", "Accuse"],
 ];
+
+/** A new case of each level. */
+const levels = ({ level }, title) =>
+  `<h3>${title}</h3><div class="levels">${Object.entries(LEVELS)
+    .map(([key, { name, text }]) =>
+      press("another:" + key, `<b>${name}</b><small>${text}</small>`, key === level ? "selected" : ""),
+    )
+    .join("")}</div>`;
 
 const letter = ({
   first,
@@ -60,14 +68,15 @@ function casePanel(theCase, file) {
 <li>Watch the plant. You can go back to D01, but not into the future.</li>
 <li>Click what looks odd. Looking is free. Not everything that is odd does harm.</li>
 <li>The records are free too. They say what people booked, not what is there. The button below the plant puts them on the plant: every figure is a belief, with a question mark, until you check it.</li>
-<li>The evening is long enough for ${MOST_CHECKS} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li></ul>
-<h3>Notebook</h3>${notes || "<p class='small'>Still empty. Begin where the hospital is, or begin with what looks odd.</p>"}`;
+<li>The evening is long enough for ${levelOf(theCase.level).checks} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li>${theCase.level === "apprentice" ? "<li>A way to begin: does a line, or a customer, wait for something that the books say is there?</li>" : ""}</ul>
+<h3>Notebook</h3>${notes || "<p class='small'>Still empty. Begin where the hospital is, or begin with what looks odd.</p>"}${notes || file.done ? "" : levels(theCase, "Another level?")}`;
 }
 
 /** A place, or an odd thing on the floor, and what can be done there. */
 function checkPanel(theCase, file) {
   const { picked, checks, done } = file;
-  const left = MOST_CHECKS - checks.length;
+  const most = levelOf(theCase.level).checks;
+  const left = most - checks.length;
   let top = "<p>Click a line, a store or anything odd in the plant, or choose a place here.</p>";
   if (picked?.startsWith("clue:")) {
     const { look } = theCase.clues.find(({ clue }) => clue === picked.slice(5));
@@ -86,7 +95,7 @@ function checkPanel(theCase, file) {
   }
   const list = (places) =>
     `<div class="chips">${places.map((place) => press("pick:" + place, placeName(place), picked === place ? "selected" : "", `aria-pressed="${picked === place}"`)).join("")}</div>`;
-  return `<p class="left"><b>${left}</b> of ${MOST_CHECKS} checks left</p>${top}<h3>Lines</h3>${list(LINES)}<h3>Stores</h3>${list(STORES)}`;
+  return `<p class="left"><b>${left}</b> of ${most} checks left</p>${top}<h3>Lines</h3>${list(LINES)}<h3>Stores</h3>${list(STORES)}`;
 }
 
 function shiftLog({ run, today }, line) {
@@ -137,7 +146,7 @@ const pick = (name, list, value) =>
   `<div class="pick">${list.map(([key, text]) => `<label class="${key === value ? "selected" : ""}"><input type="radio" name="${name}" value="${key}" ${key === value ? "checked" : ""}><span>${text}</span></label>`).join("")}</div>`;
 export const QUESTIONS = ["place", "how", "dry", "next"];
 
-function accusePanel({ choices }, { guess, checks }) {
+function accusePanel({ choices, level }, { guess, checks }) {
   const placeList = (places) =>
     places
       .map(
@@ -157,7 +166,7 @@ function accusePanel({ choices }, { guess, checks }) {
     ]),
     guess.next,
   )}
-<div class="final">${press("accuse", "This is what happened", "primary", open ? "disabled" : "")}<p class="small">${open ? `${open} of 4 still open.` : checks.length < MOST_CHECKS ? "You have checks left. After this there is no way back." : "After this there is no way back."}</p></div>`;
+<div class="final">${press("accuse", "This is what happened", "primary", open ? "disabled" : "")}<p class="small">${open ? `${open} of 4 still open.` : checks.length < levelOf(level).checks ? "You have checks left. After this there is no way back." : "After this there is no way back."}</p></div>`;
 }
 
 /** Two lines over the days, with a word at the end of each. */
@@ -182,7 +191,7 @@ function chart({ title, plan, real, note }, marks) {
 
 function truthPanel(theCase, { guess, checks }) {
   const { answer, choices, clues, today } = theCase;
-  const { cause, later, laterFound, size, day } = answer;
+  const { cause, side, later, laterFound, size, day } = answer;
   const right = verdict(theCase, guess, checks);
   const count = QUESTIONS.filter((key) => right[key]).length;
   const headline = !right.place
@@ -210,7 +219,7 @@ function truthPanel(theCase, { guess, checks }) {
         ? `You had the proof in your notebook: ${right.proof.text}. Read it once more.`
         : `The check that shows it: ${right.proof.text}.`;
   const steps = story(theCase);
-  const others = clues.filter(({ clue }) => clue !== cause.clue);
+  const others = clues.filter(({ clue }) => clue !== cause.clue && clue !== side?.cause.clue);
   return `<div class="truth"><h2>${headline}</h2><p>${count} of 4 right. ${proof}</p>
 <table class="marks"><tbody>${rows.map(([name, ok, said, is]) => `<tr class="${ok ? "right" : "wrong"}"><td>${ok ? ICONS.Check : ICONS.X}</td><th>${name}</th><td>${ok ? is : `<s>${said}</s><b>${is}</b>`}</td></tr>`).join("")}</tbody></table>
 <h3>What happened</h3><p>${cause.truth}</p>
@@ -218,9 +227,10 @@ function truthPanel(theCase, { guess, checks }) {
 ${chart(gapOf(theCase), [...new Set([day, today])])}
 <h3>What it costs</h3><p>If nobody acts, ${formatNumber(Math.round(later))} packs are late in the rest of the month. If the records are put right tonight, it is ${formatNumber(Math.round(laterFound))}.</p>
 <h3>What to take home</h3><p>${cause.lesson}</p><p><b>In SAP:</b> ${cause.sap}</p>
-<h3>And the other odd things?</h3>${others.map(({ look }) => `<p class="small">${look} It did no harm.</p>`).join("")}
+<h3>And the odd things?</h3>${cause.clue ? "" : "<p>Nothing on the floor pointed to this one. Only the records and the checks did.</p>"}${side ? `<p>${clues.find(({ clue }) => clue === side.cause.clue).look} That one was a real gap too: ${HOW[side.cause.how].toLowerCase()}, at ${placeName(side.cause.place)}. It was so small that no customer felt it. A difference is not yet the reason.</p>` : ""}${others.map(({ look }) => `<p class="small">${look} It did no harm.</p>`).join("")}
 <p class="small">A case is only drawn if customers feel it and if acting still helps. A real plant is not so polite.</p>
-<div class="final">${press("another", "Another case", "primary")}${press("leave", "Back to the plant", "secondary")}</div></div>`;
+${levels(theCase, "Another case")}
+<div class="final">${press("leave", "Back to the plant", "secondary")}</div></div>`;
 }
 
 export const tabsOf = (done) =>

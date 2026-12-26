@@ -46,6 +46,24 @@ export function checksAt(place) {
     : [["count:" + numberOf(place), "Count it"], ask];
 }
 
+/**
+ * What a count shows besides the number. The same number can be missing for four reasons, and somebody who stands in
+ * front of the shelf sees which: without this the case would have more than one answer.
+ */
+function traceAt({ config: { hidden } }, m, now) {
+  const isHere = (one) => one.m === m && (one.from ?? one.t) <= now;
+  const loss = hidden.losses?.find(isHere);
+  return hidden.doses?.some(isHere)
+    ? "The store itself is in order. A line took more than it booked."
+    : hidden.shorts?.some(isHere)
+      ? "The seals are whole, and what is behind them is less than the paper says."
+      : loss?.isElsewhere
+        ? "Fresh tracks lead from the empty place to another corner of the plant."
+        : loss
+          ? "No line took it, and there are no tracks. It is simply gone."
+          : "";
+}
+
 /** The result of a check tonight: { title, text, odd }. `odd` is a difference to the records, not a guess. */
 export function finding({ run, now, says }, id) {
   const [kind, key] = id.split(":");
@@ -61,7 +79,7 @@ export function finding({ run, now, says }, id) {
       text:
         `Booked ${amount(number, booked)}, counted ${amount(number, real)}. ` +
         (gap
-          ? `${amount(number, Math.abs(gap))} ${gap > 0 ? "are missing" : "too many"}.`
+          ? `${amount(number, Math.abs(gap))} ${gap > 0 ? "are missing" : "too many"}. ${traceAt(run, number, now)}`
           : "The books are right."),
       odd: gap !== 0,
     };
@@ -194,7 +212,7 @@ export function story({ answer, first, choices }) {
       day,
       title: placeName(cause.place),
       text: `It begins: ${size}.`,
-      place: isLine(cause.place) ? { line: number } : { clue: cause.clue },
+      place: isLine(cause.place) ? { line: number } : cause.clue ? { clue: cause.clue } : { store: number },
       tone: "bad",
       pin: "It begins",
     },
@@ -225,7 +243,7 @@ export function story({ answer, first, choices }) {
 
 /** What the gap looks like over the days: what the records believe, and what was there. */
 export function gapOf({ run, honest, answer, today }) {
-  const { place, how, cause } = answer;
+  const { place, how } = answer;
   const days = Array.from({ length: today + 1 }, (_, d) => d);
   if (how === "slow") {
     const line = numberOf(place);
@@ -240,12 +258,14 @@ export function gapOf({ run, honest, answer, today }) {
       real: ["On the floor", total(run)],
     };
   }
-  const m = isLine(place) ? run.config.hidden.doses[0].m : numberOf(place);
+  const m = isLine(place)
+    ? run.config.hidden.doses.find(({ line }) => line === numberOf(place)).m
+    : numberOf(place);
   const at = (d) => (d + 18 / 24) * 86400;
   return {
     title: `${storeName(m)}, ${MATERIALS[m].unit} in stock at 18:00`,
     plan: ["In the books", days.map((d) => run.des.bookedAt(m, at(d)))],
     real: ["On the floor", days.map((d) => run.des.stockAt(m, at(d)))],
-    ...(cause.clue === "drums" && { note: "The books count what stands under the wrong label." }),
+    ...(how === "place" && { note: "The books also count what stands somewhere else." }),
   };
 }

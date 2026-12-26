@@ -11,7 +11,7 @@ const BOXES = "#enquete .enqbody, #enquete .enqbar, #enquete table";
 async function begin(t, width) {
   const app = await open(t, width);
   await app.page.evaluate(
-    (seed) => localStorage.setItem("lineworks.enquete", JSON.stringify({ seed })),
+    (seed) => localStorage.setItem("lineworks.enquete", JSON.stringify({ seed, level: "detective" })),
     SEED,
   );
   await app.close();
@@ -23,7 +23,7 @@ async function begin(t, width) {
 }
 
 test("a case is played to its end, and says nothing before", async (t) => {
-  const { answer } = await makeCase(SEED);
+  const { answer } = await makeCase(SEED, undefined, "detective");
   const app = await begin(t, 1440);
   const { page, press } = app;
   const before = await page.evaluate(() => localStorage.getItem("lineworks.5"));
@@ -48,7 +48,7 @@ test("a case is played to its end, and says nothing before", async (t) => {
   const max = await page.evaluate(() => Number(document.querySelector(".enqseek").max));
   assert.equal(
     Math.floor(max / 86400),
-    Math.floor((await makeCase(SEED)).now / 86400),
+    Math.floor((await makeCase(SEED, undefined, "detective")).now / 86400),
     "no way into the future",
   );
 
@@ -72,7 +72,7 @@ test("a case is played to its end, and says nothing before", async (t) => {
     () => document.querySelectorAll("#enquete .boardchip.pin:not(.ghost)").length === 2,
   );
   const kept = await page.evaluate(() => localStorage.getItem("lineworks.enquete"));
-  assert.deepEqual(Object.keys(JSON.parse(kept)), ["seed", "checks", "seen", "guess", "done"]);
+  assert.deepEqual(Object.keys(JSON.parse(kept)), ["seed", "level", "checks", "seen", "guess", "done"]);
   assert.ok(!CAUSES.some(({ key }) => kept.includes(`"${key}"`)));
 
   await press("tab:accuse");
@@ -87,6 +87,11 @@ test("a case is played to its end, and says nothing before", async (t) => {
   assert.match(text, /It was somewhere else/);
   assert.ok(text.includes(answer.cause.truth));
   assert.deepEqual(await cutOff(page, BOXES), []);
+
+  // The next one, on another level.
+  await press("another:apprentice");
+  await page.waitForSelector("#enquete:not(.busy) .week", { timeout: 60000 });
+  assert.match(await page.evaluate(() => document.querySelector(".enqnumber").textContent), /Apprentice$/);
 
   // The game below was not touched, and has its keys back.
   await press("leave");

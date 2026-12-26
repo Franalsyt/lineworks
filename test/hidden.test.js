@@ -26,6 +26,13 @@ test("a loss leaves the store and stays in the books until somebody counts", () 
   assert.equal(gap(10 * DAY + 1), 0);
 });
 
+test("a short delivery is booked in full", () => {
+  const run = play({ shorts: [{ m: 4, factor: 0.5, from: 0 }], found: 12 * DAY });
+  const gap = (t) => run.des.bookedAt(4, t) - run.des.stockAt(4, t);
+  assert.ok(gap(11.9 * DAY) > 100);
+  assert.equal(gap(12 * DAY + 1), 0);
+});
+
 test("a store never gives more than it has", () => {
   const run = play({ losses: [{ t: 2 * DAY, m: 5, q: 1e6 }] });
   assert.ok(run.snap.every(({ stock }) => stock.every((qty) => qty > -1e-6)));
