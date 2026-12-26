@@ -80,8 +80,12 @@ export function packsAway(run, m, time) {
   return { dock: minus(taken, packs(all)), road: packs(all.filter(({ arrive }) => arrive > time)) };
 }
 
+/** Entries that only record what the player did, and move nothing by themselves. */
+const NOTES = new Set(["Output", "Confirmed", "Issues complete"]);
+
 /** Movements that change a store. Packs that leave with a truck left their rack when they went to the dock. */
-export const stockMoves = (movements) => movements.filter(({ why, q }) => why !== "Shipped" || q);
+export const stockMoves = (movements) =>
+  movements.filter(({ why, q }) => (why !== "Shipped" || q) && !NOTES.has(why));
 
 /** Pallets on the dock: { lanes, coming, pallets: [{ no, m, q, sales, due, since }], waitSince }. */
 export function dockAt(run, time) {

@@ -31,6 +31,7 @@ import {
   timestamp,
   quantity,
 } from "./format.js";
+import { postingList } from "./postings.js";
 import { isManual, lineNames, materialNames, openProposals, sameData, state, storesOf } from "./state.js";
 import {
   DIVIDER,
@@ -954,6 +955,8 @@ const DECISION_NAMES = {
   sequence: "Sequence set",
   dispatch: "Rule changed",
   close: "Closed early",
+  issue: "Goods issue posted",
+  confirm: "Confirmed",
 };
 const BATCH_NAMES = {
   hold: "Batch on hold",
@@ -1031,11 +1034,11 @@ export function releaseTab() {
       '<div class="segments">' +
         ["Automatic", "By hand"]
           .map((name, k) =>
-            button("manual:" + key + ":" + k, name, state.draft.manual[key] === !!k ? "selected" : ""),
+            button("manual:" + key + ":" + k, name, !!state.draft.manual[key] === !!k ? "selected" : ""),
           )
           .join("") +
         "</div>",
-      key === "buy" ? "release" : "",
+      { buy: "release", issue: "posting" }[key],
     );
   const log = state.decisions
     .map((decision, k) => {
@@ -1074,6 +1077,8 @@ export function releaseTab() {
   return (
     choice("Purchases", "buy") +
     choice("Process orders", "make") +
+    choice("Goods issues", "issue") +
+    choice("Confirmations", "confirm") +
     (sameData(state.draft.manual, state.config.manual)
       ? ""
       : note("Run MRP or replan to apply this change.")) +
@@ -1081,6 +1086,9 @@ export function releaseTab() {
     '<h3>Open at <span id="releaseClock">' +
     clock(state.time) +
     "</span></h3>" +
+    '<div id="postings">' +
+    postingList() +
+    "</div>" +
     '<div id="proposals">' +
     proposalList() +
     "</div>" +

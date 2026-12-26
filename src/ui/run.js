@@ -123,8 +123,9 @@ export function runMrp(replay = false, confirmed = false) {
     adoptGame(game, run);
     matchBaseline(); // the edits may have drawn another future
     showChange(kpi);
-    const { buy, make } = game.opening.manual;
-    if (buy || make) {
+    const { buy, make, issue, confirm } = game.opening.manual;
+    const isByHand = buy || make || issue || confirm;
+    if (isByHand) {
       // The player decides now, so nothing is due before the clock starts.
       state.time = 0;
       state.day = 0;
@@ -132,8 +133,8 @@ export function runMrp(replay = false, confirmed = false) {
     }
     refreshAll();
     let message = same ? "Nothing changed, so the result is the same." : resultText(kpi, run.kpi);
-    if (buy || make) {
-      message = "Planned. Nothing you took over moves until you place or release it.";
+    if (isByHand) {
+      message = "Planned. Nothing you took over moves until you place, release or post it.";
     }
     if (replay && !run.issues.length) {
       const block = run.des.blocks.find((candidate) => candidate.l === 1 && candidate.b - candidate.a >= 5);

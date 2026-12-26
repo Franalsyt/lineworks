@@ -40,7 +40,7 @@ export function plannedUntil(run, m, day, t) {
 
 /** Good packs made (or bought) until `t`. Packs that came back from a customer do not count twice. */
 export function goodUntil(run, m, t) {
-  const isNew = ({ q, lot, why }) => q > 0 && lot && why !== "Returned" && why !== "Quality release";
+  const isNew = ({ q, lot, why }) => q > 0 && lot && !why.startsWith("Returned") && why !== "Quality release";
   return round6(sum(run.des.series[m], (move) => (move.t <= t && isNew(move) ? move.q : 0)));
 }
 

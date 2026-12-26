@@ -429,6 +429,28 @@ export const AREAS = [
         at: ['[data-action^="manual:make"]'],
       },
       {
+        id: "issue",
+        name: "Post a goods issue",
+        sap: "Goods issue to a process order, movement 261",
+        code: "MIGO",
+        text: "By hand, a line takes an order only when its components are posted to it. What is not used goes back with movement 262.",
+        play: "Set goods issues to By hand, run MRP, and post what waits. Post late, and the packs are late.",
+        course: "process",
+        go: ["tab:3"],
+        at: ['[data-action^="manual:issue"]'],
+      },
+      {
+        id: "confirm",
+        name: "Confirm what was made",
+        sap: "Confirmation of a process order, with goods receipt",
+        code: "COR6N",
+        text: "By hand, output takes its place in the store but is no stock until you confirm it. Then the goods receipt is booked, the hours are charged, and bulk starts its test.",
+        play: "Set confirmations to By hand and run MRP. Confirm nothing: the stores fill and the lines stop.",
+        course: "process",
+        go: ["tab:3"],
+        at: ['[data-action^="manual:confirm"]'],
+      },
+      {
         id: "parts",
         name: "Are the components there?",
         sap: "Material availability check at release",
@@ -741,7 +763,7 @@ export const AREAS = [
 
 /** Common production functions of SAP that the game does not have. */
 const MISSING =
-  "Not in the game: order confirmation by hand, kanban, subcontracting, by-products, phantom assemblies, alternative components, and change numbers for bills of material.";
+  "Not in the game: kanban, subcontracting, by-products, phantom assemblies, alternative components, and change numbers for bills of material.";
 
 const all = () => AREAS.flatMap(([, list]) => list);
 const lacks = ({ needs }) => (needs && !NEEDS[needs][1](state.config) ? NEEDS[needs][0] : null);

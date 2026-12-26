@@ -65,6 +65,10 @@ export const HINTS = {
     "Orders and forecasts",
     "SAP calls this planning strategy 40, planning with final assembly. On each date, confirmed sales consume the forecast for the same material. Only the excess forecast is added to the plan. Forecasts never ship. Reservations are set aside as soon as possible.",
   ],
+  posting: [
+    "Who posts what happens on the shop floor",
+    "Automatic books the components as the line uses them, and books output as it reaches its store. By hand, you do what a user of SAP does: a line takes an order only when you have posted its goods issue, and what it makes is no stock until you confirm it.",
+  ],
   release: [
     "Who places the orders",
     "Automatic places every purchase and releases every job on its release day. By hand, they wait for you: a purchase that is not placed never arrives, and a job that is not released never runs. Place a purchase late and it arrives late, because the supplier's lead time starts when you order.",

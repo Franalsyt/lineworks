@@ -197,6 +197,14 @@ export function createPlanner(config, { numbered = false } = {}) {
   const label = (order) => "Order " + (numbered ? recordOf(order).no : order.id);
   const isPlaced = (order) => recordOf(order).placed != null;
   const isManual = (order) => !!(order.ops ? manual?.make : manual?.buy);
+  /** What has been issued to a job by hand and is still waiting at its line, of one component. */
+  const stagedQty = (job, m) => sum(job.staged?.[m] ?? [], (piece) => piece.q);
+  /** What a job still has to take from stock: its requirement, less what already waits at its line. */
+  function stillNeeded(job, item, share) {
+    const need = item.q * share * allowance(job);
+    const there = job.staged ? stagedQty(job, item.m) : 0;
+    return there ? Math.max(0, need - there) : need;
+  }
   const find = (no) => book.findLast((record) => record.no === no && record.dropped == null);
   function freeNumber(material, day) {
     const stem = MATERIALS[material].code.replace("-", "") + "-" + dayCode(day) + "-";
@@ -795,7 +803,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     const needs = times(28);
     for (const job of jobs.filter(({ finish }) => finish == null)) {
       const share = (1 - issuedShare(job)) * allowance(job);
-      const used = sum(job.bom, (item) => (item.m === material ? item.q * share : 0));
+      const used = sum(job.bom, (item) =>
+        item.m === material ? Math.max(0, item.q * share - stagedQty(job, item.m)) : 0,
+      );
       needs[Math.min(27, Math.max(today, job.release))] += used;
     }
     const spikes = needs.slice(today + 1, today + lead + 1).filter((qty) => qty > red / 2);
@@ -921,7 +931,7 @@ export function createPlanner(config, { numbered = false } = {}) {
           refuse("Order " + id + " is already placed.");
         }
         const order = record?.order;
-        if (order && (order.unloaded || order.start != null || order.finish != null)) {
+        if (order && (order.unloaded || order.start != null || order.finish != null || order.staged)) {
           refuse(name(was ?? line) + " has already started or arrived.");
         }
       }
@@ -1078,7 +1088,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       const share = 1 - issuedShare(job);
       if (share > EPS && job.finish == null) {
         for (const item of job.bom) {
-          owe(item.m, job.release, round6(item.q * share * allowance(job)), "Dependent req.", label(job));
+          owe(item.m, job.release, round6(stillNeeded(job, item, share)), "Dependent req.", label(job));
         }
       }
       if (job.step < job.ops.length) {
@@ -1198,14 +1208,15 @@ export function createPlanner(config, { numbered = false } = {}) {
       const share = issuedShare(job);
       if (job.finish == null && share < 1) {
         for (const item of job.bom) {
+          const open = stillNeeded(job, item, 1 - share);
           needs.push({
             m: item.m,
             d: job.release,
-            q: item.q * (1 - share) * allowance(job),
+            q: open,
             kind: "Order",
             id: recordOf(job).no,
             parent: job,
-            done: item.q * share * allowance(job),
+            done: item.q * share * allowance(job) + stagedQty(job, item.m),
             per: (item.q * allowance(job)) / job.q,
           });
         }
@@ -1280,6 +1291,8 @@ export function createPlanner(config, { numbered = false } = {}) {
     }),
     /** The site in force. The event loop asks for it all the time, so it does not go through settings(). */
     site: () => site,
+    /** What the player does by hand, in force now. */
+    manual: () => manual,
     book,
     versions,
     plan,

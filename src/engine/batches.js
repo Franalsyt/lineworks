@@ -49,7 +49,7 @@ export function batchesAt(run, time) {
     }
   }
   let last = null;
-  for (const { t, m, q, why, lot, inputs, quarantined, rejected } of des.events) {
+  for (const { t, m, q, why, lot, inputs, quarantined, rejected, order } of des.events) {
     if (t > time) {
       break;
     }
@@ -64,6 +64,23 @@ export function batchesAt(run, time) {
         own.scrapped -= quarantined;
       } else if (quarantined > 0 && !isBack) {
         own.got += quarantined;
+      }
+    } else if (why === "Returned from order") {
+      // Issued by hand and not needed: it is free again, and never went into that order.
+      const own = batch(m, lot, t);
+      const target = batch(orders[order - 1].m, order, t);
+      own.free += q;
+      own.used -= q;
+      for (const [map, key] of [
+        [own.to, target],
+        [target.from, own],
+      ]) {
+        const left = map.get(key) - q;
+        if (left > EPS) {
+          map.set(key, left);
+        } else {
+          map.delete(key);
+        }
       }
     } else if (q > 0) {
       const own = batch(m, lot, t);

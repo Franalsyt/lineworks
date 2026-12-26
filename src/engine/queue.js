@@ -1,3 +1,4 @@
+import { awaitsIssue } from "./postings.js";
 import { LINE_NAMES, MATERIALS, MATERIAL_NAMES, madeOn } from "./catalog.js";
 import { runFactory } from "./simulate.js";
 import { lastDue } from "./site.js";
@@ -64,6 +65,9 @@ export function gapNote(run, m, t) {
 function cause(run, line, { state, since, m, job }, t, full) {
   const name = LINE_NAMES[line];
   const from = " since " + when(since) + ".";
+  if (state === "Starved" && awaitsIssue(run, m, t)) {
+    return `${name} has been waiting for the goods issue of ${MATERIAL_NAMES[m]}${from}`;
+  }
   if (state === "Starved") {
     const inTest = MATERIALS[m].level === 2 && run.des.at(t).quarantine?.[m] > EPS;
     const batches = run.batches.filter((batch) => batch.m === m);

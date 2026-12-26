@@ -91,6 +91,20 @@ export function componentsOf(order, time, { quality }, taken = () => 0, rejected
   });
 }
 
+/**
+ * Goods issue by hand: what a released order still has to get of each component, [{ m, q }]. That is what it
+ * needs with its component scrap, or what its rejects ask for if that is more, less what has left stock for it.
+ * `quantity` is what the order is to make, `taken(m)` what has left stock. Pieces are rounded up.
+ */
+export function openIssues(order, quantity, taken, rejected, { quality }) {
+  const scrap = scrapFactor(quality, order);
+  return order.bom.flatMap(({ m, q }) => {
+    const each = q / order.q;
+    const open = minus(Math.max(each * quantity * scrap, each * (quantity + rejected)), taken(m));
+    return open > 1e-4 ? [{ m, q: MATERIALS[m].whole ? Math.ceil(open - 1e-4) : round6(open) }] : [];
+  });
+}
+
 /** Where an order stands at `time`. Orders not yet proposed, or already dropped, give null. */
 export function orderStatus(order, time) {
   if (order.made > time || (order.dropped != null && order.dropped <= time)) {

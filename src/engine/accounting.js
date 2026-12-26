@@ -141,11 +141,12 @@ export function hoursShare(config, m) {
 }
 
 /** Which way a movement changes the value of the stock. Moves inside the plant change none. */
-const SIGN = { 101: 1, 653: 1, 201: -1, 261: -1, 553: -1, 601: -1 };
+const SIGN = { 101: 1, 262: 1, 653: 1, 201: -1, 261: -1, 553: -1, 601: -1 };
 const TEXTS = {
   101: ["WE", "Goods receipt"],
   201: ["WA", "Goods issue to a cost center"],
   261: ["WA", "Goods issue to an order"],
+  262: ["WA", "Goods return from an order"],
   553: ["WA", "Scrapping"],
   601: ["WL", "Goods issue for a delivery"],
   653: ["WL", "Return from a customer"],
@@ -211,6 +212,7 @@ export function journal(run, time, docs, moves) {
       101: () => (source.ops ? against(530000, { order }) : against(139000)),
       201: () => against(usedAccount(m), { center }),
       261: () => against(usedAccount(m), { order }),
+      262: () => against(usedAccount(m), { order }),
       553: () => against(550000, { center: lineCenter(source.ops[0].line) }),
       601: () => against(520000),
       653: () => against(520000),
