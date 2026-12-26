@@ -16,13 +16,16 @@ function movedSoFar({ des, orders }, time) {
   const rejected = {};
   const issued = {};
   const aside = {};
-  for (const { t, m, q, why, lot, ref, rejected: pieces = 1 } of des.events) {
+  for (const { t, m, q, why, lot, ref, rejected: pieces = 1, order } of des.events) {
     if (t > time) {
       break;
     }
     if (why === "Component issue") {
       const key = lot + "|" + m;
       issued[key] = (issued[key] ?? 0) - q;
+    } else if (why === "Returned from order") {
+      const key = order + "|" + m;
+      issued[key] -= q;
     } else if (why === "Reserved") {
       const key = m + "|" + ref;
       aside[key] = (aside[key] ?? 0) - q;

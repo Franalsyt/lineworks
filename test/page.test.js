@@ -1696,6 +1696,49 @@ test("a plant assembled to order keeps the forecast in a planning segment that c
   }
 });
 
+test("a plant with posting by hand lists what waits, and posting it lets the lines work", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.press("tab:3");
+    await app.press("manual:issue:1");
+    await app.press("manual:confirm:1");
+    await app.press("run");
+    await app.close();
+    const list = () => app.page.innerText("#postings");
+    assert.match(
+      await list(),
+      /Waiting for goods issue · 3[\s\S]+FG100-D02-1[\s\S]+828 vials Antibiotic vial · 650 vials in stock/,
+    );
+    assert.match(await list(), /Waiting for confirmation · 0/);
+    await app.press("post:issue:all");
+    assert.match(await list(), /Waiting for goods issue · 1[\s\S]+178 vials Antibiotic vial · none in stock/);
+    await app.clock(0, 50000);
+    assert.match(await list(), /Waiting for confirmation · 3[\s\S]+FG100-D02-1[\s\S]+108 packs/);
+    await app.press("order:FG100-D02-1");
+    const dialog = await app.dialog();
+    assert.match(dialog, /Waiting for goods issue\s+Antibiotic vial\s+178 vials · none in stock/);
+    assert.match(dialog, /Made, not booked yet\s+108 packs/);
+    assert.match(dialog, /Confirmed so far\s+0 of 138 packs/);
+    await app.press("post:confirm:FG100-D02-1");
+    assert.match(await list(), /Waiting for confirmation · 2/);
+    await app.press("post:confirm:all");
+    assert.match(await list(), /Nothing is made and unconfirmed/);
+    await app.healthy("posting by hand at " + width);
+    assert.equal(await app.decisions(), 3);
+    const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(wide <= width);
+    // Back to automatic: the switch leaves no trace in the planning data.
+    await app.press("manual:issue:0");
+    await app.press("manual:confirm:0");
+    await app.press("run");
+    assert.match(await app.dialog(), /Remove \d decisions\?/);
+    await app.press("pendingNow");
+    await app.close();
+    assert.equal(await list(), "");
+  }
+});
+
 test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
   const app = await open(t);
   await app.close();

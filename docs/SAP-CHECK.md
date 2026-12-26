@@ -127,6 +127,11 @@ Every quantity now has a batch, as in SAP's batch management: a batch master rec
 batches, so a recall takes more than the game's piece-by-piece trace finds. Own knowledge: the codes MSC3N and COEBR,
 and the tables MCH1 and MCHA. The game has no signature on the record, no shelf life and no batch classification.
 
+Goods issue and confirmation can be posted by hand (Release tab). The book (page 72) gives this order of steps for a
+process order: the components are withdrawn and their goods issue is posted, the product is made, the quantities are
+confirmed to the order, the product is stored and the goods receipt is posted. Own knowledge: the codes MIGO and COR6N,
+movement 262 for a return, and that the hours are charged with the confirmation.
+
 The book confirms these codes of the game: CM01, CM21, MC81, MD01, MD04, MD05, MD12, MD43, MD61, MM02 and MMBE. The
 planning board now shows CM21, the book's code; it showed CM25.
 

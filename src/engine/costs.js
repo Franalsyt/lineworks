@@ -103,7 +103,7 @@ export function costs(run) {
   };
   const energy = (line) => activityPrices(run.config, line).energy;
 
-  for (const { why, d, t, m, lot, q, inputs } of run.des.events) {
+  for (const { why, d, t, m, lot, q, inputs, order: forOrder } of run.des.events) {
     if (LEAVES.includes(why)) {
       const amount = sum(inputs, (input) => input.q * priceOf(input.m, input.lot));
       add("materials", d, amount);
@@ -114,6 +114,10 @@ export function costs(run) {
           (input) => input.q * Math.max(0, priceOf(input.m, input.lot) - listPrice(input.m, t)),
         );
       }
+    } else if (why === "Returned from order") {
+      const amount = q * priceOf(m, lot);
+      add("materials", d, -amount);
+      costOf(forOrder).materials -= amount;
     } else if (why === "Returned") {
       add("returned", d, q * rates.returned);
       add("materials", d, -q * priceOf(m, lot)); // a pack that was bought is there again
@@ -168,7 +172,8 @@ export function costs(run) {
   );
 
   const orders = [...perOrder].map(([id, own]) => {
-    const { no, m, q, posted, bom, ops, startAt } = run.orders[id - 1];
+    const { no, m, q, posted, bom, ops, placed, startAt: started } = run.orders[id - 1];
+    const startAt = started ?? placed; // goods can be issued to an order before its line starts
     const total = own.materials + own.people + own.energy;
     const standard =
       sum(bom, (item) => (boughtAt(item.m, startAt) ? item.q * listPrice(item.m, startAt) : 0)) +

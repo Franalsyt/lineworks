@@ -1,6 +1,7 @@
 import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, MEDICINES } from "./catalog.js";
 import { costs, customerBill } from "./costs.js";
 import { createPlanner, fenceEnd } from "./planning.js";
+import { openIssues } from "./prepare.js";
 import { createSite } from "./site.js";
 import { dayCode, formatNumber, hashText, isToOrder, minus, round6, sum, times } from "./util.js";
 
@@ -107,6 +108,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const batches = []; // see "Bulk batches"
   const inspection = mats.map((mat) => mat.quality);
   const held = mats.map(() => 0);
+  const unconfirmed = mats.map(() => 0); // made, and in its store, but not booked: the player confirms it
   const movements = [];
   const snapshots = [];
   const usage = LINES.map(() => times(28));
@@ -162,7 +164,16 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const freeSpace = (material) =>
     limits[material] == null
       ? Infinity
-      : Math.max(0, round6(capOf(material) - stock[material] - quarantine[material] - incoming[material]));
+      : Math.max(
+          0,
+          round6(
+            capOf(material) -
+              stock[material] -
+              quarantine[material] -
+              incoming[material] -
+              unconfirmed[material],
+          ),
+        );
   const rents = []; // { t, m, q }: places rented from t on
   /** Places in rented racks. They are there at once, and can be given back when they are empty. */
   function rent(material, places) {
@@ -172,7 +183,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     if (!Number.isInteger(places) || places < 0 || places > 400) {
       throw Error("Rent between 0 and 400 places.");
     }
-    const inside = stock[material] + quarantine[material] + incoming[material];
+    const inside = stock[material] + quarantine[material] + incoming[material] + unconfirmed[material];
     if (inside > limits[material] + places + EPS) {
       const packs = formatNumber(inside) + " packs are stored there now.";
       throw Error(packs + " Ship them before you give places back.");
@@ -295,6 +306,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       const qty = Math.min(entry.q, freeSpace(entry.m));
       if (qty > EPS) {
         moveStock(entry.m, qty, entry.why, entry.r ? planner.label(entry.r) : "", entry.lot, entry.index);
+        if (entry.order) {
+          Object.assign(movements.at(-1), { order: entry.order });
+        }
         entry.q = minus(entry.q, qty);
         entry.index = round6(entry.index + qty);
         fillReservations();
@@ -457,7 +471,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           job.step === 0 && !(job.planning && job.d < today)
             ? sum(job.bom, (item) =>
                 item.m === material
-                  ? item.q * planner.allowance(job) * (1 - ((job.issued || 0) - (job.rejected || 0)) / job.q)
+                  ? Math.max(
+                      0,
+                      item.q *
+                        planner.allowance(job) *
+                        (1 - ((job.issued || 0) - (job.rejected || 0)) / job.q) -
+                        stagedQty(job, item.m),
+                    )
                   : 0,
               )
             : 0,
@@ -542,27 +562,151 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     );
   const componentNeed = (job, item, qty) =>
     round6(((job.processed + qty) * item.q) / job.q) - round6((job.processed * item.q) / job.q);
+  // ---- Goods issue and confirmation by hand ----
+  // With `manual.issue` a job gets its components only when the player posts them; they wait at its line in
+  // `job.staged`. With `manual.confirm` what it makes is in its store but is no stock until it is confirmed.
+  const byHand = () => planner.manual() ?? {};
+  const stagedQty = (job, m) => sum(job.staged?.[m] ?? [], (piece) => piece.q);
+  const outputQty = (job) => sum(job.output ?? [], (piece) => piece.q);
+  /** Takes components for a unit: first what was issued by hand, else from stock. */
+  function draw(job, m, need) {
+    const pool = job.staged?.[m];
+    const taken = [];
+    let qty = need;
+    while (pool?.length && qty > EPS) {
+      const [piece] = pool;
+      const part = Math.min(qty, piece.q);
+      taken.push({ m, lot: piece.lot, index: piece.index, q: part });
+      piece.q = minus(piece.q, part);
+      piece.index = round6(piece.index + part);
+      qty = minus(qty, part);
+      if (piece.q <= EPS) {
+        pool.shift();
+      }
+    }
+    if (qty > EPS) {
+      taken.push(...moveStock(m, -qty, "Component issue", planner.label(job), job.id, job.processed));
+    }
+    return taken;
+  }
+  /** What an order still has to get. What has left stock for it is used up or waits at its line. */
+  function toIssue(job) {
+    const taken = (m) =>
+      (job.issued ?? 0) * (job.bom.find((item) => item.m === m).q / job.q) + stagedQty(job, m);
+    return openIssues(job, job.q, taken, job.rejected ?? 0, { quality: qualityNow() });
+  }
+  const jobOf = (no) => jobs.find((job) => numberOf(job) === no && job.finish == null);
+  /**
+   * The player posts the goods issue of these orders: as much of each component as there is, the order that is
+   * due first before the others.
+   */
+  function postIssue(numbers) {
+    const wanted = byHand().issue ? numbers.map(jobOf) : [];
+    const open = wanted.filter((job) => job && planner.isPlaced(job) && job.step === 0);
+    for (const job of open.sort((a, b) => a.d - b.d || a.release - b.release || a.id - b.id)) {
+      for (const { m, q } of toIssue(job)) {
+        const take = Math.min(q, stock[m]);
+        if (take > EPS) {
+          const lots = moveStock(m, -take, "Component issue", planner.label(job), job.id, job.issued ?? 0);
+          job.staged ??= {};
+          // Copies: the line uses them up, and what was posted stays as it was.
+          (job.staged[m] ??= []).push(...lots.map((piece) => ({ ...piece })));
+        }
+      }
+    }
+  }
+  /** The first operation is done: what was issued and not used goes back to its batch. */
+  function returnStaged(job) {
+    const pools = Object.entries(job.staged);
+    delete job.staged;
+    for (const [material, pieces] of pools) {
+      const m = Number(material);
+      for (const { lot, index, q } of pieces) {
+        const why = "Returned from order";
+        const fits = Math.min(q, freeSpace(m));
+        if (fits > EPS) {
+          moveStock(m, fits, why, planner.label(job), lot, index);
+          Object.assign(movements.at(-1), { order: job.id });
+        }
+        if (minus(q, fits) > EPS) {
+          staging.push({ m, q: minus(q, fits), lot, why, index: round6(index + fits), order: job.id });
+        }
+      }
+    }
+  }
+  /** Nothing more is to be issued to this order. */
+  function closeIssues(job) {
+    if (byHand().issue || job.staged) {
+      moveStock(job.m, 0, "Issues complete", planner.label(job), job.id);
+      if (job.staged) {
+        returnStaged(job);
+      }
+    }
+  }
   function missingComponent(job, qty) {
     if (job.step !== 0) {
       return null;
     }
     for (const item of job.bom) {
-      const short = minus(componentNeed(job, item, qty), stock[item.m]);
+      const inStock = byHand().issue ? 0 : stock[item.m];
+      const there = job.staged ? inStock + stagedQty(job, item.m) : inStock;
+      const short = minus(componentNeed(job, item, qty), there);
       if (short > EPS) {
         return { m: item.m, q: short, id: job.id };
       }
     }
     return null;
   }
-  function receiveUnit(unit, qty) {
-    const job = unit.j;
+  /** Books output of a job: the goods receipt, or for managed bulk the filling of its batch. */
+  function book(job, qty, index) {
     if (qualityNow() && MATERIALS[job.m].level === 2) {
       fillBatch(job, qty);
     } else {
-      moveStock(job.m, qty, job.kind, planner.label(job), job.id, round6(unit.index + unit.q - unit.left));
+      moveStock(job.m, qty, job.kind, planner.label(job), job.id, index);
+    }
+    job.posted = round6(job.posted + qty);
+  }
+  /** Output that waits for its confirmation: it takes its space in the store, and is no stock yet. */
+  function hold(job, qty, index) {
+    const last = job.output?.at(-1);
+    if (last && Math.abs(last.index + last.q - index) < EPS) {
+      last.q = round6(last.q + qty);
+    } else {
+      (job.output ??= []).push({ index, q: qty });
+    }
+    unconfirmed[job.m] = round6(unconfirmed[job.m] + qty);
+    moveStock(job.m, 0, "Output", planner.label(job), job.id);
+    Object.assign(movements.at(-1), { output: qty });
+  }
+  /** The player confirms what these orders have made: only now is it received. */
+  function postConfirm(numbers) {
+    for (const no of numbers) {
+      const job = jobOf(no);
+      if (!job?.output) {
+        continue;
+      }
+      const pieces = job.output;
+      const total = sum(pieces, (piece) => piece.q);
+      delete job.output;
+      unconfirmed[job.m] = minus(unconfirmed[job.m], total);
+      moveStock(job.m, 0, "Confirmed", planner.label(job), job.id);
+      Object.assign(movements.at(-1), { confirmed: total });
+      for (const { index, q } of pieces) {
+        book(job, q, index);
+      }
+      checkFinished(job);
+      fillReservations();
+    }
+  }
+  function receiveUnit(unit, qty) {
+    const job = unit.j;
+    const index = round6(unit.index + unit.q - unit.left);
+    if (byHand().confirm) {
+      hold(job, qty, index);
+    } else {
+      book(job, qty, index);
     }
     unit.left = minus(unit.left, qty);
-    job.posted = round6(job.posted + qty);
     if (MATERIALS[job.m].finished) {
       packed += qty;
     }
@@ -752,6 +896,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         finishOperation(machine);
       } else {
         job.step++;
+        closeIssues(job);
       }
     }
     checkFinished(job);
@@ -766,7 +911,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           other.finish == null &&
           (isHalfMade(other) || other.step >= other.ops.length) &&
           other.startAt < job.startAt
-            ? minus(other.q, other.posted || 0)
+            ? minus(other.q, (other.posted || 0) + outputQty(other))
             : 0,
         )
       : 0;
@@ -1101,6 +1246,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const job = machine.job;
     const op = job.ops[job.step];
     job.step++;
+    if (job.step === 1) {
+      closeIssues(job);
+    }
     job.begun = false;
     job.processed = 0;
     job.at = now + op.wait * HOUR;
@@ -1198,9 +1346,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       for (const item of job.bom) {
         const need = round6(componentNeed(job, item, qty));
         if (need > EPS) {
-          inputs.push(
-            ...moveStock(item.m, -need, "Component issue", planner.label(job), job.id, job.processed),
-          );
+          inputs.push(...draw(job, item.m, need));
         }
       }
       job.issued = round6(job.issued + qty);
@@ -1283,6 +1429,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       lots: lots.map((list, material) => list.slice(lotHead[material])),
       belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
       ...(qualityNow() && { quarantine, batches, inspected }),
+      ...(byHand().confirm && { unconfirmed }),
       machines: machines.map(({ job, part, remaining, phase, waitSince = null, ...shared }) => ({
         job: job && orderNo(job),
         part: plain(part),
@@ -1397,6 +1544,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         replan({ why: "Closed " + order });
       } else if (type === "batch") {
         decideBatch(order, action);
+      } else if (type === "issue") {
+        postIssue(numbers);
+      } else if (type === "confirm") {
+        postConfirm(numbers);
       } else if (type === "sequence") {
         setSequence(line, numbers);
       } else if (type === "dispatch") {
@@ -1417,6 +1568,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         }
       } else {
         throw Error("Unknown decision " + type);
+      }
+      // Confirmation by hand may just have been switched off: then nothing waits any longer.
+      if (!byHand().confirm) {
+        postConfirm(jobs.filter((job) => job.output).map(numberOf));
       }
       updateQueue();
     };

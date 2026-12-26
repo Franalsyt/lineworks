@@ -43,6 +43,8 @@ const CODES = {
   KE30: "Runs a profitability report: sales less costs.",
   MB21: "Creates a reservation.",
   MB56: "Batch where-used list: where the content of a batch went, and what it is made of.",
+  MIGO: "Posts goods movements: receipts, issues and returns.",
+  COR6N: "Confirms a phase of a process order: how much was made and how long it took.",
   MSC3N: "Shows a batch: its material, its dates and its status.",
   COEBR: "The batch record: all that was planned and done to make one batch.",
   MC81: "Sales and operations planning: creates a plan for the coming months.",
@@ -251,6 +253,11 @@ const WORDS = [
     "A number for the kind of goods movement: 101 receipt, 201 issue to a cost center, 261 issue to an order, 601 issue for a delivery.",
   ],
   ["Confirmation", "confirmation", "What the shop floor reports: how many good pieces and how much scrap."],
+  [
+    "Component return",
+    "goods return|return to stock",
+    "Components that an order was given and did not use go back to stock. SAP reverses the issue with movement 262.",
+  ],
   [
     "Outbound delivery",
     "outbound delivery",

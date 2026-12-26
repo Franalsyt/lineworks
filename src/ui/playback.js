@@ -20,6 +20,8 @@ import { quietUntil, skipRate, walkRate, walkingHome } from "./night.js";
 import { note, statRow } from "./parts.js";
 import { customerTruckAt, isStop, missedTruckAt, repairAt, stopNote, storeLabel } from "./dock.js";
 import { bufferBar, customerOrders, proposalList, renderDesk } from "./desk.js";
+import { postingList } from "./postings.js";
+import { awaitsIssue } from "../engine/postings.js";
 import { renderReport, showView } from "./reports.js";
 import { endDialog, goalStatus, toast } from "./dialogs.js";
 
@@ -87,43 +89,45 @@ export const lineStatus = (line) => {
     ? `<p class="blocked-text">${stop}</p>`
     : station.state === "Blocked"
       ? `<p class="blocked-text">${qty + inTest >= limit ? storeLabel(store, state.config.site) + " full. " : ""}${belt != null ? "All " + state.run.des.slots[belt] + " conveyor positions are occupied. " : ""}${line === 1 && state.now.stations[2].state === "Idle" ? "Packing has no active order. " : ""}The machine is holding ${quantity(store, station.q)}.</p>`
-      : station.state === "Starved"
-        ? note(
-            "Missing " +
-              quantity(station.m, station.q) +
-              " of " +
-              MATERIAL_NAMES[station.m] +
-              " for the next cycle." +
-              (state.now.quarantine?.[station.m]
-                ? ` ${quantity(station.m, state.now.quarantine[station.m])} are filling, in test or on hold.`
-                : "") +
-              gapNote(state.run, station.m, state.time),
-          )
-        : station.state === "Off shift"
-          ? note("This line is closed. Work resumes on its next open shift.")
-          : station.state === "Setup"
-            ? note(
-                "Preparing order " +
-                  state.run.orderNo(station.job) +
-                  ". Setup ends or pauses at " +
-                  clock(station.b) +
-                  ".",
-              )
-            : station.state === "Idle"
-              ? note("No released operation is waiting on this line.")
-              : station.state === "Indexing"
-                ? note("Waiting for space at the conveyor entrance.")
-                : unit
-                  ? note(
-                      "Processing " +
-                        quantity(unit.j.m, unit.q) +
-                        " for order " +
-                        unit.j.no +
-                        ". " +
-                        Math.floor(station.progress * 100) +
-                        "% of this cycle is complete.",
-                    )
-                  : "";
+      : station.state === "Starved" && awaitsIssue(state.run, station.m, state.time, station.q)
+        ? note(`Waits for the goods issue of ${MATERIAL_NAMES[station.m]}. Post it on the Release tab.`)
+        : station.state === "Starved"
+          ? note(
+              "Missing " +
+                quantity(station.m, station.q) +
+                " of " +
+                MATERIAL_NAMES[station.m] +
+                " for the next cycle." +
+                (state.now.quarantine?.[station.m]
+                  ? ` ${quantity(station.m, state.now.quarantine[station.m])} are filling, in test or on hold.`
+                  : "") +
+                gapNote(state.run, station.m, state.time),
+            )
+          : station.state === "Off shift"
+            ? note("This line is closed. Work resumes on its next open shift.")
+            : station.state === "Setup"
+              ? note(
+                  "Preparing order " +
+                    state.run.orderNo(station.job) +
+                    ". Setup ends or pauses at " +
+                    clock(station.b) +
+                    ".",
+                )
+              : station.state === "Idle"
+                ? note("No released operation is waiting on this line.")
+                : station.state === "Indexing"
+                  ? note("Waiting for space at the conveyor entrance.")
+                  : unit
+                    ? note(
+                        "Processing " +
+                          quantity(unit.j.m, unit.q) +
+                          " for order " +
+                          unit.j.no +
+                          ". " +
+                          Math.floor(station.progress * 100) +
+                          "% of this cycle is complete.",
+                      )
+                    : "";
   return (
     '<div class="row"><b>' +
     timestamp(state.time) +
@@ -297,6 +301,14 @@ export function refreshLive(force = false) {
   }
   byId("replan").innerHTML = ICONS.History + " Replan from " + timestamp(state.time).slice(0, -3);
   byId("replan").title = "Keep everything before this moment and plan the rest again";
+  if (byId("postings")) {
+    const list = byId("postings");
+    const html = postingList();
+    if (html !== list.shown) {
+      list.innerHTML = html;
+      list.shown = html;
+    }
+  }
   if (byId("proposals")) {
     byId("releaseClock").textContent = timestamp(state.time);
     // Redraw only when something changed, so that buttons stay put while playing.
@@ -397,7 +409,9 @@ function alertText() {
   }
   const starved = stations.find((station) => station.state === "Starved");
   if (starved) {
-    return LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m];
+    return awaitsIssue(state.run, starved.m, state.time, starved.q)
+      ? LINE_NAMES[starved.l] + " waits for a goods issue"
+      : LINE_NAMES[starved.l] + " needs " + MATERIAL_NAMES[starved.m];
   }
   if (state.time > HORIZON - 2) {
     return "End of the 28 days";

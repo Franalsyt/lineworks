@@ -1,4 +1,5 @@
 import { batchPane } from "./batches.js";
+import { postingPane } from "./postings.js";
 import { batchLink, batchOf } from "./batchrecord.js";
 import { costPane } from "./costs.js";
 import { checkText } from "./promise.js";
@@ -43,7 +44,8 @@ import {
   vehiclesAt,
   waitText,
 } from "./dock.js";
-import { isManual, materialNames, state } from "./state.js";
+import { isManual, manualNow, materialNames, state } from "./state.js";
+import { awaitsIssue } from "../engine/postings.js";
 import { floorLoads, pickedStore } from "../floor/loads.js";
 import {
   DIVIDER,
@@ -475,12 +477,12 @@ function statusText(order, status) {
     return status;
   }
   const station = state.now.stations.find(({ job }) => job === order.id);
-  return (
-    "In progress" +
-    (station && !["Running", "Indexing"].includes(station.state)
-      ? " · " + LINE_NAMES[station.l] + " " + stateWords(station.state)
-      : "")
-  );
+  if (!station || ["Running", "Indexing"].includes(station.state)) {
+    return "In progress";
+  }
+  const isWaiting = station.state === "Starved" && awaitsIssue(state.run, station.m, state.time, station.q);
+  const what = isWaiting ? "waits for a goods issue" : stateWords(station.state);
+  return "In progress · " + LINE_NAMES[station.l] + " " + what;
 }
 
 export function orderDialog(no) {
@@ -513,7 +515,7 @@ export function orderDialog(no) {
       statRow("Status", statusText(order, status)) +
       (placed
         ? statRow(
-            order.ops ? "Made so far" : "Arrived so far",
+            !order.ops ? "Arrived so far" : manualNow().confirm ? "Confirmed so far" : "Made so far",
             formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(planned) + unit,
           ) +
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
@@ -541,7 +543,7 @@ export function orderDialog(no) {
       (order.ops && !order.invalid ? statRow("Production version", versionText(order.version)) : "") +
       (order.why ? statRow("Trigger", order.why) : ""),
   );
-  html += costPane(order) + demandPane(order) + batchPane(order);
+  html += postingPane(order) + costPane(order) + demandPane(order) + batchPane(order);
   if (order.vendor != null) {
     html += pane(
       statRow("Supplier", order.vendor ? "B" : "A") + statRow("Unit price", "€" + formatNumber(order.price)),

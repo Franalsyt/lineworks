@@ -52,6 +52,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/batches.js`, `src/ui/batchrecord.js` | A batch for every quantity (MSC3N), its where-used list (MB56) and the batch record of a process order |
 | `src/engine/links.js` | Which demand each order is for |
 | `src/engine/reservations.js` | Stock set aside by hand, and its issue |
+| `src/engine/postings.js`, `src/ui/postings.js` | Goods issue and confirmation by hand: what waits, and posting it |
 | `src/engine/forecast.js` | What customer orders have left of the forecast |
 | `src/engine/stocklist.js`, `src/ui/stocklist.js` | The stock/requirements list of a material (MD04) with its exception messages, and the overview of all materials (MD07) |
 | `src/engine/partscheck.js`, `src/ui/missing.js` | The availability check of components for released orders, and the missing parts list |
@@ -115,6 +116,7 @@ Known limits:
 - Where it differs from SAP on purpose: MRP counts stock in quality from its release date, not at once; the time fence does not hold in the plan of day 1; a quota splits every order instead of giving whole orders to one supplier. The rest is in `docs/SAP-CHECK.md`.
 - A range is right about 19 times in 20. Trying many plans on the same 20 futures finds a lucky one sooner or later; use "Check on new futures".
 - A study leaves out decisions by hand: they belong to one future.
+- Posting by hand (Release tab, off by default). A goods issue takes an order's components, scrap included, out of stock as far as there are any; the order due first is served first; what is not used goes back with movement 262. Output that waits for its confirmation takes its place in the store but is no stock. In the scenarios with a dock, posting late costs deliveries quickly, because trucks leave at fixed hours.
 - The month plan is a rough check without cleaning, tests and repairs. Months 2 to 6 are not played.
 
 - With two medicines, a line that waits 30 minutes for a component puts its job aside if it can work on the other one. Otherwise a vial without room in its rack could hold the shared belt, and the line waiting behind it, for good.

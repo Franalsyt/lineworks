@@ -79,6 +79,7 @@ import { unpackGames } from "./savefile.js";
 import { endStudy, policyAction } from "./policies.js";
 import { monthAction, monthChange } from "./months.js";
 import { batchAction } from "./batches.js";
+import { postingAction } from "./postings.js";
 import { batchDialog, recordDialog } from "./batchrecord.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { firstMiss, siteAction } from "./site.js";
@@ -641,8 +642,16 @@ export function handleAction(command) {
     orderDialog(first);
     return;
   }
+  if (action === "post") {
+    postingAction(first, second);
+    return;
+  }
   if (action === "manual") {
-    state.draft.manual[first] = !!+second;
+    if (["issue", "confirm"].includes(first) && !+second) {
+      delete state.draft.manual[first]; // left out: then nothing is posted by hand
+    } else {
+      state.draft.manual[first] = !!+second;
+    }
     renderDesk(true);
     return;
   }

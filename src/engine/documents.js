@@ -36,6 +36,7 @@ export const DOC_TYPES = {
 /** Why the game moved stock → SAP movement type. What is not here is no posting of its own in SAP. */
 const MOVEMENTS = {
   "Component issue": "261",
+  "Returned from order": "262",
   "To the dock": "311",
   "Planned order": "101",
   "Production order": "101",
@@ -55,6 +56,7 @@ export const MOVEMENT_NAMES = {
   101: "Goods receipt",
   201: "Goods issue to a cost center",
   261: "Goods issue to an order",
+  262: "Goods return from an order",
   311: "Transfer between storage locations",
   321: "Quality stock released",
   322: "Stock taken back into quality",
@@ -132,6 +134,32 @@ function workOf({ des, planningData }, time) {
     }
   });
   return [...days.values()];
+}
+
+/**
+ * The work on orders as it is booked. What the player confirms by hand has its hours booked then: all that was
+ * worked before the confirmation, and nothing before there is one.
+ */
+function bookedWork(run, time) {
+  const held = new Set(); // order ids whose output waits to be confirmed
+  const confirmed = new Map(); // order id → when it was confirmed
+  for (const { t, why, lot } of run.des.events) {
+    if (t > time) {
+      break;
+    }
+    if (why === "Output") {
+      held.add(lot);
+    } else if (why === "Confirmed") {
+      confirmed.set(lot, [...(confirmed.get(lot) ?? []), t]);
+    }
+  }
+  return workOf(run, time).flatMap((entry) => {
+    if (!held.has(entry.lot)) {
+      return [entry];
+    }
+    const at = confirmed.get(entry.lot)?.find((t) => t >= entry.t);
+    return at == null ? [] : [{ ...entry, t: at, day: Math.floor(at / DAY) }];
+  });
 }
 
 /** How far the goods of a reservation have been taken. */
@@ -289,8 +317,9 @@ export function documents(run, time) {
     if (!movement || !amount) {
       continue;
     }
-    const key = [movement, lot, m, day].join("|");
-    const posting = postings.get(key) ?? { movement, lot, m, day, why, t, q: 0, lots: new Map() };
+    const own = movement === "262" ? event.order : lot; // a return names the batch it goes back to
+    const key = [movement, own, m, day].join("|");
+    const posting = postings.get(key) ?? { movement, lot: own, m, day, why, t, q: 0, lots: new Map() };
     posting.q += amount;
     moves.push({ t, q: amount, posting });
     const isIssue = movement === "261" || movement === "311";
@@ -317,11 +346,14 @@ export function documents(run, time) {
     }
     return confirmations.get(key);
   }
-  for (const entry of [...workOf(run, time), ...postings.values()].sort((a, b) => a.t - b.t)) {
+  for (const entry of [...bookedWork(run, time), ...postings.values()].sort((a, b) => a.t - b.t)) {
     const { movement, lot, m, day, why, t, q } = entry;
     if (!movement) {
-      const { setup, machine, labor, work } = entry;
-      Object.assign(confirm(lot, day, t), { setup, machine, labor, work });
+      const done = confirm(lot, day, t);
+      done.setup += entry.setup;
+      done.machine += entry.machine;
+      done.labor += entry.labor;
+      done.work.push(...entry.work);
       continue;
     }
     const source = firm.get(lot);
@@ -339,6 +371,13 @@ export function documents(run, time) {
       }
       entry.doc = make("md", posting, [needs, ...receiptsOf(entry.lots, day)]);
       keep(issues, lot, entry.doc);
+    } else if (movement === "262") {
+      const needs = reservation.get(lot);
+      const item = needs?.items.find((one) => one.m === m);
+      if (item) {
+        item.withdrawn = minus(item.withdrawn, q);
+      }
+      entry.doc = make("md", posting, [needs]);
     } else if (MADE.has(why) || why === "Into quarantine") {
       const done = confirm(lot, day, t);
       done.q += q;

@@ -165,6 +165,8 @@ const FIELDS = {
   sequence: ["line", "orders"],
   dispatch: ["rule"],
   close: ["order"],
+  issue: ["orders"],
+  confirm: ["orders"],
   batch: ["order", "action"],
   truck: ["d"],
   storage: ["m", "q"],
@@ -514,6 +516,8 @@ export function checkConfig(config) {
   checkCustomers(config);
   checkWorld(config);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
+  const { issue, confirm } = config.manual;
+  assertValid([issue, confirm].every((choice) => choice === undefined || typeof choice === "boolean"));
   // Line ids are never reused, so the counter must be past all of them.
   const ids = config.orders.map((line) => line.id);
   assertValid(ids.every((id) => typeof id === "string") && new Set(ids).size === ids.length);
