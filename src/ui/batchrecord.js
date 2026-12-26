@@ -65,7 +65,7 @@ export function batchTable(m) {
       ["Batch", "Received", "In stock", "Status"],
       shown.map((batch) =>
         tableRow([
-          under(batchLink(batch), originOf(batch)),
+          under(batchLink(batch), originOf(batch) + (batch.order?.sale ? " · for " + batch.order.sale : "")),
           amount(m, batch.got),
           isHere(batch) ? amount(m, batch.free + batch.test + batch.dock) : "—",
           chip(...statusOf(batch)),
@@ -186,6 +186,7 @@ export function batchDialog(no) {
       pane(
         statRow("Material", MATERIALS[m].code + " · " + MATERIAL_NAMES[m]) +
           statRow("Storage location", locationText(locationOf(m))) +
+          (order?.sale ? statRow("Special stock", "E · sales order " + saleLink(order.sale)) : "") +
           (source
             ? statRow(DOC_TYPES[source.type].name, documentLink(source)) +
               statRow("In the game", button("order:" + order.no, order.no, "link"))

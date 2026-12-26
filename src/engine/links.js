@@ -16,15 +16,22 @@ const RANK = ["Safety stock", "Sales order", "Reservation", "Order", "Forecast"]
  *   where `done` is the component quantity already issued and `per` the quantity per parent unit
  * supplies: { m, d, q, order, done } where `done` is the quantity already received; order is
  *   null for stock on hand
+ * Needs and supplies with a `seg` only meet those with the same one.
  * Returns a Map from order to { covers, feeds, spare }, in the order's own unit. `covers` always
  * adds up to the open quantity; `spare` is the part no demand asks for.
  */
 export function linkSupply(sequence, needs, supplies, spareKind) {
   const links = new Map();
-  for (const material of sequence) {
+  // A material made to order has a segment for each customer order: what is made for one covers no other.
+  const segments = sequence.flatMap((material) =>
+    [...new Set([...needs, ...supplies].filter(({ m }) => m === material).map(({ seg }) => seg))].map(
+      (seg) => [material, seg],
+    ),
+  );
+  for (const [material, segment] of segments) {
     const open = needs
       .map((need, seq) => ({ ...need, seq, used: 0 }))
-      .filter((need) => need.m === material && need.q > EPS)
+      .filter((need) => need.m === material && need.seg === segment && need.q > EPS)
       .sort(
         (a, b) =>
           (b.kind === RANK[0]) - (a.kind === RANK[0]) ||
@@ -33,7 +40,7 @@ export function linkSupply(sequence, needs, supplies, spareKind) {
           a.seq - b.seq,
       );
     const sources = supplies
-      .filter((supply) => supply.m === material && supply.q > EPS)
+      .filter((supply) => supply.m === material && supply.seg === segment && supply.q > EPS)
       .sort((a, b) => !!a.order - !!b.order || a.d - b.d || (a.order?.id ?? 0) - (b.order?.id ?? 0));
     let k = 0;
     for (const { order, q, done } of sources) {

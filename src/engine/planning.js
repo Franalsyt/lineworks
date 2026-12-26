@@ -2,7 +2,18 @@ import { ELEMENT_NAMES, MATERIALS, UNITS, planningOrder } from "./catalog.js";
 import { forecastLeft, forecastLines } from "./forecast.js";
 import { linkSupply } from "./links.js";
 import { scrapFactor } from "./prepare.js";
-import { byLevel, clone, dayCode, formatNumber, isBought, minus, round6, sum, times } from "./util.js";
+import {
+  byLevel,
+  clone,
+  dayCode,
+  formatNumber,
+  isBought,
+  isToOrder,
+  minus,
+  round6,
+  sum,
+  times,
+} from "./util.js";
 
 const EPS = 1e-6;
 
@@ -162,6 +173,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   const requirements = [];
   const issues = [];
   let lastOrder = 0;
+  /** Finished stock that belongs to a customer order. The plant tells, once it has stock. */
+  let ownedBy = () => 0;
+  const openQty = (order) => (order.finish == null ? round6(order.q - (order.posted || 0)) : 0);
   // Where execution stands. Set by at().
   let clock = 0;
   let today = 0;
@@ -363,7 +377,10 @@ export function createPlanner(config, { numbered = false } = {}) {
     return times(count, () => size);
   }
   function coverShortage(material, day, qty, earliest, why) {
-    const mat = mats[material];
+    // What is made for one customer order is made in exactly its quantity.
+    const mat = isToOrder(mats[material])
+      ? { ...mats[material], lot: "EX", least: 0, round: 0 }
+      : mats[material];
     const bought = isBought(mat);
     if (quality && MATERIALS[material].level === 2 && mat.lot !== "FX" && !bought) {
       for (const size of batchSizes(qty, tankOf(material))) {
@@ -410,6 +427,24 @@ export function createPlanner(config, { numbered = false } = {}) {
       most = Math.max(most, now);
     }
     return most;
+  }
+  // ---- Make-to-order: a segment of its own for each customer order ----
+  function coverSales(material, earliest) {
+    const { early = 0 } = mats[material];
+    for (const sale of sales) {
+      if (sale.m !== material || sale.left <= EPS) {
+        continue;
+      }
+      const coming = sum(plan, (order) => (order.sale === sale.id && !order.invalid ? openQty(order) : 0));
+      const refused = sum(declined, (entry) => (entry.sale === sale.id ? entry.q : 0));
+      const short = round6(sale.left - ownedBy(sale.id, material) - coming - refused);
+      if (short > EPS) {
+        const before = plan.length;
+        const day = Math.min(27, workdaysBefore(sale.d, early));
+        coverShortage(material, day, short, earliest, "Sales order " + sale.id);
+        plan.slice(before).forEach((order) => (order.sale = sale.id));
+      }
+    }
   }
   // ---- Master schedule: the player sets how much to make each week ----
   const byWeeks = (material) => mats[material].mrp === "M0";
@@ -552,6 +587,12 @@ export function createPlanner(config, { numbered = false } = {}) {
     if (byWeeks(material)) {
       coverWeeks(material, 0);
     }
+    if (isToOrder(mat)) {
+      // Opening stock belongs to no customer order, so it covers none.
+      coverSales(material, 0);
+      projectOne(material, mat.stock, 0);
+      return;
+    }
     let balance = mat.stock;
     const needs = neededBy(material);
     const change = (day) => supply[material][day] - needs[day];
@@ -630,6 +671,9 @@ export function createPlanner(config, { numbered = false } = {}) {
       if (order.slot != null) {
         book.slice(known).forEach((record) => (record.order.slot = order.slot));
       }
+      if (order.sale) {
+        book.slice(known).forEach((record) => (record.order.sale = order.sale));
+      }
     }
     // Still impossible: that was reported before, so once is enough.
     const isNew = ({ m, msg }) => !issues.slice(0, told).some((issue) => issue.m === m && issue.msg === msg);
@@ -657,7 +701,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** The need stays open, but is not proposed again before the next replan. */
   function reject(no) {
     const record = openProposal(no);
-    const { m, d, q, slot } = record.order;
+    const { m, d, q, slot, sale } = record.order;
     drop(record, "Rejected");
     declined.push({
       no,
@@ -665,6 +709,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       d,
       q,
       ...(slot == null ? {} : { slot }),
+      ...(sale && { sale }),
       feeds: record.feeds ?? [],
       spare: record.spare ?? 0,
     });
@@ -759,6 +804,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
     const why = "Moved from " + formatNumber(order.q) + " on " + dayCode(order.d);
+    const { sale } = order;
     drop(find(no), "Moved");
     if (order.ops) {
       planJob(order.m, day, qty, order.kind, true, today, why, no);
@@ -772,6 +818,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     if (order.slot != null) {
       find(no).order.slot = order.slot; // it still stands for the same share of its week
+    }
+    if (sale) {
+      find(no).order.sale = sale;
     }
   }
 
@@ -788,6 +837,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     };
     next.mats.forEach((mat, material) => {
       const before = mats[material];
+      if (clock > 0 && isToOrder(mat) !== isToOrder(before)) {
+        refuse("The planning strategy of " + MATERIALS[material].name + " is fixed once the plant runs.");
+      }
       if (["stock", "quality", "release"].some((key) => mat[key] !== before[key])) {
         refuse("The opening stock of " + MATERIALS[material].name + " is already on the floor.");
       }
@@ -905,7 +957,6 @@ export function createPlanner(config, { numbered = false } = {}) {
     order.bom.forEach((item) => (item.q *= qty / order.q));
     order.q = qty;
   }
-  const openQty = (order) => (order.finish == null ? round6(order.q - (order.posted || 0)) : 0);
   let start = { day: 0, stock: mats.map((mat) => mat.stock) };
   function projectOne(material, balance, from) {
     for (let day = from; day < 28; day++) {
@@ -1033,6 +1084,10 @@ export function createPlanner(config, { numbered = false } = {}) {
         coverWeeks(material, today);
         return;
       }
+      if (isToOrder(mat)) {
+        coverSales(material, today);
+        return;
+      }
       const fence = fenceEnd(mat, today);
       const needs = neededBy(material);
       const skipped = times(28);
@@ -1091,7 +1146,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     }
     const needs = [];
     mats.forEach((mat, material) => {
-      if (!byLevel(mat)) {
+      if (!byLevel(mat) && !isToOrder(mat)) {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
       for (const line of forecastLines(orders, sales, material, mat, firstDay)) {
@@ -1099,7 +1154,8 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     });
     for (const sale of sales) {
-      needs.push({ m: sale.m, d: sale.d, q: sale.left, kind: "Sales order", id: sale.id });
+      const seg = isToOrder(mats[sale.m]) ? sale.id : undefined;
+      needs.push({ m: sale.m, d: sale.d, q: sale.left, kind: "Sales order", id: sale.id, seg });
     }
     for (const entry of reservations) {
       needs.push({ m: entry.m, d: entry.d, q: entry.left, kind: "Reservation", id: entry.id });
@@ -1122,8 +1178,21 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
     const supplies = mats.map((_, material) => ({ m: material, d: 0, q: onHand[material], order: null }));
+    mats.forEach((mat, material) => {
+      if (!isToOrder(mat)) {
+        return;
+      }
+      for (const sale of sales) {
+        const q = sale.m === material ? ownedBy(sale.id, material) : 0;
+        if (q > EPS) {
+          supplies.push({ m: material, d: 0, q, order: null, seg: sale.id });
+          supplies[material].q = Math.max(0, minus(supplies[material].q, q));
+        }
+      }
+    });
     for (const order of plan) {
-      supplies.push({ m: order.m, d: order.d, q: openQty(order), order, done: order.posted || 0 });
+      const seg = isToOrder(mats[order.m]) ? order.sale : undefined;
+      supplies.push({ m: order.m, d: order.d, q: openQty(order), order, done: order.posted || 0, seg });
     }
     const spare = (material) => ({ VB: "Reorder level", DD: "Buffer" })[mats[material].mrp] ?? "Extra stock";
     for (const [order, { done, covers, feeds, spare: left }] of linkSupply(
@@ -1139,6 +1208,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   saveVersion("Opening plan");
   link(start.stock, 0);
   return {
+    ownedStock: (read) => (ownedBy = read),
     retryInvalid,
     mats,
     sequence,

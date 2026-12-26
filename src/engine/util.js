@@ -95,3 +95,6 @@ export function dice(seed, key) {
   const start = [...key].reduce((hash, char) => Math.imul(hash ^ char.charCodeAt(0), 16777619), 2166136261);
   return numbersFrom(Math.imul(seed, 2654435761) ^ start);
 }
+
+/** Make-to-order, SAP's planning strategy 20: each customer order is planned and supplied on its own. */
+export const isToOrder = (mat) => mat.strategy === "20" && mat.mrp === "PD";

@@ -518,7 +518,8 @@ export function orderDialog(no) {
           ) +
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
         : "") +
-      (batch ? statRow("Batch", batchLink(batch)) : ""),
+      (batch ? statRow("Batch", batchLink(batch)) : "") +
+      (order.sale ? statRow("Made to order for", saleLink(order.sale)) : ""),
   );
   const started = order.startAt != null && order.startAt <= time;
   const end = order.ops

@@ -2,7 +2,7 @@ import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, MEDICINES } from
 import { costs, customerBill } from "./costs.js";
 import { createPlanner, fenceEnd } from "./planning.js";
 import { createSite } from "./site.js";
-import { dayCode, formatNumber, hashText, minus, round6, sum, times } from "./util.js";
+import { dayCode, formatNumber, hashText, isToOrder, minus, round6, sum, times } from "./util.js";
 
 /**
  * Runs one 28-day plan and its execution. Pure: same input, same result.
@@ -258,9 +258,24 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     series[material].push(movement);
     return inputs;
   };
+  // ---- Stock that belongs to a customer order: the lots of the orders that were made for it ----
+  const ownerOf = (lot) => planner.book[lot - 1]?.order.sale;
+  const ownStock = (sale, m) =>
+    round6(sum(lots[m].slice(lotHead[m]), (piece) => (ownerOf(piece.lot) === sale ? piece.q : 0)));
+  planner.ownedStock(ownStock);
+  /** Puts the lots of one customer order first, or those of none, so that the next movement takes them. */
+  function bringForward(m, sale) {
+    const rest = lots[m].slice(lotHead[m]).filter((piece) => piece.q > EPS);
+    const own = rest.filter((piece) => ownerOf(piece.lot) === sale);
+    lots[m] = [...own, ...rest.filter((piece) => ownerOf(piece.lot) !== sale)];
+    lotHead[m] = 0;
+    return round6(sum(own, (piece) => piece.q));
+  }
+  /** What may be taken from stock for a customer order, or for none. */
+  const freeFor = (m, sale) => (isToOrder(mats[m]) ? bringForward(m, sale) : stock[m]);
   function fillReservations() {
     for (const reservation of reservations) {
-      const qty = Math.min(stock[reservation.m], reservation.left);
+      const qty = Math.min(freeFor(reservation.m), reservation.left);
       if (qty > EPS) {
         moveStock(reservation.m, -qty, "Reserved", dayCode(reservation.d));
         held[reservation.m] += qty;
@@ -327,6 +342,12 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       moveStock,
       postReceipt,
       postReturn,
+      // Made to order: a customer order gets only its own packs, and waits for at least `least` of them.
+      ready(sale, least) {
+        const own = isToOrder(mats[sale.m]) ? ownStock(sale.id, sale.m) : Infinity;
+        return own >= Math.min(least, sale.left) - EPS ? own : 0;
+      },
+      reserveFor: (sale) => freeFor(sale.m, sale.id),
     });
   /** A pallet of a delivery is in its store: only now it is stock. */
   function postReceipt(entry, qty, done) {
@@ -411,6 +432,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (mat.mrp === "M0") {
         return; // the player decides how much to make
       }
+      if (isToOrder(mat)) {
+        return; // each customer order is planned on its own, when it comes in
+      }
       const openSupply = sum(plan, (order) =>
         // An invalid proposal brings nothing, but it already shows this need to the player.
         order.m === material && (!order.invalid || qualityNow()) && order.finish == null
@@ -465,7 +489,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       if (sale.d > today || sale.left <= EPS) {
         continue;
       }
-      const qty = Math.min(stock[sale.m], sale.left);
+      const qty = Math.min(freeFor(sale.m, sale.id), sale.left);
       if (qty) {
         const movement = moveStock(sale.m, -qty, "Shipped", "Due " + dayCode(sale.d));
         items.push({ m: sale.m, q: qty, d: sale.d, src: movement, ...(numbered && { sale: sale.id }) });

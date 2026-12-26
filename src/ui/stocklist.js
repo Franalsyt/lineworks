@@ -1,11 +1,12 @@
 // The stock/requirements list on the screen (MD04), and the overview of all materials that leads to it (MD07).
 import { MATERIAL_NAMES } from "../engine/catalog.js";
 import { ELEMENTS, MESSAGES, stockList } from "../engine/stocklist.js";
-import { dayCode, formatNumber, salesAt, sum } from "../engine/util.js";
+import { dayCode, formatNumber, isToOrder, salesAt, sum } from "../engine/util.js";
 import { documentLink, documentsNow } from "./docs.js";
 import { saleAt } from "./dock.js";
 import { button, chip } from "./dom.js";
 import { amountTable, sheet, tableRow, under } from "./parts.js";
+import { saleLink } from "./sale.js";
 import { state } from "./state.js";
 import { stockByLocation } from "./stock.js";
 
@@ -51,7 +52,22 @@ export function stockListTable(m) {
     [fence, "End of the planning time fence: up to here a replan changes nothing."],
     [lead, "End of the replenishment lead time: what you order now comes on this day at the earliest."],
   ].filter(([day]) => day != null && day < 28);
-  const lines = rows.map((row) => ({ day: row.type === "stock" ? -1 : row.d, html: elementRow(row) }));
+  const toOrder = isToOrder(state.run.config.mats[m]);
+  const lines = rows.flatMap((row, k) => {
+    const isFirst = toOrder && (!k || rows[k - 1].sale !== row.sale);
+    const heading = row.sale
+      ? `Customer order ${saleLink(row.sale)}: its own stock`
+      : "Stock of no customer order";
+    return [
+      ...(isFirst
+        ? [{ day: -1, html: `<tr class="mark"><td></td><td colspan="3">${heading}</td></tr>` }]
+        : []),
+      // A customer order that has nothing in stock needs no row to say so.
+      ...(row.sale && row.type === "stock" && !row.q
+        ? []
+        : [{ day: row.type === "stock" ? -1 : row.d, html: elementRow(row) }]),
+    ];
+  });
   for (const [day, text] of marks) {
     const at = lines.findIndex((line) => line.day >= day);
     lines.splice(at < 0 ? lines.length : at, 0, { day, html: mark(day, text) });

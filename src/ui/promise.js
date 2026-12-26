@@ -1,5 +1,5 @@
 // What the availability check says, in the dialog of a customer order and in the stock ledger.
-import { dayCode, formatNumber } from "../engine/util.js";
+import { dayCode, formatNumber, isToOrder } from "../engine/util.js";
 import { availability, firstDay } from "./atp.js";
 import { button } from "./dom.js";
 import { DAY_LABELS } from "./format.js";
@@ -12,9 +12,14 @@ const unplanned = (run, draft, m, skip) =>
       k !== skip && line.type === 0 && line.m === m && !run.sales.some((sale) => sale.id === line.id),
   );
 
+const TO_ORDER = "Made to order: nothing is promised from stock. Each order gets its own planned order.";
+
 /** For the dialog of a customer order: how much can be promised for its day, and when all of it. */
 export function checkText({ run, time, draft, editing }) {
   const { m, d, q, id, index } = editing;
+  if (isToOrder(draft.mats[m])) {
+    return "<h3>Availability check</h3>" + note(TO_ORDER);
+  }
   const check = availability(run, m, time, { without: id, extra: unplanned(run, draft, m, index) });
   const wanted = Math.max(check.today, d);
   const first = firstDay(check, wanted, q);
@@ -39,6 +44,9 @@ export function checkText({ run, time, draft, editing }) {
 
 /** For the stock ledger of a finished product: the same day by day, from the day on the clock. */
 export function promiseTable(run, draft, m, time) {
+  if (isToOrder(draft.mats[m])) {
+    return note(TO_ORDER);
+  }
   const check = availability(run, m, time, { extra: unplanned(run, draft, m, -1) });
   return (
     note(

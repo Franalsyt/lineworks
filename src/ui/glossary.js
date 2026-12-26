@@ -411,6 +411,21 @@ const WORDS = [
     "All data about the making of one batch. In a medicine plant a person checks and signs it before the batch may be sold.",
   ],
   ["Recall", "recall", "Calling goods back from customers because something in them may be wrong."],
+  [
+    "Make-to-order",
+    "make-to-order|make to order|made to order",
+    "Production starts with the customer order. What is made belongs to that order and ships to nobody else.",
+  ],
+  [
+    "Make-to-stock",
+    "make-to-stock|make to stock",
+    "Production follows the forecast and fills a store, from which customer orders are served.",
+  ],
+  [
+    "Sales order stock",
+    "sales order stock",
+    "Stock that belongs to one customer order. SAP marks it with the special stock indicator E.",
+  ],
   // The process of this plant.
   [
     "Fermentation",

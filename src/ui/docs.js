@@ -179,6 +179,7 @@ export function documentDialog(no) {
   const isDemand = ["so", "dl", "bl"].includes(doc.type) || doc.movement === "601";
   const isChecked = doc.items?.[0]?.confirmed != null; // what is reserved by hand is not
   const batches = batchesOf(doc);
+  const forSale = state.run.orders[doc.order - 1]?.sale; // made to order: the goods are that order's stock
   openDialog(
     `${type.name} ${doc.no}`,
     pane(
@@ -199,6 +200,7 @@ export function documentDialog(no) {
         (doc.q == null ? "" : statRow("Quantity", amount(doc))) +
         (doc.movement ? statRow("Movement type", doc.movement + " · " + MOVEMENT_NAMES[doc.movement]) : "") +
         (batches.length === 1 ? statRow("Batch", batchLink(batches[0].batch)) : "") +
+        (forSale ? statRow("Special stock", "E · sales order " + forSale) : "") +
         (doc.scrap ? statRow("Scrap", quantity(doc.m, doc.scrap)) : "") +
         (doc.work
           ? statRow("Setup", oneDecimal(doc.setup) + " h") +

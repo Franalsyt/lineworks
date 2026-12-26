@@ -3,7 +3,7 @@
 import { forecastLines } from "./forecast.js";
 import { fenceEnd } from "./planning.js";
 import { componentsOf, rulesAt } from "./prepare.js";
-import { byLevel, isBought, minus, round6, salesAt, sum } from "./util.js";
+import { byLevel, isBought, isToOrder, minus, round6, salesAt, sum } from "./util.js";
 
 const DAY = 86400;
 const DAYS = 28;
@@ -88,6 +88,29 @@ function openElements(run, m, time, { docs, picked }, rules) {
   return list;
 }
 
+/** Make-to-order: what lies in the store for each customer order, order id → quantity. */
+function ownStock(run, m, time) {
+  const perLot = new Map();
+  const add = (lot, q) => perLot.set(lot, (perLot.get(lot) ?? 0) + q);
+  for (const { t, q, lot, inputs } of run.des.series[m]) {
+    if (t > time) {
+      break;
+    }
+    if (q > 0) {
+      add(lot, q);
+    }
+    inputs?.forEach((input) => add(input.lot, -input.q));
+  }
+  const perSale = new Map();
+  for (const [lot, q] of perLot) {
+    const sale = run.orders[lot - 1]?.sale;
+    if (sale && q > EPS) {
+      perSale.set(sale, round6((perSale.get(sale) ?? 0) + q));
+    }
+  }
+  return perSale;
+}
+
 /** The day a batch in its test can be used, as far as anybody knows. */
 function testedOn(run, { order, d }, time) {
   const batch = run.batches?.find(({ id }) => id === order);
@@ -108,18 +131,64 @@ const workdaysBefore = (day, count) => {
 /**
  * The list of material `m` at `time`: { rows, fence, lead, lasts }. rows, in order of date and receipts before
  * needs, are { d, type, q, left, doc, order, ref, message, to }: q with its sign, left the available quantity after it,
- * message a key of MESSAGES and to the day an order should move to. `docs` are the documents at that time, `stock` is
- * what lies in the plant and may be used, `picked` how much of it stands on the dock for each customer order.
- * lasts: the first day on which less than the safety stock is left, counting only stock, also firm orders, and also
- * proposals; null if there is none.
+ * message a key of MESSAGES and to the day an order should move to. A material made to order has a part for each
+ * customer order, whose rows name it in `sale` and have a balance of their own, after the rows of the plant.
+ * `docs` are the documents at that time, `stock` is what lies in the plant and may be used, `picked` how much of
+ * it stands on the dock for each customer order. lasts: the first day on which less than the safety stock is left,
+ * counting only stock, also firm orders, and also proposals; null if there is none.
  */
 export function stockList(run, m, time, { docs, stock, picked }) {
   const rules = rulesAt(run, time);
   const mat = rules.mats[m];
   const today = Math.floor(time / DAY);
+  const toOrder = isToOrder(mat);
   const isPlanned = !byLevel(mat); // reorder point and buffer look at the level, not at the needs
-  const safety = isPlanned ? mat.ss : 0;
   const elements = openElements(run, m, time, { docs, picked }, rules);
+  const saleOf = ({ type, ref, order }) =>
+    !toOrder ? undefined : type === "sale" || type === "delivery" ? ref : order?.sale;
+  const owned = toOrder ? ownStock(run, m, time) : new Map();
+  for (const [sale, q] of picked ?? []) {
+    if (toOrder && elements.some((one) => one.type === "delivery" && one.ref === sale)) {
+      owned.set(sale, round6((owned.get(sale) ?? 0) + q));
+    }
+  }
+  const segments = [
+    undefined,
+    ...new Set(
+      elements
+        .map(saleOf)
+        .concat([...owned.keys()])
+        .filter(Boolean),
+    ),
+  ];
+  const parts = segments.map((sale) =>
+    partOf({
+      elements: elements.filter((element) => saleOf(element) === sale),
+      stock: sale ? (owned.get(sale) ?? 0) : round6(Math.max(0, stock - sum([...owned.values()], (q) => q))),
+      safety: isPlanned && !toOrder ? mat.ss : 0,
+      sale,
+      mat,
+      today,
+      isPlanned,
+    }),
+  );
+  const leads = mat.usePIR
+    ? mat.vendors.filter(({ allowed }) => allowed).map(({ lead }) => lead)
+    : [mat.lead];
+  const lasts = [[], FIRM, null].map((kinds) => {
+    const days = parts.map(({ rows }) => firstShortage(rows, kinds)).filter((d) => d != null);
+    return days.length ? Math.min(...days) : null;
+  });
+  return {
+    rows: parts.flatMap(({ rows }) => rows),
+    fence: mat.fence && !toOrder ? fenceEnd(mat, today) : null,
+    lead: isBought(mat) ? today + Math.min(...leads) : null,
+    lasts: { stock: lasts[0], firm: lasts[1], all: lasts[2] },
+  };
+}
+
+/** The rows of the plant, or of one customer order made to order. */
+function partOf({ elements, stock, safety, sale, mat, today, isPlanned }) {
   const place = ({ type }) => (ELEMENTS[type].sign > 0 ? 0 : 1);
   elements.sort((a, b) => a.d - b.d || place(a) - place(b));
 
@@ -183,17 +252,11 @@ export function stockList(run, m, time, { docs, stock, picked }) {
     row.q = row.type === "stock" ? row.q : round6(row.q * ELEMENTS[row.type].sign);
     left = round6(left + row.q);
     row.left = left;
+    if (sale) {
+      row.sale = sale;
+    }
   }
-  const lasts = [[], FIRM, null].map((kinds) => firstShortage(rows, kinds));
-  const leads = mat.usePIR
-    ? mat.vendors.filter(({ allowed }) => allowed).map(({ lead }) => lead)
-    : [mat.lead];
-  return {
-    rows,
-    fence: mat.fence ? fenceEnd(mat, today) : null,
-    lead: isBought(mat) ? today + Math.min(...leads) : null,
-    lasts: { stock: lasts[0], firm: lasts[1], all: lasts[2] },
-  };
+  return { rows };
 }
 
 /** The day of the first need that stock and these kinds of receipts leave open, null if there is none. */

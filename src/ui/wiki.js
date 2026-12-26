@@ -225,6 +225,17 @@ export const AREAS = [
         go: ["choose:0"],
         at: [field("mats.0.back"), pick("mats.0.mrp")],
       },
+      {
+        id: "toorder",
+        name: "Make to order",
+        sap: "Planning strategy 20, sales order stock",
+        code: "MM02, view MRP 3",
+        text: "MRP plans each customer order on its own, without forecast. What is made belongs to that order and ships to nobody else. Parts are still planned for stock.",
+        play: "Set the Antibiotic pack to 20 and run MRP: fewer packs are on time, because packing now starts from the orders.",
+        course: "planning",
+        go: ["choose:0"],
+        at: ['[data-action="pick:mats.0.strategy:20"]', pick("mats.0.mrp")],
+      },
     ],
   ],
   [
@@ -718,7 +729,7 @@ export const AREAS = [
 
 /** Common production functions of SAP that the game does not have. */
 const MISSING =
-  "Not in the game: make to order for one customer, order confirmation by hand, kanban, subcontracting, by-products, phantom assemblies, alternative components, and change numbers for bills of material.";
+  "Not in the game: order confirmation by hand, kanban, subcontracting, by-products, phantom assemblies, alternative components, and change numbers for bills of material.";
 
 const all = () => AREAS.flatMap(([, list]) => list);
 const lacks = ({ needs }) => (needs && !NEEDS[needs][1](state.config) ? NEEDS[needs][0] : null);
