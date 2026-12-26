@@ -31,6 +31,19 @@
 <footer><div id="pending"></div><button class="secondary" data-action="replan" id="replan"></button><button class="primary" data-action="run" id="run"></button></footer>
 </aside>
 </main>
+<section id="enquete" aria-label="Investigation" hidden>
+<div class="enqbar"><button class="secondary enqleave" type="button" data-enq="leave">Back to the plant</button><h2>Investigation</h2><span class="chip enqnumber"></span></div>
+<div class="enqplant"><div class="stage">
+<div class="shadow"><div></div></div>
+<canvas class="floorcanvas" aria-label="The plant of this case. Drag to rotate. Every place is also in the list under Check."></canvas>
+<div class="tags"></div>
+<div class="enqtools floorbar"></div><button class="secondary enqpins" type="button" data-enq="pins" hidden></button>
+</div>
+<div class="enqtime"><button class="play enqplay" type="button" data-enq="play"></button><div class="enqwhen"><b class="enqday"></b><small class="enqclock"></small></div>
+<div class="enqscrub"><input class="enqseek" type="range" min="0" step="60" aria-label="Time in the plant"><div class="enqdays"></div></div>
+<select class="enqspeed" aria-label="Playback speed"></select></div></div>
+<aside class="enqfile"><div class="enqtabs segments"></div><div class="enqbody" tabindex="-1"></div></aside>
+</section>
 <dialog id="dialog"></dialog><div class="toast" id="toast" role="status"></div>
 <script type="text/plain" id="engine">/* build:engine */</script>
 <script>/* build:script */</script>

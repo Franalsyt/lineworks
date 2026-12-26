@@ -323,6 +323,11 @@ export function scenarioDialog() {
     note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
       trophies(won) +
       (isCrooked() ? note("Best deals are shown as well. Stars are for honest people.") : "") +
+      button(
+        "enquete",
+        `<div>Investigation<small>Another way to play: something is wrong on the floor, and no record shows it</small></div>${ICONS.Search}`,
+        "listitem",
+      ) +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
@@ -343,7 +348,8 @@ export function welcomeDialog() {
     "Welcome to Lineworks",
     "<p>You plan a medicine plant for 28 days. It purifies the broth of a fermentation, fills the medicine into vials and packs them for hospitals. Ship orders on time, without buying or storing too much.</p>" +
       "<p>Start with a plant in trouble: its empty vials come five days late, and only 42% of the packs are on time. One good decision repairs most of it.</p>" +
-      `<div class="actions first">${button("help", "How it works", "link")}${button("watchPlant", ICONS.Play + " Just watch", "secondary")}${button("scene:2", "Save the plant", "primary")}</div>`,
+      `<div class="actions first">${button("help", "How it works", "link")}${button("watchPlant", ICONS.Play + " Just watch", "secondary")}${button("scene:2", "Save the plant", "primary")}</div>` +
+      `<p class="small">Or be the detective: ${button("enquete", "investigate a plant whose records are wrong", "link")}</p>`,
     "welcome",
   );
 }
