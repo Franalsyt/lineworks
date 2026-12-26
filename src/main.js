@@ -1,3 +1,4 @@
+import { bindEnquete } from "./enquete/screen.js";
 import { createFloorView } from "./floor/view.js";
 import { applyField, bindEvents } from "./ui/actions.js";
 import { initChaos } from "./ui/chaos.js";
@@ -30,6 +31,7 @@ renderTimeline();
 initTips();
 initChaos();
 initTycoon();
+bindEnquete();
 if (!readable) {
   toast("Your last game could not be read, so this is a new one.");
 }
@@ -39,7 +41,7 @@ requestAnimationFrame(async () => {
     onPlace: placeSetup,
   });
   state.floorView.update(state.run, state.now, manualNow());
-  state.floorView.show(!state.view);
+  state.floorView.show(!state.view && byId("enquete").hidden);
   showLine();
   showSetup();
 });

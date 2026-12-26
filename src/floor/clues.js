@@ -1,0 +1,245 @@
+// Odd things that people leave on the floor, only in an investigation (see src/enquete). They look the same whether
+// they do harm or not. Each is a list of models with a place, for a thing that has stood there for `days` days.
+import {
+  BOARD_BLUE,
+  CARD,
+  CRIMP,
+  GREEN,
+  INK,
+  LEAF,
+  ORANGE,
+  PEACH,
+  PI,
+  RED,
+  SLATE,
+  STEEL,
+  TAPE,
+  VIAL_GLASS,
+  VITAMIN,
+  WHITE,
+  WOOD,
+  YELLOW,
+} from "./colors.js";
+
+const FUR = 0x8d9aa3;
+const DARK_FUR = 0x6f7c86;
+const WET = 0xa9c3cf;
+const EARTH = 0x8a5a3c;
+
+/** Where a short text about each of them goes: over it. */
+export const CLUE_SPOTS = {
+  note: [-1.35, 2.62, 2.2],
+  cat: [-1.05, 2.95, 1.45],
+  radio: [-3.35, 0.95, 1.1],
+  torn: [2.1, 0.55, 2.95],
+  carpet: [-5.3, 0.1, 3.05],
+  garden: [7.75, 0.8, -0.9],
+  drums: [-0.6, 1.2, 3.6],
+  pyramid: [3.7, 1.6, 4],
+};
+
+export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
+  const note = part(() => {
+    box(0, 0, 0, 0.42, 0.42, 0.012, YELLOW, 0, 0, 0, 0.09);
+    for (const [y, width] of [
+      [0.11, 0.26],
+      [0.03, 0.3],
+      [-0.05, 0.2],
+    ]) {
+      box(-0.02 + y * -0.09, y, 0.01, width, 0.03, 0.01, 0x3f63b8, 0, 0, 0, 0.09);
+    }
+    box(0.1, -0.12, 0.01, 0.06, 0.06, 0.01, RED, 0, 0, 0, 0.85);
+    box(0, 0.2, 0.012, 0.16, 0.06, 0.01, TAPE, 0, 0, 0, 0.09);
+  });
+  const cat = part(() => {
+    ball(0, 0.15, 0, 0.36, FUR, 0.17, 0.26);
+    ball(0.02, 0.2, -0.02, 0.24, DARK_FUR, 0.13, 0.17);
+    ball(0.3, 0.17, 0.12, 0.145, FUR, 0.13, 0.135);
+    for (const z of [0.05, 0.19]) {
+      cylinder(0.3, 0.31, z, 0.05, 0.1, DARK_FUR, 0, 0, 0.004, 6);
+      box(0.42, 0.18, z + 0.0, 0.02, 0.014, 0.045, INK);
+    }
+    ball(0.435, 0.15, 0.12, 0.014, 0xd98f8f);
+    // The tail lies around it.
+    for (let k = 0; k < 26; k++) {
+      const angle = PI * (0.98 - 0.04 * k);
+      ball(0.36 * Math.cos(angle), 0.06, 0.29 * Math.sin(angle), 0.06, k > 19 ? DARK_FUR : FUR);
+    }
+  });
+  const radio = part(() => {
+    box(0, 0.21, 0, 0.62, 0.38, 0.22, WOOD, 0.035);
+    box(-0.13, 0.21, 0.112, 0.28, 0.28, 0.012, 0xfbe7c0);
+    for (let k = 0; k < 4; k++) {
+      box(-0.13, 0.12 + 0.06 * k, 0.12, 0.24, 0.018, 0.01, 0x9a6a3e);
+    }
+    box(0.17, 0.3, 0.112, 0.18, 0.07, 0.012, 0xffe08a);
+    for (const x of [0.11, 0.23]) {
+      cylinder(x, 0.15, 0.12, 0.045, 0.03, INK, PI / 2);
+    }
+    rod(0.22, 0.4, -0.05, 0, 0.45, 0, 0.012, STEEL);
+    ball(0.22, 0.86, -0.05, 0.025, STEEL);
+  });
+  const stool = part(() => {
+    cylinder(0, 0.4, 0, 0.32, 0.05, SLATE);
+    for (const [x, z] of [
+      [0.2, 0.2],
+      [-0.2, 0.2],
+      [0.2, -0.2],
+      [-0.2, -0.2],
+    ]) {
+      box(x, 0.2, z, 0.05, 0.38, 0.05, STEEL);
+    }
+  });
+  /** One carton, torn open and thrown away. */
+  const scrap = part(() => {
+    box(0, 0.05, 0, 0.5, 0.05, 0.42, BOARD_BLUE, 0, 0.1, 0, 0.08);
+    box(0.28, 0.13, 0.04, 0.24, 0.03, 0.36, BOARD_BLUE, 0, 0, 0.3, 0.75);
+    box(-0.24, 0.11, -0.05, 0.2, 0.03, 0.3, 0xe5f0f4, 0, 0, -0.4, -0.7);
+    box(0.02, 0.085, 0.02, 0.4, 0.015, 0.07, ORANGE, 0, 0.1, 0, 0.08);
+  });
+  const roll = part(() => {
+    cylinder(0, 0.06, 0, 0.17, 0.12, TAPE);
+    cylinder(0, 0.062, 0, 0.09, 0.124, CARD);
+    box(0.2, 0.004, 0.13, 0.36, 0.006, 0.1, TAPE, 0, 0, -0.3);
+  });
+  const sheet = (color) =>
+    part(() => {
+      box(0, 0.012, 0, 0.86, 0.02, 0.62, color);
+      box(0, 0.024, 0, 0.84, 0.004, 0.02, STEEL);
+      box(0.2, 0.024, 0, 0.02, 0.004, 0.6, STEEL);
+    });
+  const [dry, wet] = [sheet(BOARD_BLUE), sheet(WET)];
+  const steps = part(() => {
+    for (const [x, z, turn] of [
+      [-0.28, -0.1, 0.2],
+      [0.02, 0.1, -0.1],
+      [0.3, -0.08, 0.15],
+    ]) {
+      cylinder(x, 0.03, z, 0.055, 0.006, SLATE, 0, 0, 0.055, 10);
+      cylinder(x + 0.11, 0.03, z + 0.11 * turn, 0.065, 0.006, SLATE, 0, 0, 0.065, 10);
+    }
+  });
+  const plants = part(() => {
+    box(0, 0.05, 0, 0.72, 0.08, 0.6, WOOD, 0.012);
+    for (let k = 0; k < 12; k++) {
+      const [x, z] = [-0.255 + 0.17 * (k % 4), -0.19 + 0.19 * Math.floor(k / 4)];
+      const high = 0.2 + 0.05 * ((k * 5) % 4);
+      cylinder(x, 0.16, z, 0.06, 0.16, VIAL_GLASS, 0, 0, 0.06, 10);
+      cylinder(x, 0.12, z, 0.062, 0.07, EARTH, 0, 0, 0.062, 10);
+      cylinder(x, 0.2 + high / 2, z, 0.011, high, LEAF, 0, 0, 0.011, 6);
+      ball(x, 0.2 + high, z, 0.075, LEAF, 0.06, 0.075, true);
+      if (k % 3 === 1) {
+        ball(x + 0.05, 0.17 + high, z + 0.05, 0.035, RED);
+      }
+    }
+  });
+  const can = part(() => {
+    cylinder(0, 0.15, 0, 0.13, 0.28, GREEN, 0, 0, 0.11);
+    rod(0.1, 0.12, 0, 0.2, 0, 0, 0.018, GREEN);
+    rod(0.29, 0.12, 0, 0, 0.18, 0, 0.018, GREEN);
+  });
+  const yellowDrum = part(() => {
+    drum(0, 0, 0, VITAMIN);
+    // The label is crooked, and what was there before looks out from under it.
+    box(0.02, 0.45, 0.357, 0.3, 0.2, 0.012, PEACH);
+    box(0, 0.48, 0.366, 0.3, 0.2, 0.012, YELLOW, 0, 0, 0, 0.2);
+    box(0, 0.48, 0.374, 0.2, 0.03, 0.01, INK, 0, 0, 0, 0.2);
+  });
+  const smallPack = part(() => carton(0.42, 0.34, 0.4, ORANGE));
+  const ribbon = part(() => {
+    box(0, 0.03, 0, 0.46, 0.05, 0.07, RED);
+    box(0, 0.03, 0, 0.07, 0.05, 0.44, RED);
+    for (const side of [-1, 1]) {
+      ball(side * 0.1, 0.11, 0, 0.1, RED, 0.06, 0.05);
+    }
+    ball(0, 0.1, 0, 0.045, 0xd04f38);
+  });
+  const card = part(() => {
+    box(0, 0.2, 0, 0.6, 0.36, 0.02, WHITE, 0, -0.25);
+    for (const y of [0.27, 0.2, 0.13]) {
+      box(
+        0,
+        y,
+        0.022 + (0.2 - y) * 0.25,
+        y > 0.25 ? 0.4 : 0.3,
+        0.03,
+        0.01,
+        y > 0.25 ? GREEN : CRIMP,
+        0,
+        -0.25,
+      );
+    }
+  });
+  const [WIDE, LEVELS] = [3, 3];
+  /** Places of a pyramid from the bottom up: 9, 4 and 1. */
+  const pyramid = [];
+  for (let level = 0; level < LEVELS; level++) {
+    const side = WIDE - level;
+    for (let k = 0; k < side * side; k++) {
+      const at = (n) => (n - (side - 1) / 2) * 0.45;
+      pyramid.push([at(k % side), 0.03 + 0.345 * level, at(Math.floor(k / side))]);
+    }
+  }
+  const upTo = (most, days, first = 1) =>
+    Array.from({ length: Math.min(most, first + Math.floor(days)) }, (_, k) => k);
+  return {
+    note: () => [[note, -1.35, 2.32, 2.12]],
+    /** It breathes while time goes on. */
+    cat: (days) => [[cat, -1.05, 2.6, 1.45, 1 + 0.035 * Math.sin((days * 86400) / 45), [0.4, 0, 0]]],
+    radio: () => [
+      [stool, -3.35, 0.03, 1.1],
+      [radio, -3.35, 0.45, 1.1, 1, [0.25, 0, 0]],
+    ],
+    torn: (days) => [
+      ...upTo(7, days, 2).map((k) => [
+        scrap,
+        2.1 + 0.36 * Math.cos(k * 2.4) * (k ? 1 : 0),
+        0.03 + 0.07 * Math.floor(k / 3),
+        2.9 + 0.2 * Math.sin(k * 2.4),
+        1,
+        [k * 1.3, 0, 0],
+      ]),
+      [roll, 2.8, 0.03, 3.05],
+    ],
+    carpet: (days) => {
+      const places = upTo(8, days, 3).map((k) => [
+        -6.4 + 0.84 * (k % 4),
+        0.03,
+        2.95 + 0.6 * Math.floor(k / 4) - 0.25,
+      ]);
+      return [
+        ...places.map(([x, y, z], k) => [
+          k % 3 === 1 ? wet : dry,
+          x,
+          y,
+          z,
+          1,
+          [0.06 * Math.sin(k * 5), 0, 0],
+        ]),
+        ...places.filter((_, k) => k % 2 === 1).map(([x, y, z]) => [steps, x, y, z]),
+      ];
+    },
+    garden: (days) => [
+      ...upTo(5, days / 2).map((k) => [plants, 7.7, 0.03, 0.6 - 0.72 * k, 1, [PI / 2, 0, 0]]),
+      [can, 7.15, 0.03, 0.75],
+    ],
+    drums: (days) =>
+      upTo(4, days / 2).map((k) => [
+        yellowDrum,
+        -1.85 + 0.82 * k,
+        0.03,
+        3.6,
+        1,
+        [0.25 * Math.sin(k * 3), 0, 0],
+      ]),
+    pyramid: (days) => {
+      const built = upTo(pyramid.length, 2 * days, 3);
+      const [x, y, z] = pyramid[built.length - 1];
+      return [
+        ...built.map((k) => [smallPack, 3.7 + pyramid[k][0], pyramid[k][1], 4 + pyramid[k][2]]),
+        [ribbon, 3.7 + x, y + 0.34, 4 + z],
+        [card, 2.65, 0.03, 4.3],
+      ];
+    },
+  };
+}

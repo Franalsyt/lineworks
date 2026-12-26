@@ -147,6 +147,27 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     ...(config.world && { broken: false }),
   }));
   const staging = [];
+  // ---- What happens on the floor and in no record: see hidden.js. Planning then goes by what is booked. ----
+  const { hidden } = config;
+  const unseen = mats.map(() => 0); // booked, and not there
+  const gaps = []; // { t, m, q }: how much that is from t on
+  const slips = [...(hidden?.losses ?? [])]; // still to come
+  let isFound = false;
+  const miss = (m, qty) => {
+    unseen[m] = round6(unseen[m] + qty);
+    gaps.push({ t: now, m, q: unseen[m] });
+  };
+  /** By how much a line departs from its recipe or its speed now: 1 if it does not. */
+  const habit = (kind, line, m) =>
+    isFound
+      ? 1
+      : (hidden?.[kind]?.find((one) => one.line === line && one.m === m && now >= one.from)?.factor ?? 1);
+  /** Somebody counted: from now on the records say what is there, and the floor works by the book. */
+  function findOut() {
+    isFound = true;
+    slips.length = 0;
+    unseen.forEach((qty, m) => qty && miss(m, -qty));
+  }
   const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
   const rented = mats.map(() => 0); // places on top of the store's own
   const resting = []; // { unit, turn }: waiting after the last operation
@@ -457,6 +478,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       );
       const position =
         stock[material] +
+        unseen[material] +
         quarantine[material] +
         openSupply +
         (site ? site.returning(material) : 0) +
@@ -499,6 +521,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     mats.map((_, material) =>
       round6(
         stock[material] +
+          unseen[material] +
           quarantine[material] +
           (site ? site.returning(material) : 0) +
           sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0)),
@@ -560,8 +583,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       MATERIALS[job.m].cycle ?? Math.max(1, Math.min(25, job.q)),
       minus(job.q + (job.rejected ?? 0), job.processed),
     );
-  const componentNeed = (job, item, qty) =>
+  const recipeNeed = (job, item, qty) =>
     round6(((job.processed + qty) * item.q) / job.q) - round6((job.processed * item.q) / job.q);
+  const componentNeed = (job, item, qty) => recipeNeed(job, item, qty) * habit("doses", job.ops[0].line, item.m);
   // ---- Goods issue and confirmation by hand ----
   // With `manual.issue` a job gets its components only when the player posts them; they wait at its line in
   // `job.staged`. With `manual.confirm` what it makes is in its store but is no stock until it is confirmed.
@@ -1347,6 +1371,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         const need = round6(componentNeed(job, item, qty));
         if (need > EPS) {
           inputs.push(...draw(job, item.m, need));
+          const extra = hidden ? round6(need - recipeNeed(job, item, qty)) : 0;
+          if (extra > EPS) {
+            miss(item.m, extra);
+          }
         }
       }
       job.issued = round6(job.issued + qty);
@@ -1368,6 +1396,11 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       line: op.line,
     };
     machine.remaining = (qty / op.rate) * HOUR;
+    const pace = hidden ? habit("paces", op.line) : 1;
+    if (pace !== 1) {
+      machine.remaining /= pace;
+      machine.part.pace = pace;
+    }
     machine.phase = "Running";
   }
   function logPeriod(line, from, to, state, job, unit, material, qty, left) {
@@ -1666,6 +1699,24 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         updateQueue();
         continue;
       }
+      const slipped = takeDue(slips);
+      if (slipped.length) {
+        for (const { m, q } of slipped) {
+          const gone = Math.min(q, stock[m]);
+          if (gone > EPS) {
+            moveStock(m, -gone, "Unseen");
+            miss(m, gone);
+          }
+        }
+        continue;
+      }
+      if (hidden && !isFound && hidden.found <= now) {
+        findOut();
+        planner.at(now, today, received);
+        replan({ why: "Counted" });
+        updateQueue();
+        continue;
+      }
       // The player decides on what the screens show: the state after everything due at this time.
       const decided = takeDue(waiting);
       if (decided.length) {
@@ -1681,7 +1732,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           nextTime = time;
         }
       };
-      for (const time of [waiting[0]?.t, checkpoints[0], news[0]?.t, stops[0]?.t]) {
+      for (const time of [waiting[0]?.t, checkpoints[0], news[0]?.t, stops[0]?.t, slips[0]?.t, isFound ? null : hidden?.found]) {
         // Exact, without the usual tolerance: nothing acts before its time.
         if (time > now && time < nextTime) {
           nextTime = time;
@@ -1899,7 +1950,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
                 1,
                 1 -
                   (period.left - time + period.a) /
-                    ((period.part.q / period.part.j.ops[period.step].rate) * HOUR),
+                    ((period.part.q / period.part.j.ops[period.step].rate / (period.part.pace ?? 1)) * HOUR),
               ),
             )
           : 0;
@@ -1948,6 +1999,10 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     at: stateAt,
     upper,
     stockAt,
+    ...(hidden && {
+      /** What the records say is in stock. */
+      bookedAt: (m, time) => round6(stockAt(m, time) + (gaps.findLast((gap) => gap.m === m && gap.t <= time)?.q ?? 0)),
+    }),
     limit: limits,
     ...(numbered && { limitAt }), // simulate() returns exactly what the original app does
     iterations: steps,
