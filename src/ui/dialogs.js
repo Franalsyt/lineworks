@@ -214,7 +214,7 @@ function goalReachedDialog(saved) {
   openDialog(
     "Goal reached",
     `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
-      (saved ? `<p class="good"><b>${money(saved)} cheaper than your best plan here.</b></p>` : "") +
+      (saved ? `<p class="good"><b>${money(saved)} ${standingNow().marginGoal == null ? "cheaper" : "more margin"} than your best plan here.</b></p>` : "") +
       starList() +
       table(["", "Before", "Now"], rows) +
       (next
@@ -246,7 +246,7 @@ export function goalDialog(reached = false, saved = 0) {
     "Every batch of bulk waits in its tank for a test, and one in five fails. One vial in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
     "On D10 and D11 the customer truck does not come. Find out what stops next, and what helps more: a second truck or more storage?",
     "Customers order a few days ahead, and the supplier of empty vials stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
-    "The month of the last scenario, now with three customers. The hospital group fines every late pack, the clinics pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Watch the margin, and check whether the order of customers matters more than having enough vials.",
+    "The month of the last scenario, now with three customers. The hospital group fines every late pack, the clinics pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Being on time is not enough here: the plan has to earn its margin. Check whether the order of customers matters more than having enough vials.",
   ];
   const now = standingNow();
   const best = bestOf(state.scene);
@@ -259,9 +259,18 @@ export function goalDialog(reached = false, saved = 0) {
       pane(
         statRow("Service goal", SERVICE_GOALS[state.scene] + "%") +
           statRow("Current service", percent(state.run.kpi.service)) +
-          (now ? statRow("Cost of this plan", `${money(now.cost)} of ${money(now.budget)}`) : "") +
+          (!now
+            ? ""
+            : now.marginGoal == null
+              ? statRow("Cost of this plan", `${money(now.cost)} of ${money(now.budget)}`)
+              : statRow("Margin of this plan", `${signedMoney(now.margin)} of ${money(now.marginGoal)}`)) +
           (now?.rooms ? statRow("Of it, larger stores", money(now.rooms)) : "") +
-          (best.cost == null ? "" : statRow("Your best plan", `${percent(best.service)} for ${money(best.cost)}`)) +
+          (now?.fast ? statRow("Of it, high-speed lots", money(now.fast)) : "") +
+          (best.margin != null
+            ? statRow("Your best plan", `${percent(best.service)} with ${signedMoney(best.margin)}`)
+            : best.cost == null
+              ? ""
+              : statRow("Your best plan", `${percent(best.service)} for ${money(best.cost)}`)) +
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
       (now ? bentList() + starList() : "") +
@@ -272,7 +281,7 @@ export function goalDialog(reached = false, saved = 0) {
           "Rules, lots, suppliers, versions, hours and people are yours to decide. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given. " +
           (state.config.site
             ? "The cost is the whole bill of the 28 days."
-            : "The cost is what you buy, €28 for each paid hour of a person, and what larger stores cost."),
+            : "The cost is what you buy, €28 for each paid hour of a person, and what larger stores and high-speed lots cost."),
       ) +
       dialogActions(
         !state.config.world && state.config.site?.pickup.missed.length
@@ -299,11 +308,11 @@ export function endDialog() {
 
 /** The stars of a scenario, and in the hidden mode its best deal. */
 function wonChip(scene) {
-  const { stars, cost, pocket } = bestOf(scene);
+  const { stars, cost, margin, pocket } = bestOf(scene);
   if (isCrooked() && pocket != null) {
     return `<span class="wonchip">${chip("Best deal " + signedMoney(pocket), "gold")}</span>`;
   }
-  return `<span class="wonchip">${chip(stars ? starRow(stars) : "Goal reached", "gold")}${cost == null ? "" : `<small>best ${money(cost)}</small>`}</span>`;
+  return `<span class="wonchip">${chip(stars ? starRow(stars) : "Goal reached", "gold")}${margin != null ? `<small>best margin ${signedMoney(margin)}</small>` : cost == null ? "" : `<small>best ${money(cost)}</small>`}</span>`;
 }
 
 /** One trophy per scenario with a goal, filled for the ones reached. */
