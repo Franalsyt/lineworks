@@ -23,6 +23,7 @@ import { bufferBar, customerOrders, proposalList, renderDesk } from "./desk.js";
 import { postingList } from "./postings.js";
 import { awaitsIssue } from "../engine/postings.js";
 import { renderReport, showView } from "./reports.js";
+import { tellShipments } from "./feel.js";
 import { endDialog, goalStatus, toast } from "./dialogs.js";
 
 /** Plant seconds per second, and how that reads on a wide and on a narrow screen. */
@@ -494,7 +495,9 @@ export function tick(timestamp) {
       target = Math.min(quiet, state.time + elapsed * skipRate(state.speed, skipping));
     }
   }
+  const before = state.time;
   state.time = Math.min(HORIZON - 1e-4, target);
+  tellShipments(state.run, before, state.time, formatNumber);
   if (state.time >= HORIZON - 0.001) {
     stopPlayback();
     state.day = 27;

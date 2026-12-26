@@ -327,6 +327,77 @@ test("a message about one game goes with it", async (t) => {
   await app.healthy("after another scenario");
 });
 
+/** Records which animations start, by what they are played on. */
+const watchMotion = (page) =>
+  page.evaluate(() => {
+    window.played = [];
+    const { animate } = Element.prototype;
+    Element.prototype.animate = function (...args) {
+      window.played.push(this.className || this.tagName);
+      return animate.apply(this, args);
+    };
+  });
+
+const setBuffer = (page, vials) =>
+  page.evaluate((value) => {
+    const field = document.querySelector('[aria-label="Vial buffer capacity"]');
+    field.value = value;
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+  }, vials);
+
+test("a new result rolls in, lights up its figure and moves the plant", async (t) => {
+  const app = await open(t);
+  await app.close();
+  await watchMotion(app.page);
+  await setBuffer(app.page, 2000);
+  assert.ok(await app.page.evaluate(() => document.querySelector("#run").classList.contains("ready")));
+  await app.press("run");
+  const seen = await app.page.evaluate(() => ({
+    played: window.played,
+    lit: [...document.querySelectorAll(".metric.better b")].map(({ innerText }) => innerText),
+  }));
+  assert.ok(seen.played.includes("digit"));
+  assert.ok(seen.played.includes("CANVAS"));
+  assert.deepEqual(seen.lit, ["96.4"]); // the true figure from the first moment
+  await app.healthy("after the run");
+});
+
+test("with reduced motion nothing moves and the result is the same", async (t) => {
+  const app = await open(t);
+  await app.page.emulateMedia({ reducedMotion: "reduce" });
+  await app.close();
+  await watchMotion(app.page);
+  await setBuffer(app.page, 2000);
+  await app.press("run");
+  await app.press("tab:1");
+  await app.page.waitForTimeout(200);
+  assert.deepEqual(await app.page.evaluate(() => window.played), []);
+  assert.match(await app.page.evaluate(() => document.querySelector("#metrics").innerText), /96\.4/);
+});
+
+test("the choice of sound and the goals reached are kept", async (t) => {
+  const app = await open(t);
+  await app.press("sound");
+  await app.scene(3);
+  await app.press("tab:2");
+  for (const line of [0, 1, 2]) {
+    await app.press("line:" + line);
+    await app.page.evaluate((k) => {
+      const field = document.querySelector(`[data-key="shifts.${k}.hours"]`);
+      field.value = 10;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    }, line);
+  }
+  await app.press("run");
+  assert.match(await app.dialog(), /Goal reached/);
+  await app.page.waitForFunction(() => !document.querySelector(".party")); // it clears itself away
+  await app.page.reload();
+  await app.page.waitForSelector("#seek");
+  assert.equal(await app.page.getAttribute("#sound", "title"), "Turn sound on");
+  await app.press("scenarios");
+  assert.match(await app.dialog(), /1 of 9\s+goals reached/);
+});
+
 test("a reached goal fits on a phone, and its plan is not lost without a question", async (t) => {
   const app = await open(t, 390);
   await app.scene(3);

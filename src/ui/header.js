@@ -3,13 +3,14 @@ import { ICONS } from "./icons.js";
 import { button, byId, iconButton, keepFocus } from "./dom.js";
 import { state } from "./state.js";
 import { METRICS, changeOf } from "./metrics.js";
+import { rollFigure } from "./feel.js";
 
 let fading;
 
 /** Shows for a moment, next to the four numbers, what the last run changed. */
 export function showChange(from) {
   clearTimeout(fading);
-  state.change = { from };
+  state.change = { from, isNew: true };
   fading = setTimeout(() => {
     state.change = null;
     document.querySelectorAll(".delta").forEach((chip) => chip.classList.add("gone"));
@@ -20,6 +21,18 @@ function delta(metric) {
   const change = state.change && changeOf(metric, state.change.from, state.run.kpi);
   const tone = change?.better == null ? "" : change.better ? "ok" : "bad";
   return change ? `<span class="delta chip ${tone}">${change.text}</span>` : "";
+}
+
+/** The figures of a new run roll in, and the ones that got better or worse light up. */
+function showRolling(from) {
+  document.querySelectorAll("#metrics .metric").forEach((card, k) => {
+    const change = changeOf(METRICS[k], from, state.run.kpi);
+    if (change) {
+      const [, , key, format] = METRICS[k];
+      rollFigure(card.querySelector("b"), format(from[key]), change.up);
+      card.classList.add("fresh", change.better == null ? "same" : change.better ? "better" : "worse");
+    }
+  });
 }
 
 export function renderHeader() {
@@ -51,6 +64,10 @@ export function renderHeader() {
       );
     }).join("");
   keepFocus(byId("metrics"), () => (byId("metrics").innerHTML = metrics));
+  if (state.change?.isNew) {
+    state.change.isNew = false;
+    showRolling(state.change.from);
+  }
   renderCamera();
 }
 

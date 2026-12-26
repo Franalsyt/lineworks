@@ -7,6 +7,7 @@ import { checkHours } from "./savefile.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
 import { beforeLast, lastMoved } from "./board.js";
 import { SERVICE_GOALS, resultText } from "./metrics.js";
+import { reactToRun } from "./feel.js";
 import { renderHeader, showChange } from "./header.js";
 import { renderDesk } from "./desk.js";
 import { goToTime, renderTimeline, replayBlock, showPlant, stopPlayback } from "./playback.js";
@@ -145,10 +146,14 @@ export function runMrp(replay = false, confirmed = false) {
       }
       message = "No filler blockage with these settings. " + message;
     }
+    const isWon = meetsGoal() && !same && !run.issues.length;
+    if (!isWon) {
+      reactToRun(kpi, run.kpi); // a goal has its own answer
+    }
     if (run.issues.length) {
       toast(message);
       issuesDialog();
-    } else if (meetsGoal() && !same) {
+    } else if (isWon) {
       goalDialog(true);
     } else {
       toast(message);
@@ -198,6 +203,7 @@ export function decide(decision, message, confirmed = false) {
       goalDialog(true);
       return;
     }
+    reactToRun(kpi, state.run.kpi);
     const later = lastMoved().list.filter((entry) => entry.later).length;
     toast(message + ". " + resultText(kpi, state.run.kpi), {
       undo: "Undo",

@@ -59,6 +59,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/catalog.js` | The materials and their rules. A scenario uses the first rows: six for the antibiotic alone, eleven with the vitamin |
 | `src/floor/` | The 3D plant. It only draws what the engine reports. `boards.js` decides which order cards stand on the boards and their colour. `motion.js` turns engine events into the movements of the robot, the forklift and the workers. It uses WebGPU, else WebGL (`gpu.js`), else the processor (`raster.js`). Open the page with `#fps` to see which one runs and how fast. |
 | `src/ui/` | Planning desk, timeline, reports, dialogs. Shared values live in `state.js`. |
+| `src/ui/feel.js` | How the page answers a hand: presses, rolling figures, sounds, the plant's answer to a result, and the goals reached in this browser. It only decorates; "reduced motion" switches the movement off |
 | `src/ui/dock.js` | What a run says about the dock at a moment: packs and trucks, places, moves, waits, stops. Only reads |
 | `src/ui/bill.js`, `src/ui/tables.js` | The costs in words, and the tables for the CSV files. Only read |
 | `src/ui/site.js`, `src/ui/costs.js`, `src/ui/sale.js` | The screens for them: "Dock and trucks", "What the 28 days cost", and a customer order |

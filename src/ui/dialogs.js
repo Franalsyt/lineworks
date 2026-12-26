@@ -64,6 +64,7 @@ import {
   table,
   tableRow,
 } from "./parts.js";
+import { celebrate, goalsWon } from "./feel.js";
 import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
 import { elementName, lateText, madeSoFar } from "./progress.js";
 import { missingIfReleased, missingNow } from "./missing.js";
@@ -206,6 +207,7 @@ function goalReachedDialog() {
     "goal",
   );
   countUp(byId("goalCount"), before.service, now.service);
+  celebrate(state.scene);
 }
 
 /** The brief of the scenario, or what was gained once a run reaches its goal. */
@@ -265,14 +267,24 @@ export function endDialog() {
   );
 }
 
+/** One trophy per scenario with a goal, filled for the ones reached. */
+function trophies(won) {
+  const all = SCENARIO_NAMES.length - 1;
+  return `<div class="trophies"><b>${won.length} of ${all}</b> goals reached<span>${SCENARIO_NAMES.slice(1)
+    .map((name, k) => `<i class="${won.includes(k + 1) ? "won" : ""}" title="${name}">${ICONS.Trophy}</i>`)
+    .join("")}</span></div>`;
+}
+
 export function scenarioDialog() {
+  const won = goalsWon().filter((scene) => scene > 0 && scene < SCENARIO_NAMES.length);
   openDialog(
     "Choose a scenario",
     note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
+      trophies(won) +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : won.includes(scene) ? chip("Goal reached", "gold") : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +

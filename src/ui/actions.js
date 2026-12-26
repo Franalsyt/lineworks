@@ -9,6 +9,7 @@ import { checkText } from "./promise.js";
 import { documentDialog } from "./docs.js";
 import { accountDialog } from "./accounting.js";
 import { masterChange, refreshMaster } from "./master.js";
+import { toggleSound } from "./feel.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
 import { DAY, money, signedMoney } from "./format.js";
@@ -462,6 +463,10 @@ export function handleAction(command) {
     return;
   }
   if (wikiAction(action, first, handleAction, hasChanges)) {
+    return;
+  }
+  if (action === "sound") {
+    toggleSound();
     return;
   }
   if (action === "help") {
