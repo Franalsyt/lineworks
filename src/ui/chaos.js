@@ -1,22 +1,48 @@
 // A hidden mode. Type the word outside a field and three people take over: they stare, they judge, they remember.
 // It changes nothing in the plan, and every number they throw at the player comes from the run or the draft.
+import { editsBetween } from "../engine/ripple.js";
 import { formatNumber } from "../engine/util.js";
-import { byId, dialogEl } from "./dom.js";
+import { button, byId, dialogEl } from "./dom.js";
 import { sound } from "./feel.js";
-import { angerOf, factsOf, next, remarkOn } from "./jury.js";
+import {
+  COMPLAINTS,
+  PEOPLE,
+  SHRUGS,
+  THANKS,
+  VERDICTS,
+  angerOf,
+  factsOf,
+  figuresOf,
+  idleLines,
+  memoryLine,
+  next,
+  remarkOn,
+  whoPays,
+} from "./jury.js";
 import { lateReason, makerOf } from "./late.js";
-import { state } from "./state.js";
+import { closeRipple, onRipple } from "./ripple.js";
+import { sameData, state } from "./state.js";
 
 const WORD = "chaos";
 const KEPT = "lineworks.chaos";
 
-/** { on, worst: { scene: late packs } }: what is kept in this browser. */
+/**
+ * What is kept in this browser: on, worst: { scene: late packs }, lessons: { setting and value: { who, cost } }
+ * and calls: [bets won, bets made].
+ */
 function memory() {
   try {
-    const { on = false, worst = {} } = JSON.parse(localStorage.getItem(KEPT)) ?? {};
-    return { on: on === true, worst: worst && typeof worst == "object" ? worst : {} };
+    const kept = JSON.parse(localStorage.getItem(KEPT)) ?? {};
+    const own = (value) => (value && typeof value == "object" ? value : {});
+    const { calls } = kept;
+    return {
+      on: kept.on === true,
+      worst: own(kept.worst),
+      lessons: own(kept.lessons),
+      calls: Array.isArray(calls) && calls.every(Number.isInteger) ? calls : [0, 0],
+    };
   } catch {
-    return { on: false, worst: {} };
+    return { on: false, worst: {}, lessons: {}, calls: [0, 0] };
   }
 }
 function remember(change) {
@@ -31,12 +57,14 @@ let isOn = false;
 let seenRun = null; // the run their faces are about
 let before = null; // the settings as they were when somebody last spoke about them
 let bubbleTimer;
+let answerTimer;
 let idleTimer;
 let verdictTimer;
 let leftAt = 0;
+let bet = null; // who the player thinks will pay: a person or "nobody"
+let known = null; // what the three knew before the last run
+let blame = ""; // the last part of the domino list
 const title = document.title;
-
-// ---- What they say ----
 
 /** Why the largest late order was late, in the words of the report. */
 function worstReason(run) {
@@ -45,78 +73,70 @@ function worstReason(run) {
 }
 
 const NAMES = { bruno: "Bruno, filling", magda: "Magda, warehouse", voss: "Dr. Voss, hospital pharmacy" };
-/** Headline and a line below it, per person and anger. */
-const VERDICTS = {
-  voss: ({ late }) => [
-    ["Zero late.", "I checked twice. I had a speech ready. I had props."],
-    [`${late} late.`, "Small number. I have framed it. It hangs over my bed."],
-    [`${late} late.`, "I refresh the tracking page. I refresh it at dinner. I have no more dinner guests."],
-    [`${late} late!`, "I named every one of them. Would you like to hear the names?"],
-    [`${late} LATE!`, "I no longer sleep. I stand at the dock. The dock knows my name."],
-  ],
-  magda: ({ blocked }) => [
-    [`${blocked} h blocked.`, "I can see the floor. I had forgotten the floor. It is beautiful."],
-    [`${blocked} h blocked.`, "I moved my desk outside. It is fine. It rains only on the left side."],
-    [`${blocked} h blocked.`, "There is a tray on my chair. There is a tray on the tray. I am the tray."],
-    [`${blocked} h blocked!`, "Full. FULL. I put a pallet in my car. I live in the pallet now."],
-    [`${blocked} H BLOCKED!`, "I can hear the shelves breathing. They say your name."],
-  ],
-  bruno: ({ lots }) => [
-    [`${lots} lots.`, "I filled. I just filled. Is this what other people call joy?"],
-    [`${lots} lots.`, "One wrench. One dream. The wrench is winning."],
-    [`${lots} lots.`, "I set up, I tear down, I set up. My children call me 'the changeover'."],
-    [`${lots} lots!`, "I dreamed of a large lot. I woke up crying. There was a changeover."],
-    [`${lots} LOTS!`, "I am more setup than person now. Do not look at me. LOOK AT ME."],
-  ],
-};
-
-/** Lines for someone who does nothing. They hold in any plan. */
-function idleLine() {
-  const { late, blocked } = factsOf(state.run);
-  const worst = memory().worst[state.scene];
-  return next("idle", [
-    ["voss", late ? `You stopped. The ${formatNumber(late)} late packs did not.` : "Nothing is late. So why do I feel nothing?", 2],
-    ["magda", `${formatNumber(Math.round(blocked))} hours blocked and you are just looking at me. Say something.`, 3],
-    ["bruno", "I can see your cursor. It is not moving. Blink twice if you need a plan.", 2],
-    ["voss", worst ? `Remember your ${formatNumber(worst)} late packs? We do. We have a small anniversary.` : "I am not angry. I am writing. It is a long letter.", 3],
-  ]);
-}
 
 // ---- Faces ----
 
-const SKIN = ["#f2c9a1", "#f0b48c", "#ee9a74", "#ea7a5c", "#e2503f"];
-const HAIR = {
-  bruno: (skin) =>
-    `<path d="M12 58Q10 8 60 8t48 50l-4 52H16Z" fill="#f4f9fb" stroke="#9fc3d2" stroke-width="3"/><ellipse cx="60" cy="64" rx="38" ry="40" fill="${skin}"/>`,
-  magda: (skin) =>
-    `<ellipse cx="60" cy="66" rx="42" ry="44" fill="${skin}"/><path d="M16 42Q18 4 60 4t44 38Z" fill="#ffc448"/><rect x="8" y="38" width="104" height="9" rx="4" fill="#f0a91e"/><rect x="54" y="2" width="12" height="38" rx="4" fill="#f0a91e"/>`,
-  voss: (skin) =>
-    `<path d="M10 66Q-4 40 16 26 20 2 44 8q16-12 32 0 26-6 28 18 18 14 6 40Z" fill="#dfe7ea"/><ellipse cx="60" cy="68" rx="40" ry="43" fill="${skin}"/>`,
-};
-const MOUTHS = [
-  '<path d="M38 88q22 22 44 0Z" fill="#6d2323"/>',
-  '<path d="M42 93h36" stroke="#6d2323" stroke-width="4" stroke-linecap="round"/>',
-  '<path d="M42 97q18-12 36 0" fill="none" stroke="#6d2323" stroke-width="4" stroke-linecap="round"/>',
-  '<path d="M40 100q20-22 40 0Z" fill="#6d2323"/><path d="M46 95h28" stroke="#fff" stroke-width="4"/>',
-  '<ellipse cx="60" cy="95" rx="20" ry="15" fill="#5a1717"/><path d="M45 86h30" stroke="#fff" stroke-width="5"/><ellipse cx="60" cy="104" rx="10" ry="5" fill="#f36f52"/>',
-];
-
-/** A head that stares. The pupils follow --lookx and --looky, see stare(). */
-function face(who, anger) {
-  const eye = 11 + 1.6 * anger;
-  const tilt = 7 * (anger - 1);
-  const brow = (x, side) =>
-    `<rect x="${x - 14}" y="${41 - 1.5 * anger}" width="28" height="6" rx="3" fill="#3a2a22" transform="rotate(${side * tilt} ${x} 44)"/>`;
-  const vein = anger > 2 ? '<path d="M88 24l6 7-7 5 8 7" fill="none" stroke="#b3261e" stroke-width="3" stroke-linecap="round"/>' : "";
-  const eyes = [42, 78]
-    .map(
-      (x) =>
-        `<circle cx="${x}" cy="62" r="${eye}" fill="#fff" stroke="${who === "voss" ? "#355261" : "#0002"}" stroke-width="${who === "voss" ? 4 : 1}"/>` +
-        `<circle class="pupil" cx="${x}" cy="62" r="${Math.max(3, 6.5 - 0.8 * anger)}" fill="#1b2226"/>`,
-    )
-    .join("");
-  return `<svg viewBox="0 0 120 116" aria-hidden="true">${HAIR[who](SKIN[anger])}${eyes}${brow(42, 1)}${brow(78, -1)}${vein}${MOUTHS[anger]}</svg>`;
+/** Bruno: a big wet heart in a clean room hood. The worse it gets, the more he cries. */
+function bruno(anger) {
+  const wet = 13 + anger;
+  const tilt = -6 - 5 * anger; // the inner ends go up
+  const eye = (x) =>
+    `<circle cx="${x}" cy="62" r="${wet}" fill="#fff" stroke="#0002"/><circle class="pupil" cx="${x}" cy="63" r="8" fill="#3b2415"/><circle class="pupil" cx="${x + 3}" cy="59" r="3" fill="#fff"/>`;
+  const tears = anger
+    ? [30, 90].map((x) => `<path class="tear" d="M${x} 72q-7 13 0 17 7-4 0-17Z" fill="#5fb8f2"/>`).join("") +
+      (anger > 2 ? `<path d="M25 74Q20 96 30 108M95 74q5 22-5 34" fill="none" stroke="#5fb8f2" stroke-width="5" stroke-linecap="round"/>` : "")
+    : "";
+  const mouth = [
+    '<path d="M42 87q18 18 36 0" fill="none" stroke="#6d2323" stroke-width="4" stroke-linecap="round"/>',
+    '<path d="M47 92q13 5 26 0" fill="none" stroke="#6d2323" stroke-width="4" stroke-linecap="round"/>',
+    '<path d="M46 95q14-10 28 0" fill="none" stroke="#6d2323" stroke-width="4" stroke-linecap="round"/>',
+    '<path d="M44 99q16-18 32 0Z" fill="#6d2323"/>',
+    '<ellipse cx="60" cy="96" rx="17" ry="13" fill="#5a1717"/><ellipse cx="60" cy="104" rx="9" ry="4" fill="#f36f52"/>',
+  ][anger];
+  const sabine =
+    '<g class="sabine"><path d="M111 112 103 56" stroke="#8fa3ad" stroke-width="8" stroke-linecap="round"/><path d="M94 50q0-14 9-14l1 9 7-1-1-9q9 3 6 16-4 8-12 7-8 0-10-8Z" fill="#8fa3ad"/><path d="m106 70-9-5v10Zm0 0 9-5v10Z" fill="#ee4b77"/><circle cx="106" cy="70" r="2.6" fill="#b92350"/></g>';
+  return (
+    `<path d="M12 58Q10 8 60 8t48 50l-4 52H16Z" fill="#f4f9fb" stroke="#9fc3d2" stroke-width="3"/><ellipse cx="60" cy="66" rx="38" ry="42" fill="${["#f2c9a1", "#f2c09a", "#f0b08c", "#ee9f80", "#ec8c72"][anger]}"/>` +
+    [42, 78].map(eye).join("") +
+    [[42, 1], [78, -1]].map(([x, side]) => `<rect x="${x - 13}" y="${43 - 2 * anger}" width="26" height="6" rx="3" fill="#5b3a22" transform="rotate(${side * tilt} ${x} 45)"/>`).join("") +
+    `<circle cx="60" cy="78" r="6" fill="#e58a6c"/>` + mouth + tears + sabine
+  );
 }
+
+/** Magda: a yellow helmet and lids that close. The worse it gets, the friendlier she smiles. */
+function magda(anger) {
+  const lid = 3 + 3.4 * anger;
+  const eye = (x) =>
+    `<circle cx="${x}" cy="64" r="12" fill="#fff"/><circle class="pupil" cx="${x}" cy="66" r="5.5" fill="#15100d"/><path d="M${x - 14} 50h28v${lid + 2}h-28Z" fill="#d99b76"/><path d="M${x - 13} ${52 + lid}h26" stroke="#4a2d1f" stroke-width="3" stroke-linecap="round"/>`;
+  const smile = 2 + 3 * anger;
+  const gold = anger > 1 ? `<rect x="66" y="${91 + smile / 3}" width="6" height="6" rx="1" fill="#ffc933"/>` : "";
+  return (
+    '<ellipse cx="60" cy="68" rx="42" ry="44" fill="#e3a883"/><path d="M16 44Q18 4 60 4t44 40Z" fill="#ffc448"/><rect x="8" y="40" width="104" height="9" rx="4" fill="#f0a91e"/><rect x="54" y="2" width="12" height="40" rx="4" fill="#f0a91e"/>' +
+    [42, 78].map(eye).join("") +
+    '<path d="M91 70l6 18" stroke="#b5694b" stroke-width="3" stroke-linecap="round"/><path d="M60 68v12h-6" fill="none" stroke="#b5694b" stroke-width="3" stroke-linecap="round"/>' +
+    `<path d="M40 92q22 ${smile} 40 -${smile / 2}" fill="none" stroke="#5a1f1a" stroke-width="4" stroke-linecap="round"/>${gold}<path d="M41 92 24 99" stroke="#c9a16a" stroke-width="3" stroke-linecap="round"/>`
+  );
+}
+
+/** Dr. Voss: white hair, round glasses, no mouth to speak of. The worse it gets, the smaller the pupils. */
+function voss(anger) {
+  const eye = (x, r) =>
+    `<circle cx="${x}" cy="62" r="${r}" fill="#fff" stroke="#253942" stroke-width="4"/><circle class="pupil" cx="${x}" cy="62" r="${7 - 1.35 * anger}" fill="#101c22"/>`;
+  return (
+    `<path d="M10 66Q-4 40 16 26 20 2 44 8q16-12 32 0 26-6 28 18 18 14 6 40Z" fill="#e8eef0"/><ellipse cx="60" cy="68" rx="37" ry="44" fill="${["#f0d0b4", "#ead0ba", "#e2d0c1", "#d9d0c8", "#cfd2d1"][anger]}"/>` +
+    '<path d="M54 60h12" stroke="#253942" stroke-width="4"/>' +
+    eye(41, 15) +
+    `<g class="${anger > 1 ? "twitch" : ""}">${eye(79, 15 + (anger > 2 ? 3 : 0))}</g>` +
+    '<path d="M60 74v9" stroke="#b08f78" stroke-width="3" stroke-linecap="round"/>' +
+    (anger
+      ? `<path d="M${46 + 2 * anger} 96h${28 - 4 * anger}" stroke="#5b3a34" stroke-width="3" stroke-linecap="round"/>`
+      : '<ellipse cx="60" cy="96" rx="6" ry="8" fill="#5b3a34"/>') +
+    '<path d="M100 40l12 34" stroke="#ffc233" stroke-width="5" stroke-linecap="round"/><path d="M112 74l2 6" stroke="#22343c" stroke-width="3" stroke-linecap="round"/>'
+  );
+}
+const FACES = { bruno, magda, voss };
+/** A head that stares. The pupils follow --lookx and --looky, see stare(). */
+const face = (who, anger) => `<svg viewBox="0 0 122 116" aria-hidden="true">${FACES[who](anger)}</svg>`;
 
 function drawJury() {
   const jury = byId("jury");
@@ -125,9 +145,7 @@ function drawJury() {
   }
   const anger = angerOf(factsOf(state.run));
   jury.innerHTML =
-    Object.keys(NAMES)
-      .map((who) => `<div class="juror anger${anger[who]}" data-who="${who}">${face(who, anger[who])}</div>`)
-      .join("") + '<div class="rant" role="status" hidden></div>';
+    PEOPLE.map((who) => `<div class="juror anger${anger[who]}" data-who="${who}">${face(who, anger[who])}</div>`).join("") + '<div class="rant" role="status" hidden></div>';
 }
 
 /** One of them speaks: the face changes for as long as the words are there. */
@@ -157,7 +175,7 @@ function stare({ clientX, clientY }) {
   waitForPlayer();
   staring ||= requestAnimationFrame(() => {
     staring = 0;
-    for (const head of document.querySelectorAll(".juror, .verdict .head")) {
+    for (const head of document.querySelectorAll(".juror, .verdict .head, .bet .head")) {
       const { left, top, width, height } = head.getBoundingClientRect();
       const [dx, dy] = [clientX - left - width / 2, clientY - top - height / 2];
       const far = Math.max(1, Math.hypot(dx, dy));
@@ -172,11 +190,42 @@ function stare({ clientX, clientY }) {
 function waitForPlayer() {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => {
-    if (!state.playing && !dialogEl.open && !state.view) {
-      speak(idleLine());
+    if (!state.playing && !dialogEl.open && !state.view && !state.ripple && !document.querySelector(".bet")) {
+      const facts = factsOf(state.run);
+      speak(next("idle", idleLines({ ...facts, worst: memory().worst[state.scene] })));
     }
     waitForPlayer();
   }, 40000);
+}
+
+// ---- The bet: before a run ----
+
+/** Asks who will pay for the edits, then goes on. False if there is nothing to bet on. */
+export function askBet(go) {
+  if (!isOn || state.view || dialogEl.open || sameData(state.draft, state.config)) {
+    return false;
+  }
+  closeRipple();
+  const anger = angerOf(factsOf(state.run));
+  const box = document.createElement("dialog");
+  box.className = "bet";
+  box.innerHTML =
+    "<h2>Who pays for this?</h2><p>Compared with the baseline, who will be worse off?</p><div>" +
+    PEOPLE.map((who) => button("bet:" + who, `<span class="head">${face(who, anger[who])}</span><b>${NAMES[who].split(",")[0]}</b><small>${{ bruno: "More changeovers or hours", magda: "More hours blocked", voss: "More late packs" }[who]}</small>`)).join("") +
+    `</div><div>${button("bet:nobody", "Nobody", "secondary")}${button("bet:", "Plan without a bet", "link")}</div>`;
+  box.onclick = (event) => {
+    const choice = event.target.closest("[data-action]")?.dataset.action;
+    if (choice) {
+      event.stopPropagation();
+      bet = choice.slice(4) || null;
+      box.close();
+      go();
+    }
+  };
+  box.onclose = () => box.remove();
+  document.body.append(box);
+  box.showModal();
+  return true;
 }
 
 // ---- The verdict: it takes the whole screen ----
@@ -186,10 +235,10 @@ function endVerdict() {
   document.querySelector(".verdict")?.remove();
 }
 
-function showVerdict(who, anger, [headline, text], detail, lasts = 4600) {
+function showVerdict(who, anger, [headline, text], detail, lasts = 5200) {
   endVerdict();
   const box = document.createElement("div");
-  box.className = `verdict anger${anger}`;
+  box.className = `verdict by-${who} anger${anger}`;
   box.innerHTML = `<div class="rays"></div><div class="head">${face(who, anger)}</div><h2></h2><p></p><small></small><em>Click or press any key. They will still be here.</em>`;
   box.querySelector("h2").textContent = headline;
   box.querySelector("p").textContent = text;
@@ -200,45 +249,99 @@ function showVerdict(who, anger, [headline, text], detail, lasts = 4600) {
   verdictTimer = setTimeout(endVerdict, lasts);
 }
 
-/** After a run: who was hurt most speaks. `from` is what the three knew before it. */
-export function judge(from) {
+const signed = (value) => (value > 0 ? "+" : "-") + formatNumber(Math.abs(Math.round(value)));
+
+/** Settles the bet against the baseline and remembers what a single edit cost. */
+function settle() {
+  const [from, to] = [factsOf(state.baseRun), factsOf(state.run)];
+  const { payer, winner } = whoPays(from, to);
+  const figures = figuresOf(from, to);
+  let call = "";
+  if (bet) {
+    const isRight = bet === (payer ?? "nobody");
+    const [won, made] = memory().calls;
+    const calls = [won + isRight, made + 1];
+    remember({ calls });
+    const name = (who) => (who && who !== "nobody" ? NAMES[who].split(",")[0].replace("Dr. ", "Dr. ") : "nobody");
+    call = `<p class="call ${isRight ? "good" : "bad"}"><b>${isRight ? "You called it." : "You bet on " + name(bet) + ". It was " + name(payer) + "."}</b> ${calls[0]} of ${calls[1]} bets right.</p>`;
+  }
+  blame =
+    `<h4 class="pays">${payer ? NAMES[payer].split(",")[0] + " pays" : "Nobody pays"}</h4>${call}<table>` +
+    PEOPLE.map((who) => `<tr class="${who === payer ? "bad" : who === winner ? "good" : ""}"><td>${NAMES[who].split(",")[0]}<small>${figures[who][0]}</small></td><td>${figures[who][1]} → <b>${figures[who][2]}</b></td></tr>`).join("") +
+    "</table>";
+  const edits = state.ripple?.edits ?? [];
+  if (payer && edits.length === 1 && !state.ripple.byHand) {
+    const [{ key, name, to: value }] = edits;
+    const cost = {
+      bruno: signed(to.lots - from.lots) + " vial lots, " + signed(to.week - from.week) + " hours a week",
+      magda: signed(to.blocked - from.blocked) + " hours blocked",
+      voss: signed(to.late - from.late) + " late packs",
+    }[payer];
+    const { lessons } = memory();
+    remember({ lessons: { ...lessons, [[state.scene, key, value].join("|")]: { who: payer, name, cost } } });
+  }
+  bet = null;
+  return { from, to, payer, winner };
+}
+
+/** The one who pays speaks, and somebody answers. Only a disaster or a perfect plan takes the whole screen. */
+function speakUp() {
+  const { from, to, payer, winner } = settle();
+  const anger = angerOf(to);
+  const { worst } = memory();
+  const record = worst[state.scene] ?? 0;
+  if (to.late > record) {
+    remember({ worst: { ...worst, [state.scene]: to.late } });
+  }
+  const was = angerOf(known ?? from);
+  const shown = { late: formatNumber(to.late), blocked: formatNumber(Math.round(to.blocked)), lots: formatNumber(to.lots) };
+  const isWon = !to.late && (known ?? from).late > 0;
+  const loud = isWon ? "voss" : payer && anger[payer] === 4 && was[payer] < 4 ? payer : null;
+  const lines = [];
+  if (payer) {
+    const more = (key) => formatNumber(Math.round(to[key] - from[key]));
+    const change = { lots: more("lots"), week: Math.round(to.week - from.week), blocked: more("blocked"), late: more("late") };
+    lines.push([payer, next("pays" + payer, COMPLAINTS[payer](change)), Math.max(3, anger[payer])]);
+  }
+  if (winner) {
+    lines.push([winner, next("thanks" + winner, THANKS[winner]), 0]);
+  }
+  if (!lines.length) {
+    lines.push(next("shrug", SHRUGS));
+  }
+  drawJury();
+  speak(lines[0]);
+  if (lines[1]) {
+    answerTimer = setTimeout(() => isOn && speak(lines[1]), 5500);
+  }
+  if (loud && !dialogEl.open && !state.view) {
+    const detail =
+      loud !== "voss"
+        ? ""
+        : record > to.late && isWon
+          ? `Your record here was ${formatNumber(record)}.`
+          : worstReason(state.run);
+    showVerdict(loud, anger[loud], VERDICTS[loud](shown)[anger[loud]], detail);
+  }
+}
+
+/** After a run. `before` is what the three knew until then. The dominoes come first, if they are shown. */
+export function judge(before) {
   if (!isOn) {
     return;
   }
-  const facts = factsOf(state.run);
-  const [was, anger] = [angerOf(from), angerOf(facts)];
-  const people = Object.keys(NAMES);
-  const loss = { voss: facts.late - from.late, magda: (facts.blocked - from.blocked) * 3, bruno: (facts.lots - from.lots) * 10 };
-  const isWon = people.every((who) => anger[who] < 2) && !facts.late;
-  const hurt = [...people].sort((a, b) => anger[b] - was[b] - (anger[a] - was[a]) || loss[b] - loss[a]);
-  // Nobody was hurt: then whoever is angriest anyway.
-  const who = isWon ? "voss" : loss[hurt[0]] > 0 ? hurt[0] : [...people].sort((a, b) => anger[b] - anger[a])[0];
-  const { worst } = memory();
-  const record = worst[state.scene] ?? 0;
-  const grudge =
-    facts.late > record && record
-      ? `Your worst plan here so far. The old record was ${formatNumber(record)}.`
-      : record > facts.late
-        ? `We still remember your ${formatNumber(record)}.`
-        : "";
-  if (facts.late > record) {
-    remember({ worst: { ...worst, [state.scene]: facts.late } });
-  }
-  const shown = { late: formatNumber(facts.late), blocked: formatNumber(Math.round(facts.blocked)), lots: formatNumber(facts.lots) };
-  const verdict = VERDICTS[who](shown)[anger[who]];
-  const detail = who === "voss" ? [worstReason(state.run), grudge].filter(Boolean).join(" ") : grudge;
-  drawJury();
+  known = before;
+  blame = "";
+  clearTimeout(answerTimer);
   setTimeout(() => {
-    if (!isOn) {
-      return;
-    }
-    if (dialogEl.open || state.view) {
-      speak([who, verdict.join(" "), anger[who]]); // something else needs the screen
-    } else {
-      showVerdict(who, anger[who], verdict, detail);
+    if (isOn && !state.ripple && !state.view) {
+      speakUp();
     }
   }, 60);
 }
+
+/** Who comes first in the plant after a run: with the three around, always the dominoes. */
+export const wantsDominoes = () => isOn || !!state.setup;
 
 /** Called whenever the draft may have changed. */
 export function heckle() {
@@ -247,13 +350,25 @@ export function heckle() {
   }
   const { mats, limits, shifts, scene } = state.draft;
   const now = JSON.stringify({ mats, limits, shifts, scene });
-  const remark = before && before !== now && remarkOn(JSON.parse(before), JSON.parse(now));
+  let remark = null;
+  if (before && before !== now) {
+    const [old, own] = [JSON.parse(before), JSON.parse(now)];
+    remark = remarkOn(old, own);
+    if (remark) {
+      const { lessons } = memory();
+      const [lesson, edit] = editsBetween(old, own)
+        .map((edit) => [lessons[[scene, edit.key, edit.to].join("|")], edit])
+        .find(([known]) => known && PEOPLE.includes(known.who)) ?? [null];
+      remark = lesson ? memoryLine({ ...lesson, name: edit.name, to: edit.to }) : remark;
+    }
+  }
   if (seenRun !== state.run) {
     seenRun = state.run;
     drawJury();
   }
   before = now;
   if (remark) {
+    clearTimeout(answerTimer);
     speak(remark);
   }
 }
@@ -264,14 +379,14 @@ function noticeAbsence() {
   if (document.hidden) {
     leftAt = Date.now();
     const { late } = factsOf(state.run);
-    document.title = late ? `(${formatNumber(late)} late) Dr. Voss is waiting` : "Magda can see you left";
+    document.title = late ? `(${formatNumber(late)} late) Dear planner` : "Magda saw you leave";
     return;
   }
   document.title = title;
   const seconds = Math.round((Date.now() - leftAt) / 1000);
   if (leftAt && seconds > 5) {
     const time = seconds < 90 ? seconds + " seconds" : Math.round(seconds / 60) + " minutes";
-    speak(["voss", `You were gone for ${time}. I counted. Out loud.`, 3]);
+    speak(["voss", `Dear planner. You were gone for ${time}. I wrote it down. Regards, Voss`, 3]);
   }
 }
 
@@ -282,6 +397,12 @@ function turn(on, isLoud = true) {
   document.title = title;
   clearTimeout(idleTimer);
   clearTimeout(bubbleTimer);
+  clearTimeout(answerTimer);
+  bet = null;
+  blame = "";
+  onRipple.done = on ? speakUp : null;
+  onRipple.footer = () => blame;
+  document.querySelector(".bet")?.remove();
   endVerdict();
   byId("jury")?.remove();
   const listen = on ? "addEventListener" : "removeEventListener";
@@ -298,7 +419,7 @@ function turn(on, isLoud = true) {
   drawJury();
   waitForPlayer();
   if (isLoud) {
-    showVerdict("magda", 4, ["YOU LET US OUT.", "Bruno fills. Magda stores. Dr. Voss waits. You disappoint one of us. Always."], `Type ${WORD} again to put us back`, 6000);
+    showVerdict("magda", 4, ["You let us out.", "Sit. This is Bruno. The wrench is Sabine. Do not ask. The one who is counting is Dr. Voss. You plan, and one of us pays."], `Type ${WORD} again to put us back`, 6000);
   }
 }
 

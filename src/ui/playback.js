@@ -218,6 +218,9 @@ export function renderTimeline() {
       "secondary" + (state.setup ? " done" : ""),
       state.setup ? "Back to the running plant" : "See every main setting in the plant, and change it there",
     ) +
+    (state.run !== state.baseRun
+      ? button("ripple", ICONS.Waypoints + " Domino effect", "secondary", "See what your changes set in motion, step by step")
+      : "") +
     (issueCount
       ? button("issues", ICONS.CircleAlert + issueCount + " exceptions", "link bad")
       : state.scene

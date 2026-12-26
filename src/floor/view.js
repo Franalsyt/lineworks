@@ -169,6 +169,40 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
   const hops = new Map(); // per key: since when it hops, because it has changed
   let hopping = 0;
   const HOP = 420;
+  let pins = null; // the dominoes that lie: [{ chip, place }]
+  /** Shows short texts at places in the plant, each { place, text, tone }; null takes them away. */
+  function pin(list) {
+    const began = !pins !== !list;
+    const old = pins ?? [];
+    pins =
+      list?.map(({ place, text, tone }, k) => {
+        const chip = old[k]?.chip ?? document.createElement("div");
+        chip.className = "boardchip pin " + tone;
+        chip.textContent = text;
+        if (!chip.isConnected) {
+          tagLayer.append(chip);
+        }
+        return { chip, place };
+      }) ?? null;
+    old.slice(list?.length ?? 0).forEach(({ chip }) => chip.remove());
+    tagLayer.classList.toggle("pinned", !!pins);
+    if (!ready || hidden) {
+      return;
+    }
+    if (began) {
+      stopLooking();
+      glide(goHome);
+    }
+    placeTags();
+  }
+  /** Where a domino lies: on its line, at its store, or with the customers. */
+  function pinSpot({ line, store }) {
+    const key = line != null ? "" : store != null ? "store:" + (store % 6) : "";
+    return (
+      anchors[line] ??
+      settingsOf(config, models).find((one) => one.key === key)?.chip ?? [BOARD_X[4], 0, BOARD_Z + 0.35]
+    );
+  }
   function setUp(draft, key) {
     const isOther = draft?.scene !== plan?.scene; // begun, ended, or another plant
     const before = new Map(settings.map((one) => [one.key, one.value]));
@@ -241,7 +275,10 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
   /** The camera at its usual place, which is further away while setting up. */
   function goHome() {
     renderer.home();
-    if (plan) {
+    if (pins) {
+      renderer.zoom(0.84);
+      renderer.drag(0.13 * stage.clientWidth, 0, true); // the list lies on the left
+    } else if (plan) {
       const { zoom, right, up } = SETUP_VIEW[plan.mats.length > 6 ? 1 : 0];
       renderer.zoom(zoom);
       renderer.drag(right * stage.clientWidth, up * stage.clientHeight, true);
@@ -565,7 +602,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     const clock = performance.now();
     const share = calmly() ? 1 : 1 - Math.exp(-Math.min(100, clock - tagClock) / 50);
     tagClock = clock;
-    const lines = labels.flatMap((label, line) => (label.hidden || plan ? [] : [line]));
+    const lines = labels.flatMap((label, line) => (label.hidden || plan || pins ? [] : [line]));
     const points = lines.map((line) => {
       const [x, y] = renderer.project(...anchors[line]);
       const spot = besideOf(line);
@@ -573,7 +610,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
     });
     const taken = bars.map(edgesOf);
-    const boardPoints = (plan ? [] : chips).map((chip, board) => {
+    const boardPoints = (plan || pins ? [] : chips).map((chip, board) => {
       const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
       return { chip, x, y, width: chip.offsetWidth, height: chip.offsetHeight };
     });
@@ -623,7 +660,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       chip.style.visibility = isSeen ? "visible" : "hidden";
       return isSeen && size;
     });
-    for (const { key, chip } of settings.map(({ key }) => ({ key, chip: settingChips.get(key) }))) {
+    for (const { key, chip } of (pins ? [] : settings).map(({ key }) => ({ key, chip: settingChips.get(key) }))) {
       const [x, y] = renderer.project(...settings.find((one) => one.key === key).chip);
       const isSeen = tagsVisible && x > 0 && x < width && y > 0 && y < height;
       chip.style.visibility = isSeen ? "visible" : "hidden";
@@ -633,9 +670,15 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
         seenChips.push({ chip, x: inside, y, width: chip.offsetWidth, height: chip.offsetHeight });
       }
     }
+    for (const { chip, place } of pins ?? []) {
+      const [x, y] = renderer.project(...pinSpot(place));
+      const half = chip.offsetWidth / 2 + 3;
+      const inside = Math.max(half, Math.min(width - half, x));
+      seenChips.push({ chip, x: inside, y: y - 17, width: chip.offsetWidth, height: chip.offsetHeight });
+    }
     for (const { chip, spot } of dockChips) {
       const [x, y] = renderer.project(...spot);
-      const isSeen = !plan && !chip.hidden && tagsVisible && x > 0 && x < width && y > 0 && y < height;
+      const isSeen = !plan && !pins && !chip.hidden && tagsVisible && x > 0 && x < width && y > 0 && y < height;
       chip.style.visibility = isSeen ? "visible" : "hidden";
       if (isSeen && chip.offsetWidth) {
         const half = chip.offsetWidth / 2 + 3;
@@ -1244,6 +1287,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     select,
     /** Shows these planning data as things that can be set, with one of them open; null ends it. */
     setUp,
+    pin,
     /** Where the label of a setting is on the stage: { left, top, bottom }, or null. */
     spotOf(key) {
       const chip = settingChips.get(key);

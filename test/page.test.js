@@ -1867,6 +1867,15 @@ test("the plant can be set up by its things: cards, drags and the desk agree", a
   assert.equal(await valueOf("Antibiotic vial lot"), "As needed");
   await app.page.click("#run");
   await app.page.waitForFunction(() => !/Edits pending/.test(document.body.innerText));
+  await app.page.waitForSelector("#ripple .next"); // the dominoes have fallen, on the floor too
+  assert.ok((await app.page.locator(".pin").count()) >= 3);
+  assert.ok(await app.page.locator(".pin").first().isVisible());
+  assert.equal(await app.page.locator("#ripple .cause").count(), 3);
+  await app.page.waitForFunction(() => !document.querySelector("#ripple").innerText.includes("…")); // one run per edit
+  await app.healthy("the domino effect");
+  await app.press("rippleNext");
+  assert.ok(await app.page.isHidden("#ripple"));
+  assert.equal(await app.page.locator(".pin").count(), 0);
   assert.equal(await valueOf("Pack warehouse"), "400 packs");
   await app.healthy("after a run");
   // Every card in the plants with one and with two medicines, and a plant with fewer lines after one with more.
@@ -1917,17 +1926,15 @@ test("the hidden mode comes and goes with its word, and speaks with the numbers 
   assert.equal(await app.page.locator(".verdict").count(), 0);
   assert.equal(await app.page.locator(".juror").count(), 3);
   await app.page.click('#fields [data-action="mats.1.lot:MB"], #fields [data-key="mats.1.lot"][data-value="MB"], #fields button:has-text("MB")');
-  assert.match(await app.page.innerText(".rant"), /^Magda, warehouse\s+A whole MONTH/);
+  assert.match(await app.page.innerText(".rant"), /^Magda, warehouse\s+A whole month/);
   await app.page.click("#run");
-  await app.page.waitForSelector(".verdict");
-  const said = (await app.page.innerText(".verdict h2")).replace(/,/g, "");
-  const kpi = (await app.page.innerText(".metrics")).replace(/,/g, "");
-  assert.match(said, /^(\d+ (late|h blocked|lots)|Zero late)/i);
-  if (/blocked/i.test(said)) {
-    const blocked = Number(kpi.match(/Blocked time\s+([\d.]+)/)[1]);
-    assert.ok(Math.abs(blocked - parseInt(said)) <= 1, said + " / " + blocked);
-  }
-  await app.page.click(".verdict");
+  await app.press("bet:magda");
+  await app.page.waitForSelector("#ripple .pays");
+  await app.page.evaluate(() => document.querySelector(".verdict")?.click());
+  assert.match(await app.page.innerText("#ripple .call"), /[01] of 1 bets right/);
+  const blocked = (await app.page.innerText("#metrics")).match(/Blocked time\s+([\d.]+)/)[1];
+  assert.match(await app.page.innerText("#ripple"), new RegExp(`→ ${Math.round(blocked)} h`)); // Magda's own figure
+  assert.equal(await app.page.locator(".bet").count(), 0);
   await app.healthy("with the three of them");
   await app.page.reload();
   await app.page.waitForSelector("#jury"); // they came back
