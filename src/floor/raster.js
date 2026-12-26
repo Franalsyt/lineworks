@@ -1,5 +1,5 @@
 import { Matrix4 } from "three";
-import { START, frameOf, outlineOf, zoomed } from "./camera.js";
+import { PLANT_FIT, START, frameOf, outlineOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 
 // The fallback without a graphics card: triangles are drawn into a 2D canvas by the processor.
@@ -123,7 +123,7 @@ export function createRenderer(canvas, scenery) {
   let density;
   let draft;
   let dirty = true;
-  let fit = null; // how the camera frames the scenery, see camera.js
+  let fit = PLANT_FIT; // how the camera frames the scenery, see camera.js
   function home() {
     ({ yaw, pitch, zoomLevel, panX, panY } = START);
     dirty = true;
@@ -140,10 +140,10 @@ export function createRenderer(canvas, scenery) {
     depth: new Float32Array(SUN_SIZE * SUN_SIZE),
   };
   /** Another plant to stand still in the background. */
-  function setScenery(next, nextFit = null) {
+  function setScenery(next, nextFit = PLANT_FIT) {
     scenery = next;
     fit = nextFit;
-    const { reach, sunX, sunZ } = fit ?? { reach: 11, sunX: 0, sunZ: 0 };
+    const { reach, sunX, sunZ } = fit;
     sunScale = SUN_SIZE / (2 * reach);
     sunCentreX = SUN_SIZE / 2 - (sunView[0] * sunX + sunView[2] * sunZ) * sunScale;
     sunCentreY = SUN_SIZE / 2 + (sunView[3] * sunX + sunView[5] * sunZ) * sunScale;
@@ -192,7 +192,7 @@ export function createRenderer(canvas, scenery) {
         const sunZ = (sunView[6] * wx + sunView[7] * wy + sunView[8] * wz) * sunScale;
         let shadowed = 0;
         let occluded = 0;
-        const inSun = !fit || (sunX > 9 && sunY > 9 && sunX < SUN_SIZE - 9 && sunY < SUN_SIZE - 9);
+        const inSun = sunX > 9 && sunY > 9 && sunX < SUN_SIZE - 9 && sunY < SUN_SIZE - 9;
         if (draft) {
           shadowed = inSun && sun.depth[Math.round(sunX) + Math.round(sunY) * SUN_SIZE] > sunZ + 2 ? 1 : 0;
         } else {

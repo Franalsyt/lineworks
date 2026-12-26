@@ -2,55 +2,55 @@
 // as the move: the goods are taken at their source and set down at their destination when it ends.
 import { MATERIALS } from "../engine/catalog.js";
 import {
-  AISLE,
   BATCH,
   BAYS,
-  FORKS,
   HOME,
+  atFront,
   atRack,
   drive,
   fromRack,
+  grabbedAt,
+  heightOf,
   liftAt,
   putAway,
   rackPlace,
 } from "./lift.js";
+import {
+  AISLE,
+  DOOR_OUT,
+  DOOR_SILL,
+  FORKS,
+  LEVEL,
+  PARKING,
+  TANKS,
+  VIALS,
+  goodsSpot,
+  mostLoads,
+} from "./places.js";
 import { count, EAST, NORTH, SOUTH, WEST, wayOf } from "./ways.js";
 import { planYard, trucksAt } from "./yard.js";
 
 // ---- Where things are ----
-export const LANE = 5.72; // x of the lane between the pallets, from the aisle to the door
-export const CROSS = -3; // z of the lane to the goods that came
-export const ROWS = [-8.2, -6.9, -5.6, -4.3]; // z of the pallets on the dock, from the door
-export const DOOR_SILL = -9.9; // where the floor ends
+export const LANE = DOOR_OUT; // x of the lane between the pallets, from the aisle to the gate
+const CROSS = AISLE - 1.2; // z of the lane to the other forklifts
+export const ROWS = [1.7, 3, 4.3, 5.6].map((far) => DOOR_SILL + far); // z of the pallets on the dock, from the gate
+const [TURN, FORK] = [AISLE - 1.4, CROSS - 1.3]; // z where the ways leave the lane
 const FLOOR = 0.04; // the lower side of a pallet that stands
 /** The floor of the dock holds eight pallets; more stand in shelves above them. */
 export const dockPlace = (index) => {
   const [row, side] = [Math.floor((index % 8) / 2), index % 2 ? 1 : -1];
   return {
-    lane: "dock",
     x: LANE + side * FORKS,
     y: FLOOR + Math.floor(index / 8) * 1.4,
     z: ROWS[row],
     face: side < 0 ? WEST : EAST,
   };
 };
-/** Bought goods stand here, but for the empty vials: material to place, and to loads side by side. */
-export const GOODS = {
-  3: { x: 9.25, z: CROSS - FORKS, wide: 2, high: 0.945, base: 0.04, most: 4 },
-  5: { x: 10.65, z: CROSS - FORKS, wide: 1, high: 0.49, base: 0.04, most: 4 },
-  9: { x: 9.25, z: CROSS + FORKS, wide: 2, high: 0.945, base: 0.04, most: 4 },
-  10: { x: 10.65, z: CROSS + FORKS, wide: 1, high: 0.49, base: 0.04, most: 4 },
-  4: { x: -1.6, z: -1.304, wide: 1, high: 0.255, base: 0.23, most: 8 },
-};
-/** How much one load on the floor stands for: a pallet, unless the store holds more of them than fit. */
-export const loadSize = (m, { limits, site }) => Math.max(site.pallet[m], limits[m] / GOODS[m].most);
-/** Where the k-th load of a bought material stands. */
-export function goodsSpot(m, k) {
-  const { x, z, wide, high, base } = GOODS[m];
-  return { x: x + (wide - 1) * ((k % wide) - 0.5) * 0.72, y: base + Math.floor(k / wide) * high, z };
-}
-const HOMES = [HOME, ...[0, 1, 2].map((k) => ({ x: 12.1, z: -1.2 + 1.7 * k, turn: SOUTH, h: 0 }))];
-export const PARKING = 12.1; // x of the second to fourth forklift when they rest
+/** How much one load in the rack stands for: a pallet, unless the store holds more of them than fit. */
+export const loadSize = (m, { limits, site }) => Math.max(site.pallet[m], limits[m] / mostLoads(m, true));
+/** z of the second to fourth forklift when they rest. */
+export const PARKS = [0, 1, 2].map((k) => CROSS + 1.8 + 1.7 * k);
+const HOMES = [HOME, ...PARKS.map((z) => ({ x: PARKING, z, turn: SOUTH, h: 0 }))];
 
 // ---- Driving ----
 /** The lanes and the ways between them, `aside` of their middle: with several forklifts, two fit abreast. */
@@ -61,25 +61,25 @@ const lanesOf = (aside) => ({
 });
 const waysOf = ({ dock: { x }, cross: { z } }) => ({
   "dock aisle": [
-    { x, z: -3.2 },
+    { x, z: TURN },
     { x: HOME.x, z: AISLE, turn: EAST },
   ],
-  "aisle dock": [{ x: HOME.x }, { x, z: -3.2, turn: NORTH }],
+  "aisle dock": [{ x: HOME.x }, { x, z: TURN, turn: NORTH }],
   "dock cross": [
-    { x, z: -4.3 },
+    { x, z: FORK },
     { x: HOME.x, z, turn: EAST },
   ],
-  "cross dock": [{ x: HOME.x }, { x, z: -4.3, turn: NORTH }],
-  "aisle cross": [{ x: 3 }, { x: 5.6, z, sway: true }],
-  "cross aisle": [{ x: 5.6 }, { x: 3, z: AISLE, sway: true }],
+  "cross dock": [{ x: HOME.x }, { x, z: FORK, turn: NORTH }],
+  "aisle cross": [{ x: HOME.x - 1.4 }, { x: HOME.x + 1.2, z, sway: true }],
+  "cross aisle": [{ x: HOME.x + 1.2 }, { x: HOME.x - 1.4, z: AISLE, sway: true }],
 });
 const ASIDE = 0.44; // half the width of a forklift
 const LOW = 0.12; // the forks on the way
 const HIGH = 1.45; // a load that passes over its neighbours
-const IN_TRUCK = -9.38; // z of the forklift that sets down in a truck
+const IN_TRUCK = DOOR_SILL + 0.52; // z of the forklift that sets down in a truck
 const SWAY = 1.2; // on so many metres it changes to its side of the lane
 const DEEPER = 2; // so much further go two of them when four load a truck at once
-const GATE = -7.5; // where it waits for one
+const GATE = ROWS[1] + 0.1; // where it waits for one
 const heading = ({ turn }) => [Math.cos(turn), -Math.sin(turn)];
 
 /** One forklift: where it stands, the lane it can leave by, and the steps of the trip under way. */
@@ -123,7 +123,7 @@ function createDriver(home, index) {
   function inLane(to, point) {
     const [along, across] = to === "dock" ? ["z", "x"] : ["x", "z"];
     const own = lanes[to][across];
-    const start = lane === to ? pose : { [along]: to === "dock" ? -3.2 : HOME.x, [across]: own };
+    const start = lane === to ? pose : { [along]: to === "dock" ? TURN : HOME.x, [across]: own };
     const [far, way] = [Math.abs(point[along] - start[along]), Math.sign(point[along] - start[along])];
     const begins = Math.abs(start[across] - own) > 0.1;
     const ends = Math.abs(point[across] - own) > 0.1;
@@ -141,33 +141,24 @@ function createDriver(home, index) {
     step(...out);
     out = [];
     if (lane === "park") {
-      follow([{ z: -2.2 }, { x: PARKING - 0.8, z: lanes.cross.z, turn: EAST }], during);
+      follow([{ z: CROSS + 0.8 }, { x: PARKING - 0.8, z: lanes.cross.z, turn: EAST }], during);
       lane = "cross";
     }
     const { x = pose.x, z = pose.z } = lanes[to];
     follow([...(lane === to ? [] : ways[lane + " " + to]), ...inLane(to, { x, z, ...node })], during, atEnd);
     lane = to;
   }
-  /** Turns into a place beside the lane. */
+  /** Turns into a place on the dock. */
   function enter(place, h) {
-    const { face, x, z } = place;
-    const [sideX, sideZ] = [Math.round(Math.cos(face)), -Math.round(Math.sin(face))];
+    const { face, z } = place;
+    const side = Math.round(Math.cos(face));
     const loaded = pose.load != null;
     const over = Math.max(HIGH, h + 0.15);
-    const [before, stand] =
-      place.lane === "dock"
-        ? [
-            { x: LANE - 0.2 * sideX, z: z + 0.55 },
-            { x: LANE, z },
-          ]
-        : [
-            { x: x - 0.55, z: CROSS - 0.2 * sideZ },
-            { x, z: CROSS },
-          ];
-    travel(place.lane, before, LOW, loaded ? over : h);
-    step({ go: [{ ...stand, turn: face }] }, { h });
+    const before = { x: LANE - 0.2 * side, z: z + 0.55 };
+    travel("dock", before, LOW, loaded ? over : h);
+    step({ go: [{ x: LANE, z, turn: face }] }, { h });
     return (carries) => {
-      const back = { go: [{ ...before, turn: lanes[place.lane].turn }] };
+      const back = { go: [{ ...before, turn: lanes.dock.turn }] };
       out = carries ? [{ h: over }, back] : [back];
     };
   }
@@ -200,7 +191,7 @@ function createDriver(home, index) {
         return;
       }
       travel("cross", { x: PARKING - 0.8 });
-      step({ go: [{ x: PARKING, z: -2.2, turn: SOUTH }, { z: home.z }], h: 0 });
+      step({ go: [{ x: PARKING, z: CROSS + 0.8, turn: SOUTH }, { z: home.z }], h: 0 });
       lane = "park";
     },
     /** A pallet from its place on the dock. */
@@ -216,18 +207,9 @@ function createDriver(home, index) {
     },
     toGoods(m, k) {
       const { x, y } = goodsSpot(m, k);
-      if (m === 4) {
-        travel("aisle", { x: GOODS[4].x + FORKS });
-        step({ turn: WEST, h: y - 0.09 }, { z: GOODS[4].z }, { h: y - 0.21 }, drop);
-        out = [{ z: AISLE }, { turn: EAST, h: 0 }];
-        return;
-      }
-      const leave = enter(
-        { lane: "cross", x, z: GOODS[m].z, face: GOODS[m].z < CROSS ? NORTH : SOUTH },
-        y - 0.21,
-      );
-      step(drop);
-      leave(false);
+      travel("aisle", { x });
+      step(...atRack({ x, h: heightOf(y) }).slice(1), { h: heightOf(y) }, drop);
+      out = [{ z: AISLE }, { turn: EAST, h: 0 }];
     },
     fromRack({ x, h }, load) {
       travel("aisle", { x });
@@ -242,12 +224,12 @@ function createDriver(home, index) {
     /** Bought vials stand with those of the filler. */
     toCrates(x) {
       travel("aisle", { x });
-      step({ turn: SOUTH, h: 0.4 }, { z: -2.1 }, { h: 0.02 }, drop);
+      step(...atFront(x, 0.4).slice(1), { h: 0.02 }, drop);
       out = [{ z: AISLE }, { turn: EAST, h: LOW }];
     },
-    /** Bulk that was bought is pumped away next to the filler. */
+    /** Bulk that was bought is pumped away behind the vessels. */
     toPump() {
-      travel("aisle", { x: 0.9 });
+      travel("aisle", { x: TANKS[1].x + FORKS });
       step({ turn: WEST, h: 0.02 }, drop);
       out = [{ turn: EAST, h: LOW }];
     },
@@ -389,11 +371,11 @@ function addTrip(driver, move, { des, config, pallets, waits }) {
     const share = des.stockAt(m, before) / des.limit[m];
     if (MATERIALS[m].finished) {
       driver.toRack(rackPlace(des, m, des.stockAt(m, before)));
-    } else if (GOODS[m]) {
+    } else if (MATERIALS[m].level === 3) {
       const loads = Math.ceil(des.stockAt(m, before) / loadSize(m, config) - 1e-8);
-      driver.toGoods(m, Math.min(GOODS[m].most - 1, loads));
+      driver.toGoods(m, Math.min(mostLoads(m, true) - 1, loads));
     } else if (MATERIALS[m].level === 1) {
-      driver.toCrates(m === 1 ? 1.32 + 1.45 * Math.min(1, Math.floor(2 * share)) : 4.22);
+      driver.toCrates(VIALS[m === 1 ? Math.min(1, Math.floor(2 * share)) : 2]);
     } else {
       driver.toPump();
     }
@@ -437,11 +419,11 @@ export function planDock(des, picks, config) {
     }
     while (lift === lifts[0] && total + BATCH <= picks.length) {
       const start = Math.max(lift.free, picks[total + BATCH - 1].placed);
-      const probe = putAway(start, [], { x: BAYS[2], h: 1.28 });
+      const probe = putAway(start, [], { x: BAYS[2], h: LEVEL });
       if (probe.at(-1).t > until) {
         return;
       }
-      const grab = probe[2].t;
+      const grab = grabbedAt(probe);
       const packs = picks.slice(total, count(picks, grab, "placed")).map((pick) => pick.m);
       const { m } = picks[total]; // a mixed pallet goes to the place of its first pack
       const same = packs.filter((other) => other === m).length;

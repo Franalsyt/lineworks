@@ -20,22 +20,37 @@ import {
   WOOD,
   YELLOW,
 } from "./colors.js";
+import { FLOOR, LINE, MACHINES } from "./places.js";
 
 const FUR = 0x8d9aa3;
 const DARK_FUR = 0x6f7c86;
 const WET = 0xa9c3cf;
 const EARTH = 0x8a5a3c;
 
+const HOOD = 2.14; // the top of the filler
+const EDGE = FLOOR.x1 - 0.52; // along the wall on the right
+/** Where each of them is. */
+const SPOTS = {
+  note: [MACHINES.filler + 0.55, 1.98, LINE + 0.01],
+  cat: [MACHINES.filler - 0.4, HOOD, LINE - 0.27],
+  radio: [-9, 0.03, 1.75],
+  torn: [MACHINES.packer + 0.1, 0.03, 2.45],
+  carpet: [-8.6, 0.03, 3.25],
+  garden: [EDGE, 0.03, 1.1],
+  drums: [-3.2, 0.03, 3.5],
+  pyramid: [3.7, 0, 4],
+};
+const above = ([x, y, z], dx, dy, dz) => [x + dx, y + dy, z + dz];
 /** Where a short text about each of them goes: over it. */
 export const CLUE_SPOTS = {
-  note: [-1.35, 2.62, 2.2],
-  cat: [-1.05, 2.95, 1.45],
-  radio: [-3.35, 0.95, 1.1],
-  torn: [2.1, 0.55, 2.95],
-  carpet: [-5.3, 0.1, 3.05],
-  garden: [7.75, 0.8, -0.9],
-  drums: [-0.6, 1.2, 3.6],
-  pyramid: [3.7, 1.6, 4],
+  note: above(SPOTS.note, 0, 0.3, 0.08),
+  cat: above(SPOTS.cat, 0, 0.35, 0),
+  radio: above(SPOTS.radio, 0, 0.92, 0),
+  torn: above(SPOTS.torn, 0, 0.52, 0.05),
+  carpet: above(SPOTS.carpet, 1.1, 0.07, 0.3),
+  garden: above(SPOTS.garden, 0, 0.77, -1.5),
+  drums: above(SPOTS.drums, 1.25, 1.17, 0),
+  pyramid: above(SPOTS.pyramid, 0, 1.6, 0),
 };
 
 export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
@@ -183,30 +198,31 @@ export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
   const upTo = (most, days, first = 1) =>
     Array.from({ length: Math.min(most, first + Math.floor(days)) }, (_, k) => k);
   return {
-    note: () => [[note, -1.35, 2.32, 2.12]],
+    note: () => [[note, ...SPOTS.note]],
     /** It breathes while time goes on. */
-    cat: (days) => [[cat, -1.05, 2.6, 1.45, 1 + 0.035 * Math.sin((days * 86400) / 45), [0.4, 0, 0]]],
+    cat: (days) => [[cat, ...SPOTS.cat, 1 + 0.035 * Math.sin((days * 86400) / 45), [0.4, 0, 0]]],
     radio: () => [
-      [stool, -3.35, 0.03, 1.1],
-      [radio, -3.35, 0.45, 1.1, 1, [0.25, 0, 0]],
+      [stool, ...SPOTS.radio],
+      [radio, ...above(SPOTS.radio, 0, 0.42, 0), 1, [0.25, 0, 0]],
     ],
     torn: (days) => [
       ...upTo(7, days, 2).map((k) => [
         scrap,
-        2.1 + 0.36 * Math.cos(k * 2.4) * (k ? 1 : 0),
-        0.03 + 0.07 * Math.floor(k / 3),
-        2.9 + 0.2 * Math.sin(k * 2.4),
+        ...above(
+          SPOTS.torn,
+          0.36 * Math.cos(k * 2.4) * (k ? 1 : 0),
+          0.07 * Math.floor(k / 3),
+          0.2 * Math.sin(k * 2.4),
+        ),
         1,
         [k * 1.3, 0, 0],
       ]),
-      [roll, 2.8, 0.03, 3.05],
+      [roll, ...above(SPOTS.torn, 0.7, 0, 0.1)],
     ],
     carpet: (days) => {
-      const places = upTo(8, days, 3).map((k) => [
-        -6.4 + 0.84 * (k % 4),
-        0.03,
-        2.95 + 0.6 * Math.floor(k / 4) - 0.25,
-      ]);
+      const places = upTo(8, days, 3).map((k) =>
+        above(SPOTS.carpet, 0.84 * (k % 4), 0, 0.6 * Math.floor(k / 4)),
+      );
       return [
         ...places.map(([x, y, z], k) => [
           k % 3 === 1 ? wet : dry,
@@ -220,15 +236,13 @@ export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
       ];
     },
     garden: (days) => [
-      ...upTo(5, days / 2).map((k) => [plants, 7.7, 0.03, 0.6 - 0.72 * k, 1, [PI / 2, 0, 0]]),
-      [can, 7.15, 0.03, 0.75],
+      ...upTo(5, days / 2).map((k) => [plants, ...above(SPOTS.garden, 0, 0, -0.72 * k), 1, [PI / 2, 0, 0]]),
+      [can, ...above(SPOTS.garden, 0, 0, 0.55)],
     ],
     drums: (days) =>
       upTo(4, days / 2).map((k) => [
         yellowDrum,
-        -1.85 + 0.82 * k,
-        0.03,
-        3.6,
+        ...above(SPOTS.drums, 0.82 * k, 0, 0),
         1,
         [0.25 * Math.sin(k * 3), 0, 0],
       ]),
@@ -236,9 +250,9 @@ export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
       const built = upTo(pyramid.length, 2 * days, 3);
       const [x, y, z] = pyramid[built.length - 1];
       return [
-        ...built.map((k) => [smallPack, 3.7 + pyramid[k][0], pyramid[k][1], 4 + pyramid[k][2]]),
-        [ribbon, 3.7 + x, y + 0.34, 4 + z],
-        [card, 2.65, 0.03, 4.3],
+        ...built.map((k) => [smallPack, ...above(SPOTS.pyramid, ...pyramid[k])]),
+        [ribbon, ...above(SPOTS.pyramid, x, y + 0.34, z)],
+        [card, ...above(SPOTS.pyramid, -1.05, 0.03, 0.3)],
       ];
     },
   };

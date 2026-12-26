@@ -9,8 +9,6 @@ import {
   CARD,
   COAT,
   CRIMP,
-  FROST,
-  GLASS,
   GLOVE,
   GOWN,
   GREEN,
@@ -38,20 +36,13 @@ import {
 } from "./colors.js";
 import { createMeshBuilder } from "./mesh.js";
 import { buildClues } from "./clues.js";
-import { DOOR_SILL, GOODS, LANE, PARKING } from "./dock.js";
-import { storePick } from "./loads.js";
+import { DARK_INOX, FREE, REJECTED, TESTED, drawScenery } from "./scenery.js";
+import { PARKS } from "./dock.js";
 import { PER_DAY, ROAD_DAYS } from "./setup.js";
-import { OUTFEED, ROBOT, slot } from "./motion.js";
+import { ROBOT, slot } from "./motion.js";
+import { BAY, LEVEL, PARKING, RACK, RACK_Z, SMALL_TANK } from "./places.js";
 
 const ROAD = 0xa6c2c8;
-const YARD = 0xc7d8d9;
-/** Where the two purification columns stand, and between which heights their resin is. */
-export const COLUMNS = [
-  { x: -5.32, z: 0.42 },
-  { x: -4.72, z: 0.42 },
-];
-export const COLUMN_FOOT = 0.65;
-export const COLUMN_TOP = 1.95;
 /** The order boards lean back a little; their middle is at this height. */
 export const BOARD = { y: 0.62, tilt: -0.45 };
 
@@ -133,23 +124,6 @@ export function buildPlant() {
       }
     });
   }
-  function railing(x, y, z, length, height = 0.61, color = YELLOW) {
-    for (let k = 0; k <= Math.ceil(length / 1.1); k++) {
-      const postX = x + (k * length) / Math.ceil(length / 1.1);
-      box(postX, y + 0.05, z, 0.118, 0.1, 0.118, SLATE);
-      rod(postX, y, z, 0, height, 0, 0.033, color);
-    }
-    for (const level of [0.47, 1]) {
-      pipe(
-        [
-          [x, y + level * height, z],
-          [x + length, y + level * height, z],
-        ],
-        0.032,
-        color,
-      );
-    }
-  }
   /** A pack of vials, standing on y = 0: a white box with a band and a cross. */
   function carton(w, h, d, color) {
     box(0, h / 2, 0, w, h, d, BOX, 0.025);
@@ -202,13 +176,6 @@ export function buildPlant() {
     cylinder(x, 0.49, z, 0.086, 0.14, INK);
     ball(x, 0.69, z, 0.084, YELLOW, 0.048);
   }
-  function stackLight(x, y, z) {
-    cylinder(x, y + 0.18, z, 0.035, 0.36, INK);
-    for (let k = 0; k < 3; k++) {
-      cylinder(x, y + 0.35 + k * 0.09, z, 0.066, 0.087, [GREEN, YELLOW, RED][k]);
-    }
-    cylinder(x, y + 0.59, z, 0.067, 0.044, INK);
-  }
   function controlPanel(x, y, z, w = 0.52) {
     box(x, y, z, w, 0.53, 0.145, WHITE, 0.032);
     box(x, y + 0.068, z + 0.074, w * 0.8, 0.25, 0.033, INK, 0.015);
@@ -251,382 +218,12 @@ export function buildPlant() {
       box(x, 0.042, z + (side * d) / 2, w, 0.01, 0.045, WHITE);
     }
   }
-  /** What a plant with a dock has more: the dock behind the bay, the gate, the yard, bought goods. */
-  function dockSide() {
-    const [west, east] = [LANE - 2.2, LANE + 2.2];
-    slab(west, east + 0.45, DOOR_SILL, -4.9);
-    slab(8.4, 11.6, -5.3, -0.7);
-    box(5.95, 0.024, -3.45, 4.78, 0.032, 2.75, ROAD); // over the edge of the old floor
-    box(8.6, 0.024, -3, 0.9, 0.032, 1.5, ROAD);
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 9; k++) {
-        box(LANE + side * 0.66, 0.042, -3.75 - k * 0.7, 0.05, 0.01, 0.4, WHITE); // the lane to the gate
-      }
-    }
-    // The gate, open to the yard.
-    for (const side of [-1, 1]) {
-      box(LANE + side * 1.16, 1.4, DOOR_SILL + 0.1, 0.17, 2.8, 0.2, SLATE, 0.03);
-      box(LANE + side * 1.16, 0.42, DOOR_SILL + 0.12, 0.23, 0.84, 0.25, YELLOW, 0.03);
-      box(LANE + side * 0.8, 0.3, DOOR_SILL - 0.02, 0.3, 0.32, 0.12, INK, 0.03);
-    }
-    box(LANE, 2.9, DOOR_SILL + 0.1, 2.62, 0.32, 0.26, GREEN, 0.05);
-    // The yard: places for three trucks behind the wall, and the road.
-    for (const [x0, x1, z0, z1] of [
-      [-4.6, west, -20.5, -5.04],
-      [west, 8.9, -20.5, DOOR_SILL - 0.05],
-      [8.9, 27, -20.5, -14.2],
-    ]) {
-      box((x0 + x1) / 2, -0.17, (z0 + z1) / 2, x1 - x0, 0.36, z1 - z0, FROST);
-      box((x0 + x1) / 2, 0.015, (z0 + z1) / 2, x1 - x0 - 0.05, 0.02, z1 - z0 - 0.05, YARD);
-    }
-    for (let k = 0; k < 4; k++) {
-      box(4.15 - 2.5 * k - (k ? 0 : 0.75), 0.03, -8.7, 0.06, 0.012, 5, WHITE);
-    }
-    for (let k = 0; k < 12; k++) {
-      box(-3.4 + 2.6 * k, 0.03, -17.35, 1.2, 0.012, 0.06, WHITE);
-    }
-    for (const [m, x, z] of [3, 5, 9, 10].map((m) => [m, GOODS[m].x, GOODS[m].z])) {
-      mesh.tag(storePick(m));
-      box(x, 0.026, z, 1.24, 0.03, 1.4, { 3: PEACH, 5: BOARD_BLUE, 9: 0xfbec7a, 10: BOARD_BLUE }[m]);
-      outline(x, z, 1.28, 1.44);
-    }
-    mesh.tag(20);
-    bollard(11.36, -5.05);
-    bollard(11.36, -0.95);
-    bollard(8.35, -5.5);
-  }
-  /** Everything that never moves. With `site`, the dock, the yard and the place for goods that came. */
+  /** Everything that never moves, see scenery.js. */
   function scenery(site) {
     mesh = createMeshBuilder();
-    box(0, -0.38, 0, 16.9, 0.38, 9.86, 0xaac7c7, 0.16);
-    box(0, -0.19, 0, 17, 0.39, 10, WHITE, 0.15);
-    box(0, -0.03, 0, 16.87, 0.072, 9.87, 0xe2ece9, 0.036);
-    for (let gridX = -8; gridX <= 8; gridX++) {
-      box(gridX, 0.008, 0, 0.014, 0.006, 9.74, 0xc3d6d4);
-    }
-    for (let gridZ = -4; gridZ <= 4; gridZ++) {
-      box(0, 0.008, gridZ, 16.76, 0.006, 0.014, 0xc3d6d4);
-    }
-    for (const [x, z, w, d, color] of [
-      [-5.01, 0.17, 5.67, 5.81, 0xc1e0d8],
-      [0.08, 0.54, 3.98, 4.7, 0xc9dfe4],
-      [5.16, 0.6, 5.6, 4.55, 0xe3e6e2],
-    ]) {
-      box(x, 0.017, z, w, 0.013, d, color);
-      for (const side of [-1, 1]) {
-        box(x, 0.028, z + (d * 0.5 - 0.07) * side, w - 0.1, 0.012, 0.05, WHITE);
-        box(x + (w * 0.5 - 0.07) * side, 0.028, z, 0.052, 0.012, d - 0.1, WHITE);
-      }
-    }
-    for (const z of [3.23, 4.47, -2.16]) {
-      for (let k = 0; k < 21; k++) {
-        box(-7.65 + 0.76 * k, 0.029, z, 0.44, 0.01, 0.055, WHITE);
-      }
-    }
-    for (const side of [-1, 1]) {
-      for (let k = 0; k < 7; k++) {
-        box(side * 5.7 + k * 0.22 - 0.65, 0.035, 3.84, 0.12, 0.02, 0.84, WHITE);
-      }
-    }
-    box(-2.37, 1.02, -4.76, 11.8, 2.1, 0.24, FROST, 0.055);
-    for (let k = 0; k < 6; k++) {
-      const x = -7.19 + k * 1.917;
-      box(x, 1.55, -4.619, 1.78, 0.78, 0.062, WHITE);
-      box(x, 1.55, -4.578, 1.64, 0.639, 0.044, GLASS);
-      for (const offset of [-0.42, 0.42]) {
-        box(x + offset, 1.55, -4.539, 0.038, 0.64, 0.04, PALE);
-      }
-      box(x - 0.614, 1.57, -4.549, 0.095, 0.57, 0.014, 0xb1d6e0, 0, 0, 0, -0.4);
-    }
-    box(-2.37, 2.12, -4.76, 11.89, 0.135, 0.35, WHITE, 0.042);
-    for (let k = 0; k < 7; k++) {
-      box(-8.16 + k * 1.92, 1.07, -4.56, 0.135, 2.13, 0.185, WHITE);
-    }
-    mesh.tag(10);
-    for (let k = 0; k <= 3; k++) {
-      box(-2.55 + k * 1.74, 1.37, -4.26, 0.105, 2.73, 0.11, SLATE);
-      box(-2.55 + k * 1.74, 1.37, -2.91, 0.105, 2.73, 0.11, SLATE);
-    }
-    for (const level of [0.09, 1.31]) {
-      box(0.06, level, -3.59, 5.33, 0.102, 1.52, STEEL);
-      box(0.06, level, -2.836, 5.33, 0.128, 0.09, ORANGE);
-      for (let k = 0; k < 3; k++) {
-        pallet(-1.68 + 1.74 * k, level + 0.062, -3.61);
-      }
-    }
-    mesh.tag(1);
-    box(-5.23, 0.23, -0.52, 4.72, 0.4, 3.76, SLATE, 0.1);
-    box(-5.23, 0.446, -0.52, 4.89, 0.11, 3.89, PALE, 0.044);
-    for (let k = 0; k < 4; k++) {
-      box(-4.05, 0.059 + k * 0.11, 1.988 - k * 0.166, 1.49, 0.114, 0.27, STEEL, 0.018);
-    }
-    for (const x of [-4.82, -3.28]) {
-      pipe(
-        [
-          [x, 0, 2.12],
-          [x, 0.58, 2.12],
-          [x, 0.999, 2.12],
-        ],
-        0.034,
-        YELLOW,
-      );
-      rod(x, 0.963, 2.12, 0, 0, -0.83, 0.031, YELLOW);
-    }
-    function tank(x, z, radius, height, color) {
-      for (const side of [-1, 1]) {
-        for (const end of [-1, 1]) {
-          cylinder(x + side * radius * 0.57, 0.71, z + end * radius * 0.57, 0.08, 0.42, SLATE);
-        }
-      }
-      cylinder(x, 0.5 + 0.42, z, radius * 0.64, 0.32, STEEL, 0, 0, radius, 32);
-      cylinder(
-        x,
-        0.5 + 0.58 + height * 0.5,
-        z,
-        radius,
-        height,
-        height > 1 ? 0xc1ddd9 : WHITE,
-        0,
-        0,
-        radius,
-        40,
-      );
-      if (height < 1) {
-        cylinder(
-          x,
-          0.5 + 0.59 + height * 0.47,
-          z,
-          radius + 0.012,
-          height * 0.48,
-          color,
-          0,
-          0,
-          radius + 0.012,
-          40,
-        );
-      } else {
-        for (const at of [0.07, 0.94]) {
-          cylinder(x, 0.5 + 0.59 + height * at, z, radius + 0.025, 0.115, WHITE, 0, 0, radius + 0.025, 40);
-        }
-      }
-      for (const at of [0, 0.975]) {
-        cylinder(x, 0.5 + 0.612 + height * at, z, radius + 0.024, 0.081, STEEL, 0, 0, radius + 0.024, 40);
-      }
-      ball(x, 0.5 + height + 0.626, z, radius, PALE, 0.29, radius);
-      cylinder(x, 0.5 + height + 0.93, z, 0.31, 0.069, STEEL);
-      cylinder(x, 0.5 + height + 1.025, z, 0.194, 0.14, SLATE);
-      cylinder(x, 0.5 + height + 1.15, z, 0.169, 0.17, color);
-      box(x, 0.5 + height * 0.55 + 0.57, z + radius, 0.24, height * 0.69, 0.086, SLATE, 0.026);
-      box(x, 0.5 + height * 0.55 + 0.57, z + radius + 0.05, 0.14, height * 0.61, 0.026, WHITE);
-      if (height < 1) {
-        box(x, 0.5 + height * 0.48 + 0.57, z + radius + 0.07, 0.11, height * 0.42, 0.015, ORANGE);
-      }
-      for (let k = -2; k <= 2; k++) {
-        box(x + 0.054, 0.5 + height * 0.55 + 0.57 + k * 0.158, z + radius + 0.088, 0.045, 0.02, 0.013, INK);
-      }
-      cylinder(x + 0.42, 0.5 + height * 0.78 + 0.6, z + radius * 0.93, 0.129, 0.125, INK, PI / 2);
-      cylinder(x + 0.42, 0.5 + height * 0.78 + 0.6, z + radius * 0.93 + 0.074, 0.107, 0.041, WHITE, PI / 2);
-      box(
-        x + 0.43,
-        0.5 + height * 0.78 + 0.621,
-        z + radius * 0.93 + 0.1,
-        0.013,
-        0.104,
-        0.018,
-        INK,
-        0,
-        0,
-        0,
-        -0.7,
-      );
-    }
-    /** A purification column: resin between two steel plates, held by four rods. */
-    function column({ x, z }) {
-      cylinder(x, 0.54, z, 0.27, 0.08, SLATE);
-      cylinder(x, 0.62, z, 0.24, 0.07, STEEL);
-      cylinder(x, (COLUMN_FOOT + COLUMN_TOP) / 2, z, 0.175, COLUMN_TOP - COLUMN_FOOT, 0xeef3ee);
-      cylinder(x, COLUMN_TOP, z, 0.24, 0.07, STEEL);
-      cylinder(x, COLUMN_TOP + 0.06, z, 0.09, 0.07, SLATE);
-      for (const side of [-1, 1]) {
-        for (const end of [-1, 1]) {
-          rod(x + side * 0.15, COLUMN_FOOT, z + end * 0.15, 0, COLUMN_TOP - COLUMN_FOOT, 0, 0.018, SLATE);
-        }
-      }
-    }
-    for (const [x, height, color] of [
-      [-6.38, 1.84, MINT],
-      [-4.12, 1.84, MINT],
-    ]) {
-      tank(x, -0.95, 0.927, height, color);
-    }
-    tank(-6.34, 0.88, 0.697, 0.991, STEEL);
-    column(COLUMNS[0]);
-    column(COLUMNS[1]);
-    pipe(
-      [COLUMNS[0], COLUMNS[1]].flatMap(({ x, z }, k) => {
-        const top = [x, COLUMN_TOP + 0.22, z];
-        return k ? [top, [x, COLUMN_TOP, z]] : [[x, COLUMN_TOP, z], top];
-      }),
-      0.045,
-      SLATE,
-    );
-    railing(-7.6, 0.53, 1.52, 2.56, 0.59);
-    railing(-7.46, 0.51, -2.22, 4.51, 0.61);
-    pipe(
-      [
-        [-6.38, 3.16, -1.34],
-        [-6.38, 3.76, -1.34],
-        [-4.12, 3.76, -1.34],
-        [-4.12, 3.19, -1.34],
-      ],
-      0.079,
-      SLATE,
-    );
-    pipe(
-      [
-        [-6.98, 2.31, 0.87],
-        [-6.98, 2.66, 0.87],
-        [-6.98, 2.66, -0.42],
-      ],
-      0.09,
-      GREEN,
-    );
-    pipe(
-      [
-        [-3.38, 1.51, -0.89],
-        [-2.52, 1.51, -0.89],
-        [-2.52, 2.94, -0.89],
-        [-0.65, 2.94, -0.89],
-        [-0.65, 2.94, 0.27],
-        [-0.65, 2.5, 0.27],
-      ],
-      0.105,
-      GREEN,
-    );
-    pipe(
-      [
-        [-4.12, 1.21, -0.16],
-        [-4.12, 1.21, 0.69],
-        [-2.23, 1.21, 0.69],
-        [-2.23, 0.34, 0.69],
-        [-1.42, 0.34, 0.69],
-      ],
-      0.098,
-      ORANGE,
-    );
-    for (let k = 0; k < 5; k++) {
-      box(-2.65, 0.43 + k * 0.375, -0.863, 0.33, 0.045, 0.31, SLATE);
-    }
-    controlPanel(-5.02, 1.15, 1.54);
-    function conveyor(x, z, length) {
-      box(x, 0.648, z, length, 0.21, 0.92, SLATE, 0.056);
-      box(x, 0.769, z, length - 0.04, 0.065, 0.855, INK, 0.021);
-      for (let at = 0.1; at < length; at += 0.17) {
-        cylinder(x - length * 0.5 + at, 0.817, z, 0.063, 0.804, STEEL, PI / 2, 0, 0.063, 10);
-      }
-      for (const side of [-1, 1]) {
-        for (let at = 0.18; at < length; at += 1.05) {
-          box(x - length * 0.5 + at, 0.362, z + side * 0.343, 0.104, 0.72, 0.125, SLATE);
-          box(x - length * 0.5 + at, 0.079, z + side * 0.343, 0.193, 0.094, 0.216, INK);
-          box(x - length * 0.5 + at, 0.904, z + side * 0.461, 0.051, 0.365, 0.061, STEEL);
-        }
-        box(x, 0.752, z + side * 0.452, length, 0.132, 0.071, WHITE);
-        box(x, 1.049, z + side * 0.45, length, 0.061, 0.045, PALE);
-      }
-    }
-    mesh.tag(2);
-    conveyor(1.035, 1.31, 6.7);
-    mesh.tag(3);
-    conveyor(5.89, 1.31, 3.71);
-    mesh.tag(2);
-    box(-0.49, 0.487, 0.311, 2.325, 0.92, 1.682, WHITE, 0.09);
-    box(-0.49, 0.984, 0.287, 2.325, 0.149, 1.74, SLATE, 0.053);
-    box(-0.49, 1.639, 0.121, 2.13, 1.4, 0.639, STEEL_BLUE, 0.09);
-    for (const x of [-1.559, 0.577]) {
-      for (const z of [-0.386, 1.937]) {
-        box(x, 1.194, z, 0.154, 2.272, 0.174, PALE, 0.042);
-        box(x, 0.523, z, 0.223, 0.907, 0.231, MINT, 0.038);
-      }
-    }
-    for (let k = 0; k < 5; k++) {
-      const x = -1.24 + 0.38 * k;
-      box(x, 1.95, 0.858, 0.198, 0.145, 1.019, FROST, 0.021);
-      cylinder(x, 1.848, 1.31, 0.106, 0.363, GREEN);
-      cylinder(x, 1.57, 1.31, 0.03, 0.26, STEEL);
-    }
-    box(-0.491, 2.3, 0.784, 2.49, 0.412, 2.57, 0xe4eff3, 0.109);
-    box(-0.491, 2.2, 0.784, 2.51, 0.11, 2.59, GREEN, 0.05);
-    box(-0.491, 2.536, 0.784, 2.43, 0.101, 2.501, WHITE, 0.041);
-    box(-0.491, 2.277, 2.064, 1.27, 0.063, 0.026, WHITE);
-    cylinder(-0.07, 2.657, 0.477, 0.523, 0.184, SLATE);
-    cylinder(-0.07, 2.791, 0.477, 0.445, 0.13, PALE);
-    for (let k = 0; k < 6; k++) {
-      box(-0.995, 2.596, 0.327 + 0.156 * k, 0.409, 0.022, 0.061, SLATE);
-    }
-    box(-0.491, 0.391, 1.952, 2.15, 0.709, 0.178, WHITE, 0.044);
-    for (const x of [-0.985, -0.012]) {
-      box(x, 0.409, 2.042, 0.912, 0.531, 0.04, FROST, 0.019);
-    }
-    controlPanel(0.639, 1.433, 2.073, 0.571);
-    mesh.tag(11);
-    for (const x of [1.32, 2.77, 4.22]) {
-      pallet(x, 0.04, -0.73);
-    }
-    mesh.tag(3);
-    box(4.128, 0.391, 1.29, 1.84, 0.76, 1.408, PALE, 0.058);
-    box(4.127, 1.268, 0.712, 1.81, 1.115, 0.273, STEEL_BLUE, 0.05);
-    for (const x of [3.382, 4.874]) {
-      box(x, 1.108, 1.872, 0.163, 1.721, 0.162, WHITE, 0.04);
-      box(x, 0.602, 1.872, 0.17, 0.821, 0.173, GLASS, 0.04);
-    }
-    box(4.125, 1.983, 1.299, 1.951, 0.415, 1.684, 0xd3e6f0, 0.118);
-    box(4.125, 1.89, 1.299, 1.965, 0.11, 1.698, WASH_BLUE, 0.05);
-    box(4.125, 2.21, 1.299, 1.78, 0.108, 1.409, WHITE, 0.044);
-    for (let k = 0; k < 5; k++) {
-      box(4.371 + k * 0.091, 2.266, 1.28, 0.046, 0.023, 0.765, SLATE);
-    }
-    box(4.12, 0.411, 2.005, 1.334, 0.524, 0.071, FROST, 0.03);
-    controlPanel(3.76, 1.28, 1.981);
-    cylinder(5.65, 0.33, -0.148, 0.571, 0.639, WHITE);
-    cylinder(5.65, 0.721, -0.148, 0.49, 0.156, INK);
-    cylinder(5.65, 0.91, -0.148, 0.382, 0.314, YELLOW);
-    railing(5.15, 0.04, 2.371, 2.638, 0.618);
-    mesh.tag(10);
-    pallet(OUTFEED.x, 0.04, OUTFEED.z);
-    mesh.tag(20);
-    if (site) {
-      dockSide();
-    } else {
-      box(5.71, 0.022, -3.339, 5.244, 0.031, 2.569, ROAD);
-      for (const z of [-4.559, -2.146]) {
-        box(5.75, 0.057, z, 5.04, 0.02, 0.063, WHITE);
-      }
-      // The road outside, level with the wheels. It is not part of what the camera fits to the screen.
-      box(15.02, -0.15, -3.339, 13, 0.36, 2.72, STEEL, 0.05);
-      box(15.02, 0.025, -3.339, 12.96, 0.03, 2.569, ROAD);
-      for (const z of [-4.559, -2.146]) {
-        box(15.02, 0.043, z, 12.9, 0.01, 0.063, WHITE);
-      }
-    }
-    mesh.tag(0);
-    railing(-2.841, 0.018, 3.12, 1.58);
-    railing(-4.79, 0.018, 4.671, 4.023);
-    for (const x of [-7.87, -5.551, 5.31, 7.877]) {
-      bollard(x, 3.2);
-    }
-    if (!site) {
-      bollard(2.95, -2.62); // clear of the forklift's aisle
-      bollard(7.842, -2.62);
-    }
-    tree(-7.614, 3.939, 0.553);
-    tree(-6.41, 4.004, 0.429);
-    tree(7.716, 3.981, 0.523);
-    if (!site) {
-      mesh.tag(15);
-      pallet(-7.089, 0.046, 2.392);
-    }
-    mesh.tag(14);
-    pallet(-1.6, 0.04, -1.304);
+    const tag = (number) => mesh.tag(number);
+    const kit = { tag, box, cylinder, ball, rod, pipe, pallet, slab, outline, tree, bollard, controlPanel };
+    drawScenery(kit, site);
     return mesh.finish();
   }
   const main = scenery(false);
@@ -646,16 +243,26 @@ export function buildPlant() {
     cylinder(x, y, z, radius, 0.06, CRIMP, 0, 0, radius, 12);
     cylinder(x, y + 0.05, z, radius * 0.96, 0.045, color, 0, 0, radius * 0.9, 12);
   };
-  const vialOf = (color, liquid) =>
+  /**
+   * A filled vial on the line: before the capper it has only its stopper, after it a ring and a cap in the colour
+   * of its medicine. Its label comes with the carton. `level` is how high the liquid stands.
+   */
+  const vialOf = (color, liquid, isCapped, level = 0.2) =>
     part(() => {
       glassware();
-      cylinder(0, 0.105, 0, 0.123, 0.2, liquid, 0, 0, 0.123, 14);
-      cylinder(0, 0.15, 0, 0.126, 0.13, WHITE, 0, 0, 0.126, 14);
-      cylinder(0, 0.105, 0, 0.128, 0.04, color, 0, 0, 0.128, 14);
-      seal(0, 0.43, 0, 0.085, color);
+      cylinder(0, 0.005 + level / 2, 0, 0.123, level, liquid, 0, 0, 0.123, 14);
+      if (level > 0.28) {
+        cylinder(0, 0.33, 0, 0.123, 0.06, liquid, 0, 0, 0.069, 14);
+      }
+      if (isCapped) {
+        seal(0, 0.43, 0, 0.085, color);
+      } else {
+        cylinder(0, 0.43, 0, 0.075, 0.05, SLATE, 0, 0, 0.075, 12);
+      }
     });
-  const vial = vialOf(ANTIBIOTIC, BULK);
-  const vitaminVial = vialOf(VITAMIN, 0xfbec7a);
+  const bothVials = (...looks) =>
+    [false, true].map((isCapped) => vialOf(looks[0], looks[1], isCapped, looks[2]));
+  const [vial, vitaminVial] = [bothVials(ANTIBIOTIC, BULK), bothVials(VITAMIN, 0xfbec7a)];
   const pack = part(() => carton(0.677, 0.538, 0.649, ANTIBIOTIC));
   const vitaminPack = part(() => carton(0.47, 0.538, 0.649, VITAMIN)); // four vials instead of six
   const drawTruck = (cab, sign) => {
@@ -686,8 +293,6 @@ export function buildPlant() {
     box(2.365, 1.095, 0, 0.11, 0.232, 0.73, INK, 0.024);
     box(2.357, 0.656, 0, 0.181, 0.18, 1.809, PALE, 0.028);
   };
-  const truck = part(() => mesh.group(5.607, 0.04, -3.375, 0, () => drawTruck(GREEN, GREEN)));
-  // ---- Only with a dock ----
   const made = new Map();
   /** A model that is built when it is needed first. */
   const once = (key, draw) => made.get(key) ?? made.set(key, part(draw)).get(key);
@@ -768,8 +373,8 @@ export function buildPlant() {
       box(-0.035, -0.085, 0.02, 0.07, 0.2, 0.012, INK, 0, 0, 0, -0.45);
     }),
     parking: once("parking", () => {
-      slab(11.4, 13, -4, 3);
-      for (const z of [-1.2, 0.5, 2.2]) {
+      slab(PARKING - 2.1, PARKING + 0.8, PARKS[0] - 2.9, PARKS.at(-1) + 0.9);
+      for (const z of PARKS) {
         outline(PARKING, z, 1.2, 1.5);
       }
     }),
@@ -890,19 +495,45 @@ export function buildPlant() {
       }
     }),
   };
-  /** One more level of the pack rack, standing on the one below. */
+  /** One more level of the rack for packs, standing on the one below. Its floor is at y = 0. */
   const rackLevel = part(() => {
-    for (let k = 0; k <= 3; k++) {
-      for (const z of [-4.26, -2.91]) {
-        box(-2.55 + k * 1.74, 0.55, z, 0.105, 1.24, 0.11, SLATE);
+    const [left, long] = [RACK.packs.at(-1) - BAY / 2, RACK.packs.length * BAY];
+    for (let k = 0; k <= RACK.packs.length; k++) {
+      for (const z of [-0.68, 0.68]) {
+        box(left + k * BAY, LEVEL / 2 - 0.04, RACK_Z + z, 0.08, LEVEL, 0.09, SLATE);
       }
     }
-    box(0.06, 0, -3.59, 5.33, 0.102, 1.52, STEEL);
-    box(0.06, 0, -2.836, 5.33, 0.128, 0.09, ORANGE);
-    for (let k = 0; k < 3; k++) {
-      pallet(-1.68 + 1.74 * k, 0.062, -3.61);
+    box(left + long / 2, -0.04, RACK_Z, long, 0.07, 1.36, DARK_INOX);
+    box(left + long / 2, -0.04, RACK_Z + 0.72, long, 0.13, 0.05, FREE);
+    for (const x of RACK.packs) {
+      pallet(x, 0, RACK_Z);
     }
   });
+  /** What the plate at a store or a vessel says about its goods. */
+  const statusCards = Object.fromEntries(
+    Object.entries({ test: TESTED, free: FREE, rejected: REJECTED }).map(([status, color]) => [
+      status,
+      part(() => {
+        box(0, 0, 0, 0.34, 0.3, 0.025, WHITE);
+        box(0, 0.045, 0.014, 0.31, 0.17, 0.012, color);
+        for (const k of [0, 1]) {
+          box(-0.035 * k, -0.075 - 0.04 * k, 0.014, 0.24 - 0.07 * k, 0.018, 0.01, SLATE);
+        }
+        if (status === "test") {
+          for (const x of [-0.035, 0.035]) {
+            box(x, 0.045, 0.022, 0.03, 0.1, 0.01, INK); // a pause sign
+          }
+        } else {
+          for (const turn of status === "free" ? [0.75] : [0.75, -0.75]) {
+            box(status === "free" ? 0.015 : 0, 0.045, 0.022, 0.03, 0.13, 0.01, WHITE, 0, 0, 0, -turn);
+          }
+          if (status === "free") {
+            box(-0.05, 0.02, 0.022, 0.03, 0.06, 0.01, WHITE, 0, 0, 0, 0.75); // a tick
+          }
+        }
+      }),
+    ]),
+  );
   const lift = part(() => {
     box(-0.075, 0.366, 0, 1.298, 0.422, 0.863, YELLOW, 0.074);
     box(-0.533, 0.615, 0, 0.456, 0.356, 0.823, ORANGE, 0.075);
@@ -1011,37 +642,22 @@ export function buildPlant() {
       ],
     ),
   );
-  const bulkOf = (color) =>
-    part(() => {
-      cylinder(0, 0.5, 0, 0.941, 1, color, 0, 0, 0.941, 40);
-    });
-  const bulk = bulkOf(BULK);
-  const bulkWait = bulkOf(BULK_WAITS); // in test or on hold
   // The medicine on its way down a column.
   const [bulkBand, vitaminBand] = [BULK, VITAMIN].map((color) =>
     part(() => cylinder(0, 0, 0, 0.18, 0.16, color)),
   );
-  // With both medicines the small tank in front holds the vitamin; its band becomes a window.
-  const smallTank = part(() => {
-    cylinder(0, 0.5, 0, 0.711, 1, 0xc1ddd9, 0, 0, 0.711, 40);
-    box(0, 0.5, 0.774, 0.13, 0.9, 0.02, WHITE);
-  });
-  const vitaminBulkOf = (color, window) =>
-    part(() => {
-      cylinder(0, 0.5, 0, 0.717, 1, color, 0, 0, 0.717, 40);
-      box(0, 0.5, 0.788, 0.09, 0.9, 0.02, window);
-    });
-  const vitaminBulk = vitaminBulkOf(VITAMIN, 0xd9b800);
-  const vitaminBulkWait = vitaminBulkOf(VITAMIN_WAITS, 0xe9dd9a);
-  const gaugeOf = (color) => part(() => box(0, 0.5, 0, 0.125, 1, 0.024, color));
-  const gauge = gaugeOf(0xef791d);
-  const gaugeWait = gaugeOf(0xf7c391);
-  /** Hangs in front of a tank with bulk that nobody may use yet: a pause sign on yellow. */
-  const waitPlate = part(() => {
-    box(0, 0, 0, 0.36, 0.36, 0.03, YELLOW, 0.014);
-    for (const x of [-0.065, 0.065]) {
-      box(x, 0, 0.018, 0.055, 0.19, 0.012, INK);
-    }
+  /** What the window of a vessel shows: one metre of the medicine, free or still in its test. */
+  const gaugeOf = (color) => part(() => box(0, 0.5, 0, 0.46, 1, 0.024, color));
+  const [gauge, gaugeWait, vitaminGauge, vitaminGaugeWait] = [
+    0xf59a25,
+    BULK_WAITS,
+    VITAMIN,
+    VITAMIN_WAITS,
+  ].map(gaugeOf);
+  /** With both medicines the small vessel holds the vitamin: a band in its colour. */
+  const vitaminBadge = part(() => {
+    const { radius, high } = SMALL_TANK;
+    cylinder(0, 0.62 + 0.985 * high, 0, radius + 0.02, 0.07, VITAMIN, 0, 0, radius + 0.02, 40);
   });
   /** Six filled vials in a tray; their caps look out of it. */
   function tray(color) {
@@ -1059,8 +675,6 @@ export function buildPlant() {
   const vitaminTray = part(() => tray(VITAMIN));
   const cases = part(() => carton(0.63, 0.52, 0.57, ANTIBIOTIC));
   const vitaminCases = part(() => carton(0.5, 0.52, 0.57, VITAMIN));
-  const drumObj = part(() => drum(0, 0, 0, PEACH));
-  const vitaminDrum = part(() => drum(0, 0, 0, VITAMIN));
   /** Folding boxes that lie flat, in two straps. */
   function flatCartons(height, strap) {
     box(0, height / 2, 0, 1.23, height, 1.09, BOX, 0.02);
@@ -1068,14 +682,11 @@ export function buildPlant() {
       box(x, height / 2, 0, 0.07, height + 0.015, 1.106, strap);
     }
   }
-  const cartons = part(() => flatCartons(0.163, ANTIBIOTIC));
-  const vitaminCartons = part(() => flatCartons(0.163, VITAMIN));
   /** Empty vials, wrapped and sterile. */
   function trays(height) {
     box(0, height / 2, 0, 1.32, height, 1.12, VIAL_GLASS, 0.05);
     box(0, height * 0.72, 0, 1.345, 0.06, 1.135, WHITE);
   }
-  const empties = part(() => trays(0.483));
   const beacons = [GREEN, RED, YELLOW, SLATE, WASH_BLUE].map((color) =>
     part(() => {
       cylinder(0, 0.153, 0, 0.041, 0.302, INK);
@@ -1133,17 +744,11 @@ export function buildPlant() {
   };
   const empty = part(glassware);
   let clues;
-  /** A vial that got more than it should. */
-  const fullVial = () =>
-    once("fullVial", () => {
-      glassware();
-      cylinder(0, 0.15, 0, 0.123, 0.29, BULK, 0, 0, 0.123, 14);
-      cylinder(0, 0.15, 0, 0.126, 0.13, WHITE, 0, 0, 0.126, 14);
-      cylinder(0, 0.33, 0, 0.123, 0.06, BULK, 0, 0, 0.069, 14);
-      seal(0, 0.43, 0, 0.085, ANTIBIOTIC);
-    });
+  let full;
+  /** Vials that got more than they should. */
+  const fullVial = () => (full ??= bothVials(ANTIBIOTIC, BULK, 0.29));
   const motor = part(() => {
-    box(0, 0, 0, 0.115, 0.058, 0.072, YELLOW);
+    box(0, 0, 0, 0.26, 0.05, 0.05, YELLOW, 0.012);
   });
   return {
     main,
@@ -1157,14 +762,10 @@ export function buildPlant() {
     vitaminPack,
     vitaminTray,
     vitaminCases,
-    vitaminDrum,
-    vitaminCartons,
-    vitaminBulk,
-    smallTank,
+    vitaminBadge,
     empty,
     pack,
     motor,
-    truck,
     lift,
     forks,
     palletObj,
@@ -1178,19 +779,15 @@ export function buildPlant() {
     arms,
     leg,
     legs,
-    bulk,
-    bulkWait,
     bulkBand,
     vitaminBand,
-    vitaminBulkWait,
     gauge,
     gaugeWait,
-    waitPlate,
+    vitaminGauge,
+    vitaminGaugeWait,
+    statusCards,
     vialTray,
     cases,
-    drumObj,
-    cartons,
-    empties,
     beacons,
     washCart,
     ring,

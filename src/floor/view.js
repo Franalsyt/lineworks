@@ -15,18 +15,21 @@ import {
   motionAt,
   slot,
 } from "./motion.js";
-import { floorLoads, pickedStore, storePick } from "./loads.js";
+import { floorLoads, inTestAt, pickedStore, rejectedAt, storePick } from "./loads.js";
 import { BOARD_NAMES, boardsAt } from "./boards.js";
 import { nameOf } from "./names.js";
 import { LABEL_SPOTS, dockTexts, drawDock, drawLift, drawStanding } from "./dock-view.js";
-import { SITE_FIT } from "./camera.js";
+import { loadSize } from "./dock.js";
+import { PLANT_FIT, SITE_FIT } from "./camera.js";
 import { BULK, BULK_WAITS, VITAMIN, VITAMIN_WAITS, WASH_BLUE } from "./colors.js";
 import { CLUE_SPOTS } from "./clues.js";
-import { STORE_SPOTS, CUSTOMER_SPOT, arcs } from "./route.js";
+import { arcs } from "./route.js";
 import { createCalm } from "./calm.js";
 import { placeChips, placeLabels, stemOf } from "./labels.js";
 import { rackLevels, settingsOf, trayLayers } from "./setup.js";
-import { BOARD, COLUMNS, COLUMN_FOOT, COLUMN_TOP, buildPlant } from "./plant.js";
+import { BOARD, buildPlant } from "./plant.js";
+import * as P from "./places.js";
+import { BOARD_X, BOARD_Z, CUSTOMER_SPOT, STORE_SPOTS } from "./places.js";
 
 /**
  * Starts the best renderer that works: WebGPU, then WebGL, then the processor.
@@ -133,8 +136,6 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     }
     redraw();
   }
-  const BOARD_X = [-3.9, -1.95, 0, 1.95, 3.9];
-  const BOARD_Z = 3.75;
   const chips = BOARD_NAMES.map((name, board) => {
     const chip = document.createElement("button");
     chip.className = "boardchip";
@@ -438,13 +439,13 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     });
   }
   const anchors = [
-    [-6.38, 3.54, -0.95],
-    [-0.5, 2.7, 0.78],
-    [4.83, 2.58, 1.05],
+    [-7.4, 2.7, -1.15],
+    [P.MACHINES.filler, 2.2, P.LINE],
+    [P.MACHINES.packer + 0.3, 1.9, P.LINE],
     [BENCH.x, 1.6, BENCH.z],
   ];
   // Over the empty edge of the floor, right of the bench; with a dock, below the bought goods.
-  const besideOf = (line) => (line === 3 ? (config?.site ? [11.7, 0, 3.4] : [9.96, 0.84, 1.5]) : null);
+  const besideOf = (line) => (line === 3 ? (config?.site ? [13.6, 0, 3.4] : [11.2, 0.4, 2.2]) : null);
   const labels = anchors.map((_, line) => {
     const label = document.createElement("button");
     label.className = "tag";
@@ -566,7 +567,10 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     const other = !!config?.site !== !!run.config.site;
     config = run.config;
     if (other) {
-      renderer.setScenery(config.site ? models.site.scenery() : models.main, config.site ? SITE_FIT : null);
+      renderer.setScenery(
+        config.site ? models.site.scenery() : models.main,
+        config.site ? SITE_FIT : PLANT_FIT,
+      );
       goHome();
       stopGlide();
     }
@@ -802,11 +806,85 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
   /** What a tank shows as not free. */
   const waitsNow = (m) => (now.quarantine?.[m] ?? 0) + Math.min(now.stock[m], fading(m, performance.now()));
   const isVitamin = (unit) => MATERIALS[unit.j.m].medicine === "Vitamin";
-  /** Too much in a vial shows, if you look closely. */
-  const antibioticVial = (unit) => {
+  /** A filled vial at a place on the line. Too much in it shows, if you look closely. */
+  const filledVial = (unit, x) => {
     const dose = config.hidden?.doses?.find(({ m }) => m === 2);
-    return dose && now.t >= dose.from && dose.line === 1 && unit ? models.fullVial() : models.vial;
+    const isFull = dose && now.t >= dose.from && dose.line === 1;
+    const looks = isVitamin(unit) ? models.vitaminVial : isFull ? models.fullVial() : models.vial;
+    return looks[x < P.MACHINES.capper ? 0 : 1];
   };
+  /** What nobody may use: goods in their test in the yellow bays, and rejected vials in the red cage. */
+  function placeHeld(place, { t, stock }, mixed) {
+    const plate = (status, x, y, pick) => place(models.statusCards[status], x, y, P.RACK_Z + 0.78, pick);
+    const inTest = stock.map((_, m) => inTestAt(timeline, config, m, t));
+    let level = 0;
+    for (const m of [3, 4, 5, 9, 10].filter((one) => inTest[one])) {
+      const { loads, size } = floorLoads(m, mixed);
+      const [first, up] = [P.goodsSpot(m, 0), level * P.LEVEL];
+      const count = Math.min(loads, P.GOODS[m].wide * P.GOODS[m].deep, Math.ceil(inTest[m] / size - 1e-8));
+      if (m === 4) {
+        place(models.palletObj, P.RACK.arrived, P.RACK_FLOOR + up, P.RACK_Z, storePick(m));
+      }
+      for (let k = 0; k < count; k++) {
+        const { x, y, z } = P.goodsSpot(m, k);
+        place(
+          models.site.load(m),
+          P.RACK.arrived + x - P.GOODS[m].x,
+          y - first.y + P.GOODS[m].y + up,
+          z,
+          storePick(m),
+          1,
+          [P.GOODS[m].turn, 0, 0],
+        );
+      }
+      plate("test", P.RACK.arrived + 0.45, 0.55 + up, storePick(m));
+      level += 1;
+    }
+    /** Trays or cartons on a pallet, eight on each level. */
+    const pile = (model, x, from, count, y, pick) => {
+      for (let k = from; k < Math.min(16, from + count); k++) {
+        place(
+          model,
+          x + (k % 2 ? 0.337 : -0.337) * (x === P.RACK.rejected ? 0.72 : 1),
+          y + P.LEVEL * Math.floor(k / 8) + 0.535 * Math.floor((k % 8) / 4),
+          P.RACK_Z + (k % 4 > 1 ? 0.3 : -0.3),
+          pick,
+        );
+      }
+    };
+    let packs = 0;
+    for (const [m, model] of [
+      [0, models.cases],
+      [6, models.vitaminCases],
+      [1, models.vialTray],
+      [7, models.vitaminTray],
+    ]) {
+      const count = inTest[m] ? Math.ceil((24 * inTest[m]) / timeline.limit[m]) : 0;
+      pile(model, P.RACK.waiting, packs, count, P.ON_PALLET, storePick(m));
+      if (count) {
+        plate(
+          "test",
+          P.RACK.waiting + 0.45,
+          0.55 + P.LEVEL * Math.min(1, Math.floor(packs / 8)),
+          storePick(m),
+        );
+      }
+      packs += count;
+    }
+    let trays = 0;
+    for (const [m, model] of [
+      [1, models.vialTray],
+      [7, models.vitaminTray],
+    ]) {
+      // A tray stands for 20 rejected vials, as many as one case of the buffer.
+      const count = m < stock.length ? Math.ceil(rejectedAt(timeline, m, t) / 20) : 0;
+      pile(model, P.RACK.rejected, trays, Math.min(8 - trays, count), 0.23, storePick(m));
+      trays = Math.min(8, trays + count);
+    }
+    if (trays) {
+      plate("rejected", P.RACK.rejected - 0.2, 0.75, 11);
+    }
+  }
   const packOf = (m) => (m === 0 ? models.pack : models.vitaminPack);
   function drawMoving() {
     if (!now || hidden) {
@@ -826,7 +904,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     for (const { no } of motion.dock?.trucks ?? []) {
       picks.set(no, 99 + pickables.push({ board: 4, truck: no }));
     }
-    const dockScene = { motion, states: shownStates, config, picks, time: plant.t, stock: plant.stock };
+    const dockScene = { motion, states: shownStates, config, picks, time: plant.t };
     /** Shares of a store that are free and that are filled at all; the rest is in test or on hold. */
     const levels = (m) => {
       const waits = waitsNow(m);
@@ -845,7 +923,8 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
-      place(isVitamin(unit) ? models.vitaminVial : antibioticVial(unit), 0.2 + 3.19 * pos, 0.881, 1.31, unit);
+      const x = P.VIALS_FROM + (P.VIALS_TO - P.VIALS_FROM) * pos;
+      place(filledVial(unit, x), x, P.VIAL_Y, P.LINE, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
       const { x, y, z } =
@@ -856,21 +935,13 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     }
     if (stations[1].part && MATERIALS[stations[1].part.j.m].level === 1) {
       const unit = stations[1].part;
-      place(
-        stations[1].progress < 0.4 && stations[1].state === "Running"
-          ? models.empty
-          : isVitamin(unit)
-            ? models.vitaminVial
-            : antibioticVial(unit),
-        -1.62 + 1.55 * (stations[1].state === "Running" ? stations[1].progress : 1),
-        0.881,
-        1.31,
-        unit,
-      );
+      const progress = stations[1].state === "Running" ? stations[1].progress : 1;
+      const x = P.FILL_FROM + (P.FILL_TO - P.FILL_FROM) * progress;
+      place(progress < 0.4 ? models.empty : filledVial(unit, x), x, P.VIAL_Y, P.LINE, unit);
     }
     if (stations[2].part && MATERIALS[stations[2].part.j.m].finished) {
       const unit = stations[2].part;
-      place(isVitamin(unit) ? models.vitaminPack : models.pack, 3.964, 0.88, 1.304, unit);
+      place(isVitamin(unit) ? models.vitaminPack : models.pack, P.MACHINES.packer + 0.12, 0.8, P.LINE, unit);
     }
     if (stations[3]) {
       place(models.bench, BENCH.x, 0.02, BENCH.z, 4);
@@ -917,7 +988,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
             );
           }
         } else {
-          place(models.empties, at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
+          place(models.site.load(4), at.x, at.y, at.z, 20, 1, [lift.turn, 0, 0]);
         }
       }
     }
@@ -985,37 +1056,43 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
         place(models.ring, cart.x, 0.045, cart.z, line + 1);
       }
     });
-    for (const tank of [0, 1]) {
-      const x = [-6.38, -4.12][tank];
-      const fill = levels(2).map((level) => Math.max(0, Math.min(1, 2 * level - tank)));
-      placeFill(models.bulk, models.bulkWait, fill, x, 1.11, -0.95, 12, 1.767);
-      placeFill(models.gauge, models.gaugeWait, fill, x, 1.518, 0.053, 12, 1.12);
-      if (fill[1] > fill[0]) {
-        place(models.waitPlate, x + 0.47, 1.76, -0.09, 12, 1, [0.5, 0, 0]);
+    /** The window of a vessel and what its plate says; the agitator turns while a batch is made. */
+    const showVessel = (spot, [free, waiting], fill, pick, isMade) => {
+      const glass = P.windowOf(spot);
+      placeFill(free, waiting, fill, spot.x, glass.y, glass.z, pick, glass.high);
+      if (fill[1] > 0) {
+        const plate = models.statusCards[fill[1] > fill[0] ? "test" : "free"];
+        place(plate, spot.x + 0.52, glass.y + 0.7 * glass.high, glass.z - 0.09, pick, 1, [0.4, 0, 0]);
       }
-      const spin = stations[0].state === "Running" && !isVitamin(stations[0].part) ? stations[0].progress : 0;
-      place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 3.612, -0.945, 1);
-    }
+      const spin = stations[0].state === "Running" && isMade ? stations[0].progress : 0;
+      place(models.motor, spot.x, spot.high + 1.1, spot.z, 1, 1, [spin * 6.283 * 3, 0, 0]);
+    };
+    const making = stations[0].part;
+    P.TANKS.forEach((spot, tank) => {
+      const fill = levels(2).map((level) => Math.max(0, Math.min(1, 2 * level - tank)));
+      showVessel(spot, [models.gauge, models.gaugeWait], fill, 12, making && !isVitamin(making));
+    });
     const batch = stations[0].part;
     if (batch && ["Running", "Blocked", "Starved"].includes(stations[0].state)) {
       // The medicine moves down the first column during the first half of its batch, then down the second.
       const made = batch.index + (stations[0].state === "Running" ? stations[0].progress : 1) * batch.q;
       const way = Math.min(1.999, (2 * made) / batch.j.q);
-      const { x, z } = COLUMNS[Math.floor(way)];
-      const y = COLUMN_TOP - 0.12 - (COLUMN_TOP - COLUMN_FOOT - 0.24) * (way % 1);
+      const { x, z } = P.COLUMNS[Math.floor(way)];
+      const y = P.COLUMN_TOP - 0.12 - (P.COLUMN_TOP - P.COLUMN_FOOT - 0.24) * (way % 1);
       place(isVitamin(batch) ? models.vitaminBand : models.bulkBand, x, y, z, 1);
     }
     const mixed = plant.stock.length > 6;
     if (mixed) {
-      const [x, y, z] = [-6.34, 1.13, 0.88];
-      place(models.smallTank, x, y, z, storePick(8), 0.86);
+      const spot = P.SMALL_TANK;
       const fill = levels(8).map((level) => Math.min(1, level));
-      placeFill(models.vitaminBulk, models.vitaminBulkWait, fill, x, y, z, storePick(8), 0.86);
-      if (fill[1] > fill[0]) {
-        place(models.waitPlate, x + 0.36, y + 0.3, z + 0.67, storePick(8), 0.85, [0.5, 0, 0]);
-      }
-      const spin = stations[0].state === "Running" && isVitamin(stations[0].part) ? stations[0].progress : 0;
-      place(models.motor, x + Math.sin(spin * 6.283 * 3) * 0.125, 2.763, z + 0.005, 1);
+      place(models.vitaminBadge, spot.x, 0, spot.z, storePick(8));
+      showVessel(
+        spot,
+        [models.vitaminGauge, models.vitaminGaugeWait],
+        fill,
+        storePick(8),
+        making && isVitamin(making),
+      );
     }
     if (motion.dock) {
       drawDock(place, models, dockScene, timeline);
@@ -1032,7 +1109,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
       places(m, motion.rack[m], 24 * own.length).map((k) => [24 * own[Math.floor(k / 24)] + (k % 24), m]),
     );
     for (const level of [...levelsOf.values()].flat().filter((one) => one > 1)) {
-      place(models.rackLevel, 0, 0.09 + 1.22 * level, 0, 10);
+      place(models.rackLevel, 0, P.RACK_FLOOR + P.LEVEL * level, 0, 10);
     }
     /** Trays of a product: [pallet, place on it from below, product]. */
     const traysOf = (m, first, pallets) => {
@@ -1051,8 +1128,8 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
       place(
         m === 0 ? models.cases : models.vitaminCases,
         BAYS[bay] + (k % 2 ? 0.337 : -0.337),
-        0.342 + level * 1.22 + layer * 0.535,
-        -3.61 + (k % 4 > 1 ? 0.3 : -0.3),
+        P.ON_PALLET + level * P.LEVEL + layer * 0.535,
+        P.RACK_Z + (k % 4 > 1 ? 0.3 : -0.3),
         storePick(m),
       );
     }
@@ -1060,43 +1137,30 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
       const layer = Math.floor(k / 4);
       place(
         m === 1 ? models.vialTray : models.vitaminTray,
-        1.32 + 1.45 * rack + (k % 2 ? 0.337 : -0.337),
-        0.23 + layer * 0.513,
-        -0.73 + (k % 4 > 1 ? 0.3 : -0.3),
+        P.VIALS[rack] + (k % 2 ? 0.337 : -0.337),
+        P.TRAY.y + layer * P.TRAY.high,
+        P.FRONT_Z + (k % 4 > 1 ? 0.3 : -0.3),
         storePick(m),
       );
     }
     if (motion.dock) {
       drawStanding(place, models, dockScene);
-    } else {
-      const loadsOf = (m) => {
-        const { loads, size } = floorLoads(m, mixed);
-        return Math.min(loads, Math.ceil(plant.stock[m] / size));
-      };
-      for (let k = 0; k < loadsOf(3); k++) {
-        place(models.drumObj, -7.13 + k * 0.83, 0, -3.67, 13);
-      }
-      for (let k = 0; k < loadsOf(5); k++) {
-        place(models.cartons, -7.089, 0.236 + k * 0.173, 2.392, 15);
-      }
-      const vials = Math.min(floorLoads(4, mixed).loads, loadsOf(4) + motion.landed);
-      for (let k = 0; k < vials; k++) {
-        place(models.empties, -1.6, 0.23 + k * 0.51, -1.304, 14);
-      }
-      if (mixed) {
-        for (let k = 0; k < loadsOf(9); k++) {
-          place(models.vitaminDrum, -4.64 + k * 0.83, 0, -3.67, storePick(9));
-        }
-        for (let k = 0; k < loadsOf(10); k++) {
-          place(models.vitaminCartons, -7.089, 0.236 + (loadsOf(5) + k) * 0.173, 2.392, storePick(10));
-        }
+    }
+    for (const m of [3, 4, 5, 9, 10].filter((one) => one < plant.stock.length)) {
+      const { loads, size } = floorLoads(m, mixed);
+      const each = config.site ? loadSize(m, config) : size;
+      const count = Math.ceil(plant.stock[m] / each - 1e-8) + (m === 4 ? motion.landed : 0);
+      for (let k = 0; k < Math.min(loads, count); k++) {
+        const { x, y, z } = P.goodsSpot(m, k);
+        place(models.site.load(m), x, y, z, storePick(m), 1, [P.GOODS[m].turn, 0, 0]);
       }
     }
+    placeHeld(place, plant, mixed);
     const stored = items.splice(movingCount);
     const beaconSpots = [
-      [-5.416, 3.78, -1.34],
-      [0.41, 2.525, 1.78],
-      [4.822, 2.173, 0.732],
+      [-7.35, 1.5, 0.75],
+      [P.MACHINES.filler + 0.82, 2.14, P.LINE - 0.27],
+      [P.MACHINES.packer + 0.46, 1.62, P.LINE - 0.35],
       [BENCH.x + 0.52, 1.24, BENCH.z - 0.29],
     ];
     stations.forEach((_, line) =>
@@ -1109,7 +1173,13 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     const truck = plant.truck;
     if (truck && !motion.dock) {
       const away = Math.max(0, Math.max(truck.t - 600 - plant.t, plant.t - truck.t - 300) / 300);
-      place(models.truck, 14 * away * away, 0, 0, 20); // it brakes softly and pulls away slowly
+      // It brakes softly and pulls away slowly.
+      const { x, z } =
+        truck.kind === "Inbound" ? { x: P.DOOR_IN, z: P.WALL - 2.55 } : { x: P.DOOR_OUT, z: P.WALL - 2.55 };
+      place(models.site.truck(truck.kind), x, 0, z - 14 * away * away, 20, 1, [Math.PI / 2, 0, 0]);
+      if (!away) {
+        place(models.site.opening, x, 0.04, z, 20, 1, [Math.PI / 2, 0, 0]);
+      }
     }
     renderer.animate(items, stored);
     countFrame(renderer.name);
@@ -1440,9 +1510,9 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     },
     focus(line) {
       const spot = [
-        [-5.3, 1.67, -0.3],
-        [1.15, 1.25, 1.1],
-        [5.3, 1.35, 1.04],
+        [-7, 1.3, -0.3],
+        [0.9, 1.2, P.LINE],
+        [6.2, 1.2, P.LINE],
         [BENCH.x, 1.1, BENCH.z],
       ][line];
       if (!spot) {

@@ -3,7 +3,6 @@
 import { MATERIALS } from "../engine/catalog.js";
 import { dockAt, notPicked, planDock } from "./dock.js";
 import {
-  AISLE,
   BATCH,
   BAYS,
   HOME,
@@ -11,6 +10,8 @@ import {
   atRack,
   drive,
   fromRack,
+  grabbedAt,
+  heightOf,
   liftAt,
   loadSpot,
   productsOf,
@@ -18,13 +19,27 @@ import {
   rackPlace,
   slot,
 } from "./lift.js";
-import { NORTH, WEST, clamp, count, ease, mix } from "./ways.js";
+import {
+  AISLE,
+  CORRIDOR,
+  DOORS,
+  DOOR_IN,
+  DOOR_OUT,
+  LEVEL,
+  LINE,
+  MACHINES,
+  REACH,
+  WALL,
+  goodsSpot,
+  mostLoads,
+} from "./places.js";
+import { NORTH, clamp, count, ease, mix } from "./ways.js";
 
 export { BAYS, OUTFEED, loadSpot, slot };
-export const ROBOT = { x: 5.65, y: 1, z: -0.148, upper: 1.28, fore: 2.06 };
-export const BELT_END = { x: 7.37, y: 0.882, z: 1.304 };
-export const BELT_START = 4.38;
-export const BENCH = { x: 5.75, y: 0.86, z: 2.6 }; // hand packing
+export const ROBOT = { x: 7.4, y: 1, z: -0.4, upper: 1.28, fore: 2.06 };
+export const BELT_END = { x: 8.65, y: 0.87, z: LINE };
+export const BELT_START = MACHINES.packer + 0.55;
+export const BENCH = { x: 7.95, y: 0.86, z: 1.98 }; // hand packing
 const HAND = 1.04; // from the bottom of a held pack up to the wrist
 const TRAVEL = 1.75; // height of a pack while the robot swings
 // ---- Robot: it takes every pack the moment the engine says it leaves the belt ----
@@ -105,40 +120,48 @@ function robotAt({ picks }, time) {
 }
 
 // ---- Forklift: full pallets to the rack, deliveries onto and off the trucks ----
-const TRUCK_X = 5.42;
+const IN_TRUCK = WALL + 0.35; // z of the forklift that sets down in a truck
 function loadTruck(start, place, m, q) {
   return drive(start, [
     ...atRack(place),
     { load: { kind: "pack", q, packs: Array(q).fill(m), sold: true } },
     { h: place.h + 0.15 },
     ...fromRack,
-    { x: TRUCK_X },
+    { x: DOOR_OUT },
     { turn: NORTH, h: 0.6 },
-    { load: null },
-    { turn: 0, h: 0 },
-    HOME,
-  ]);
-}
-function unloadVials(start, level) {
-  const h = 0.05 + level * 0.51;
-  return drive(start, [
-    { x: TRUCK_X },
-    { turn: NORTH, h: 0.6 },
-    { load: { kind: "empties", q: 1 } },
-    { turn: 0, h: 0.12 },
-    { x: -0.18 },
-    { turn: WEST, h: h + 0.12 },
-    { z: -1.304 },
-    { h },
+    { z: IN_TRUCK },
     { load: null },
     { z: AISLE },
     { turn: 0, h: 0 },
     HOME,
   ]);
 }
+/** A load of empty vials, from the truck at the door for goods in. The forklift stays in front of the rack. */
+function unloadVials(start, k, from) {
+  const { x, y } = goodsSpot(4, k);
+  return drive(
+    start,
+    [
+      { x: DOOR_IN },
+      { turn: NORTH, h: 0.6 },
+      { z: IN_TRUCK },
+      { load: { kind: "empties", q: 1 } },
+      { z: AISLE },
+      { turn: 0, h: 0.12 },
+      { x },
+      { turn: NORTH, h: heightOf(y) + 0.12 },
+      { z: AISLE - REACH },
+      { h: heightOf(y) },
+      { load: null },
+      { z: AISLE },
+      { turn: 0, h: 0 },
+    ],
+    from,
+  );
+}
 
 const STACK = 800; // empty vials in one load
-const STACKS = 4;
+const STACKS = mostLoads(4, true);
 const LOADING = 240; // seconds: what no forklift fetches is on the truck by then
 
 function planLift(des, picks) {
@@ -170,11 +193,12 @@ function planLift(des, picks) {
     const moments = []; // when the forklift takes packs from the rack, or sets vials down
     const until = inbound ? truck.t : truck.t + 300;
     let start = Math.max(free, inbound ? truck.t - 600 : truck.t);
+    let from; // it goes home after the last load only
     for (let k = 0; k < pallets; k++) {
       const level = Math.max(0, Math.min(STACKS - 1, stacked + Math.min(k, room - 1)));
       const left = des.stockAt(material, truck.t);
       const keys = inbound
-        ? unloadVials(start, level)
+        ? unloadVials(start, level, from)
         : loadTruck(
             start,
             rackPlace(des, material, left),
@@ -188,6 +212,10 @@ function planLift(des, picks) {
       add(keys);
       moments.push(inbound ? emptied.t : keys.find((key) => key.load).t);
       start = free;
+      from = keys.at(-1);
+    }
+    if (inbound && from) {
+      add(drive(free, [HOME], from));
     }
     if (inbound) {
       deliveries.push({ t: truck.t, room, landed: moments });
@@ -203,14 +231,14 @@ function planLift(des, picks) {
   free = -Infinity;
   while (total + BATCH <= picks.length) {
     let start = Math.max(free, picks[total + BATCH - 1].placed);
-    const probe = putAway(start, [], { x: BAYS[2], h: 1.28 });
+    const probe = putAway(start, [], { x: BAYS[2], h: LEVEL });
     const length = probe.at(-1).t - start;
     for (const trip of busy) {
       if (start < trip.to && start + length > trip.from) {
         start = trip.to;
       }
     }
-    const grab = start + (probe[2].t - probe[0].t);
+    const grab = start + (grabbedAt(probe) - probe[0].t);
     const packs = picks.slice(total, count(picks, grab, "placed")).map((pick) => pick.m);
     const { m } = picks[total]; // a mixed pallet goes to the place of its first pack
     const same = packs.filter((other) => other === m).length;
@@ -255,42 +283,44 @@ export function benchPack(unit, pos, time) {
 
 // ---- Workers: one on each line, where the state of the line needs them ----
 const WALK = 0.045;
-const CORRIDOR = 2.75;
 const BACKWARDS = Math.PI; // facing the machines
+const STANDING = LINE + 0.95; // z of who works at a machine
+/** Outside the rooms, at the door of a line: who is not at work has left through it. */
+const goneBy = (line) => ({ x: DOORS[line], z: CORRIDOR, turn: 0, outside: true });
 /** Per line; the cleaning cart stands at `cart`, next to who cleans. */
 export const SPOTS = [
   {
-    panel: { x: -5.02, z: 2.35, turn: BACKWARDS },
-    setup: { x: -3.7, z: 2.5, turn: BACKWARDS },
-    cart: { x: -4.4, z: 2.55 },
-    blocked: { x: -2.75, z: 2.6, turn: 0.4 },
-    starved: { x: -6.1, z: 2.6, turn: -Math.PI / 2 },
-    gone: { x: -5.1, z: 4.6, turn: 0 },
+    panel: { x: -6.9, z: 1.65, turn: BACKWARDS },
+    setup: { x: -5.6, z: 1.65, turn: BACKWARDS },
+    cart: { x: -4.95, z: 1.6 },
+    blocked: { x: -5, z: 1.9, turn: 0.4 },
+    starved: { x: -7.75, z: 1.75, turn: -Math.PI / 2 },
+    gone: goneBy(0),
   },
   {
-    panel: { x: 0.64, z: 2.5, turn: BACKWARDS },
-    setup: { x: -0.5, z: 2.5, turn: BACKWARDS },
-    cart: { x: -1.2, z: 2.5 },
-    blocked: { x: 2.2, z: 2.5, turn: 0.4 },
-    starved: { x: -1.8, z: 2.5, turn: BACKWARDS },
-    gone: { x: -5.1, z: 4.6, turn: 0 },
+    panel: { x: MACHINES.filler + 0.86, z: STANDING + 0.05, turn: BACKWARDS },
+    setup: { x: MACHINES.filler - 0.1, z: STANDING, turn: BACKWARDS },
+    cart: { x: MACHINES.filler - 0.72, z: STANDING },
+    blocked: { x: MACHINES.filler + 0.55, z: STANDING + 0.05, turn: 0.4 },
+    starved: { x: MACHINES.filler - 0.9, z: STANDING, turn: BACKWARDS },
+    gone: goneBy(1),
   },
   {
-    panel: { x: 3.76, z: 2.5, turn: BACKWARDS },
-    setup: { x: 4.4, z: 2.5, turn: BACKWARDS },
-    cart: { x: 3.7, z: 2.55 },
-    blocked: { x: 4.95, z: 2.75, turn: 0.4 },
-    starved: { x: 3.05, z: 2.5, turn: -Math.PI / 2 },
-    gone: { x: 5.8, z: 4.6, turn: 0 },
+    panel: { x: MACHINES.packer + 0.34, z: STANDING + 0.05, turn: BACKWARDS },
+    setup: { x: MACHINES.packer + 0.75, z: STANDING, turn: BACKWARDS },
+    cart: { x: MACHINES.packer - 0.02, z: STANDING + 0.05 },
+    blocked: { x: MACHINES.packer + 1.2, z: STANDING + 0.1, turn: 0.4 },
+    starved: { x: MACHINES.packer - 0.25, z: STANDING, turn: -Math.PI / 2 },
+    gone: goneBy(2),
   },
   {
     // hand packing, at its own bench
-    panel: { x: BENCH.x, z: BENCH.z + 0.62, turn: BACKWARDS },
-    setup: { x: BENCH.x + 0.5, z: BENCH.z + 0.62, turn: BACKWARDS },
-    cart: { x: BENCH.x - 0.03, z: BENCH.z + 0.82 },
-    blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.4, turn: 0.4 },
-    starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.1, turn: -Math.PI / 2 },
-    gone: { x: 5.8, z: 4.6, turn: 0 },
+    panel: { x: BENCH.x, z: BENCH.z + 0.6, turn: BACKWARDS },
+    setup: { x: BENCH.x + 0.45, z: BENCH.z + 0.6, turn: BACKWARDS },
+    cart: { x: BENCH.x + 1.05, z: BENCH.z + 0.1 },
+    blocked: { x: BENCH.x - 0.95, z: BENCH.z + 0.45, turn: 0.4 },
+    starved: { x: BENCH.x - 0.95, z: BENCH.z + 0.2, turn: -Math.PI / 2 },
+    gone: goneBy(3),
   },
 ];
 const SPOT_OF = {
@@ -333,6 +363,15 @@ function planWorker(periods, line) {
   });
   return walksOf(calm.map((stay) => ({ ...stay, to: SPOTS[line][stay.spot] })));
 }
+/** From one place to another: through the door of the line, or along the corridor from door to door. */
+const wayBetween = (from, to) => {
+  if (from.outside === to.outside) {
+    return [from, to];
+  }
+  const [inside, door] = from.outside ? [to, from] : [from, to];
+  const corner = { x: door.x, z: inside.z };
+  return [from, corner, to];
+};
 /** The walks between stays: { spot, to, t, b }, `to` is the place. */
 function walksOf(stays) {
   const moves = [];
@@ -340,7 +379,7 @@ function walksOf(stays) {
     if (stay.spot !== moves.at(-1)?.spot && (!moves.length || stay.b - stay.t >= SHORTEST)) {
       const { to } = stay;
       const from = moves.at(-1)?.to ?? to;
-      const path = moves.length ? [from, { x: from.x, z: CORRIDOR }, { x: to.x, z: CORRIDOR }, to] : [to]; // already there when the 28 days begin
+      const path = moves.length ? wayBetween(from, to) : [to]; // already there when the 28 days begin
       const lengths = path.slice(1).map((point, k) => Math.hypot(point.x - path[k].x, point.z - path[k].z));
       moves.push({ ...stay, path, lengths, length: lengths.reduce((a, b) => a + b, 0) });
     }
@@ -361,7 +400,7 @@ function workerAt(moves, time) {
   }
   const walked = left;
   let leg = 0;
-  while (left >= move.lengths[leg]) {
+  while (leg < move.lengths.length - 1 && left >= move.lengths[leg]) {
     left -= move.lengths[leg++];
   }
   const [a, b] = [move.path[leg], move.path[leg + 1]];
