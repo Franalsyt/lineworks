@@ -35,6 +35,8 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
 | `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
 | `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
+| `src/engine/hidden.js` | What the floor does and no record shows: losses, doses and speeds, and what they did to the customers |
+| `src/enquete/` | The investigation: its cases (`causes.js`, **spoilers**), the draw, the checks and its own screen |
 | `src/engine/review.js` | What became of a plan: opening plan against good packs, one cause for every late pack, and the short record of a run |
 | `src/engine/goals.js`, `src/ui/stars.js` | The goal of a scenario: what a planner may decide and what is given, the budget, the 20 other months, and the three stars kept in this browser |
 | `src/ui/tycoon.js` | The crooked tycoon, a hidden mode in which what is given can be changed for a bribe |
@@ -104,6 +106,12 @@ Each scenario after the Sandbox has three stars: the target for packs on time, t
 A star is for a plan. Rules, lots, sources, versions, hours and people are free. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given: change them and the run works as before, but it does not count until they are put back, which one button does. In the scenarios without a dock the cost is purchases plus €28 for each paid hour of a person and what larger stores cost; with a dock it is the whole bill. Enlarging a store there costs €1,000, and €10 per pack, €1.50 per vial or €3 per gram of bulk; a smaller store gives nothing back.
 
 There are two hidden modes. Type `chaos` outside a field and three people judge your plan. Type `tycoon` (or `verreux`) and what is given can be changed for a bribe: each favour adds suspicion, at 100 the inspector comes, and what is left of the budget is yours. Neither changes the run. The bet on who pays for a plan is also open to everybody, below the domino effect.
+
+## Investigation
+
+Choose a scenario > Investigation. A hospital writes that packs are missing, and the records say that all is well. One thing on the floor is not as the system believes. Look at the plant, read the records, use your three checks, then say where it begins, what happens there, which line had to wait first and which customer order is late next. Only then the game shows the truth and the way it took.
+
+Every case has a number and is drawn from it: the cause, its size, its first day, and three odd things that do no harm. The month is played with and without the cause, and a case is only kept if a customer feels it, if it can be followed from line to line, and if putting the records right still helps. So the cases are kinder than real life. If you want to play, do not open `src/enquete/causes.js`.
 
 ## Status
 

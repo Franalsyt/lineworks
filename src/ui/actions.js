@@ -1,3 +1,4 @@
+import { openEnquete } from "../enquete/screen.js";
 import { MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
 import { prepareConfig } from "../engine/prepare.js";
@@ -813,6 +814,13 @@ export function handleAction(command) {
       state.draft = discarded.draft;
       renderDesk(true);
     }
+    return;
+  }
+  if (action === "enquete") {
+    stopPlayback();
+    renderTimeline();
+    state.floorView?.show(false);
+    openEnquete(() => state.floorView?.show(!state.view));
     return;
   }
   if (action === "scenarios") {

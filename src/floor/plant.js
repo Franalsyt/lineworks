@@ -37,6 +37,7 @@ import {
   YELLOW,
 } from "./colors.js";
 import { createMeshBuilder } from "./mesh.js";
+import { buildClues } from "./clues.js";
 import { DOOR_SILL, GOODS, LANE, PARKING } from "./dock.js";
 import { storePick } from "./loads.js";
 import { PER_DAY, ROAD_DAYS } from "./setup.js";
@@ -1123,12 +1124,24 @@ export function buildPlant() {
     }
   });
   const empty = part(glassware);
+  let clues;
+  /** A vial that got more than it should. */
+  const fullVial = () =>
+    once("fullVial", () => {
+      glassware();
+      cylinder(0, 0.15, 0, 0.123, 0.29, BULK, 0, 0, 0.123, 14);
+      cylinder(0, 0.15, 0, 0.126, 0.13, WHITE, 0, 0, 0.126, 14);
+      cylinder(0, 0.33, 0, 0.123, 0.06, BULK, 0, 0, 0.069, 14);
+      seal(0, 0.43, 0, 0.085, ANTIBIOTIC);
+    });
   const motor = part(() => {
     box(0, 0, 0, 0.115, 0.058, 0.072, YELLOW);
   });
   return {
     main,
     site,
+    fullVial,
+    clues: () => (clues ??= buildClues({ part, box, cylinder, ball, rod, carton, drum })),
     setup,
     rackLevel,
     vial,
