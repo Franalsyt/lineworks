@@ -18,12 +18,14 @@ import {
   verdict,
 } from "./checks.js";
 import { MOST_CHECKS } from "./draw.js";
+import { planPanel } from "./plan.js";
 
 export const press = (action, content, className = "", more = "") =>
   `<button type="button" data-enq="${action}" class="${className}" ${more}>${content}</button>`;
 const hours = (value) => (value < 0.05 ? "" : (Math.round(value * 10) / 10).toFixed(1) + "\u00a0h");
 const weekday = (d) => WEEKDAYS[d % 7];
 const TABS = [
+  ["plan", "Plan"],
   ["case", "Case"],
   ["check", "Check"],
   ["records", "Records"],
@@ -54,9 +56,10 @@ function casePanel(theCase, file) {
   const notes = notebook(theCase, file);
   return `${letter(theCase)}
 <h3>Your job</h3><p>The plan was good, and the floor did something else. Find out where the gap begins, how it travels to the customer, and who is next.</p>
-<ul class="rules"><li>Watch the plant. You can go back to D01, but not into the future.</li>
+<ul class="rules"><li>The plan tells you what the system wanted. ${press("tab:plan", "Look at the plan", "link")}</li>
+<li>Watch the plant. You can go back to D01, but not into the future.</li>
 <li>Click what looks odd. Looking is free. Not everything that is odd does harm.</li>
-<li>The records are free too. They say what people booked, not what is there.</li>
+<li>The records are free too. They say what people booked, not what is there. The button below the plant puts them on the plant: every figure is a belief, with a question mark, until you check it.</li>
 <li>The evening is long enough for ${MOST_CHECKS} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li></ul>
 <h3>Notebook</h3>${notes || "<p class='small'>Still empty. Begin where the hospital is, or begin with what looks odd.</p>"}`;
 }
@@ -225,13 +228,15 @@ export const tabsOf = (done) =>
 
 export function panel(theCase, file) {
   const { tab, done } = file;
-  return tab === "check"
-    ? checkPanel(theCase, file)
-    : tab === "records"
-      ? recordsPanel(theCase, file)
-      : tab === "accuse"
-        ? done
-          ? truthPanel(theCase, file)
-          : accusePanel(theCase, file)
-        : casePanel(theCase, file);
+  return tab === "plan"
+    ? planPanel(theCase, file, press)
+    : tab === "check"
+      ? checkPanel(theCase, file)
+      : tab === "records"
+        ? recordsPanel(theCase, file)
+        : tab === "accuse"
+          ? done
+            ? truthPanel(theCase, file)
+            : accusePanel(theCase, file)
+          : casePanel(theCase, file);
 }

@@ -96,6 +96,65 @@ export function finding({ run, now, says }, id) {
   };
 }
 
+/** The same in a few words, for the plant itself: { place, text, tone }. */
+export function noteOf(theCase, id) {
+  const [kind, key] = id.split(":");
+  if (kind === "ask") {
+    const { at } = PEOPLE[key];
+    return {
+      place: at.includes(":") ? spotOf(at) : { store: 0 },
+      text: PEOPLE[key].name.split(",")[0] + " answered",
+      tone: "",
+    };
+  }
+  const { odd } = finding(theCase, id);
+  const [right, wrong] = {
+    count: ["Counted: right", "Counted: not as booked"],
+    time: ["Timed: as planned", "Timed: not as planned"],
+    weigh: ["Measured: as the recipe", "Measured: not as the recipe"],
+  }[kind];
+  return {
+    place: spotOf((kind === "count" ? "store:" : "line:") + key),
+    text: odd ? wrong : right,
+    tone: odd ? "bad" : "good",
+  };
+}
+/**
+ * What the system believes at a moment, on the plant: the stock of every store and the speed of every line. All of it
+ * is a belief ("ghost") until the player has checked it. Only then the floor's own figure stands next to it.
+ */
+export function beliefs({ run, now }, checks, time) {
+  const stores = MATERIALS.map((_, m) => {
+    const booked = Math.round(run.des.bookedAt(m, time));
+    const head = storeName(m) + "\n";
+    if (!checks.includes("count:" + m)) {
+      return { place: { store: m }, text: `${head}${amount(m, booked)}?`, tone: "ghost" };
+    }
+    // It was counted this evening, and says nothing about the days before.
+    const [then, real] = [run.des.bookedAt(m, now), run.des.stockAt(m, now)].map(Math.round);
+    return {
+      place: { store: m },
+      text: `${head}booked ${tidy(then)}, counted ${tidy(real)}`,
+      tone: then === real ? "good" : "bad",
+    };
+  });
+  const lines = LINE_NAMES.map((name, line) => {
+    const [{ made, standard, real }] = timed(run.config, line, now);
+    const unit = MATERIALS[made].unit;
+    return checks.includes("time:" + line)
+      ? {
+          place: { line },
+          text: `${name}\nplanned ${tidy(standard)}, timed ${tidy(Math.round(real))}`,
+          tone: standard === real ? "good" : "bad",
+        }
+      : { place: { line }, text: `${name}\n${tidy(standard)} ${unit} an hour?`, tone: "ghost" };
+  });
+  return [...lines, ...stores];
+}
+
+/** A place of the list as a spot of the plant. */
+export const spotOf = (place) => ({ [isLine(place) ? "line" : "store"]: numberOf(place) });
+
 /** The one check that shows the difference where it begins. */
 const proofOf = ({ place, how }) =>
   (how === "slow" ? "time:" : how === "more" ? "weigh:" : "count:") + numberOf(place);
@@ -155,7 +214,7 @@ export function story({ answer, first, choices }) {
     day: first[0].d,
     title: "The hospital",
     text: `${first.map(({ id }) => id).join(" and ")}: ${tidy(late)} packs late. The letter.`,
-    place: {},
+    place: { customer: true },
     tone: "bad",
     pin: "The letter",
   });

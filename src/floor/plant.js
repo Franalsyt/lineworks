@@ -1123,6 +1123,14 @@ export function buildPlant() {
       box(Math.sin(angle) * 0.3, 0, Math.cos(angle) * 0.3, 0.115, 0.014, 0.05, ORANGE, 0, 0, angle);
     }
   });
+  /** What a way through the plant is made of, see route.js. */
+  const route = (tone) => {
+    const color = { bad: RED, yours: YELLOW }[tone] ?? 0x3f8fd0;
+    return {
+      dot: once("dot" + tone, () => ball(0, 0, 0, 0.085, color, 0.085, 0.085)),
+      tip: once("tip" + tone, () => cylinder(0, 0, 0, 0.21, 0.42, color, 0, 0, 0.004, 14)),
+    };
+  };
   const empty = part(glassware);
   let clues;
   /** A vial that got more than it should. */
@@ -1186,5 +1194,6 @@ export function buildPlant() {
     beacons,
     washCart,
     ring,
+    route,
   };
 }

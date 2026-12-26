@@ -17,7 +17,7 @@ async function begin(t, width) {
   await app.close();
   await app.press("scenarios");
   await app.press("enquete");
-  await app.page.waitForSelector("#enquete:not(.busy) .letter", { timeout: 60000 });
+  await app.page.waitForSelector("#enquete:not(.busy) .week", { timeout: 60000 });
   const press = (deed) => app.page.locator(`#enquete [data-enq="${deed}"]`).first().click();
   return { ...app, press, html: () => app.page.evaluate(() => document.querySelector("#enquete").outerHTML) };
 }
@@ -28,18 +28,36 @@ test("a case is played to its end, and says nothing before", async (t) => {
   const { page, press } = app;
   const before = await page.evaluate(() => localStorage.getItem("lineworks.5"));
   const spoilers = CAUSES.flatMap(({ truth, lesson, sap }) => [truth, lesson, sap]);
-  for (const tab of ["check", "records", "record:log", "record:recipes", "record:orders", "tab:accuse"]) {
+  for (const tab of [
+    "plan",
+    "week:3",
+    "case",
+    "check",
+    "records",
+    "record:log",
+    "record:recipes",
+    "record:orders",
+    "tab:accuse",
+  ]) {
     await press(tab.includes(":") ? tab : "tab:" + tab);
     const html = await app.html();
     assert.ok(!spoilers.some((text) => html.includes(text)), tab);
     assert.doesNotMatch(html, /undefined|NaN|\[object/, tab);
   }
+  assert.match(await page.evaluate(() => document.querySelector(".enqtabs").innerText), /Plan\s+Case/);
   const max = await page.evaluate(() => Number(document.querySelector(".enqseek").max));
   assert.equal(
     Math.floor(max / 86400),
     Math.floor((await makeCase(SEED)).now / 86400),
     "no way into the future",
   );
+
+  // The system's figures over the plant are all beliefs, until a check says more.
+  const pins = (kind) => page.locator(`#enquete .boardchip.pin${kind}`).count();
+  assert.equal(await pins(""), 0, "nothing marked before the player did anything");
+  await press("pins");
+  assert.equal(await pins(".ghost"), await pins(""));
+  assert.ok((await pins("")) >= 14);
 
   // Three checks, then no more. The page can be closed in between.
   await press("tab:check");
@@ -50,6 +68,9 @@ test("a case is played to its end, and says nothing before", async (t) => {
   await press("do:count:5");
   await press("pick:store:4");
   assert.equal(await page.locator('[data-enq="do:count:4"]').isDisabled(), true);
+  await page.waitForFunction(
+    () => document.querySelectorAll("#enquete .boardchip.pin:not(.ghost)").length === 2,
+  );
   const kept = await page.evaluate(() => localStorage.getItem("lineworks.enquete"));
   assert.deepEqual(Object.keys(JSON.parse(kept)), ["seed", "checks", "seen", "guess", "done"]);
   assert.ok(!CAUSES.some(({ key }) => kept.includes(`"${key}"`)));
@@ -77,6 +98,8 @@ test("a case is played to its end, and says nothing before", async (t) => {
 test("the case file fits a phone", async (t) => {
   const { page, press, errors } = await begin(t, 390);
   for (const deed of [
+    "week:1",
+    "tab:case",
     "tab:check",
     "pick:store:3",
     "tab:records",

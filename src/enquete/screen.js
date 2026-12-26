@@ -8,8 +8,9 @@ import { byId, dialogEl } from "../ui/dom.js";
 import { clock } from "../ui/format.js";
 import { ICONS } from "../ui/icons.js";
 import { quietUntil } from "../ui/night.js";
-import { checksAt, story } from "./checks.js";
+import { beliefs, checksAt, noteOf, spotOf, story } from "./checks.js";
 import { MOST_CHECKS, makeCase } from "./draw.js";
+import { planPins } from "./plan.js";
 import { QUESTIONS, panel, press, tabsOf } from "./panels.js";
 
 const KEY = "lineworks.enquete";
@@ -44,11 +45,13 @@ const freshFile = (seed) => ({
   seen: [],
   guess: {},
   done: false,
-  tab: "case",
+  tab: "plan", // first what was wanted, then the letter
+  week: 0,
   record: "stock",
   line: 0,
   picked: null,
   pins: true,
+  ghosts: false, // whether the plant shows what the system believes
 });
 
 /** Only the number of the case and what the player did. The cause is in neither. */
@@ -69,10 +72,12 @@ function kept() {
     }
     const texts = (list) =>
       Array.isArray(list) ? [...new Set(list.filter((one) => typeof one === "string"))] : [];
+    const [checks, seen] = [texts(old.checks).slice(0, MOST_CHECKS), texts(old.seen)];
     return {
       ...freshFile(old.seed),
-      checks: texts(old.checks).slice(0, MOST_CHECKS),
-      seen: texts(old.seen),
+      ...((checks.length || seen.length) && { tab: "case" }), // the player is in the middle of it
+      checks,
+      seen,
       guess: Object.fromEntries(
         QUESTIONS.filter((key) => typeof old.guess?.[key] === "string").map((key) => [key, old.guess[key]]),
       ),
@@ -89,6 +94,9 @@ function showFloor() {
   const { run } = theCase;
   const now = run.des.at(time);
   view?.update(run, now, []);
+  if (file.ghosts && !file.done && file.tab !== "plan") {
+    showBeliefs();
+  }
   part("enqday").textContent = `${WEEKDAYS[Math.floor(time / DAY) % 7]} · ${dayCode(Math.floor(time / DAY))}`;
   part("enqclock").textContent = clock(time).slice(0, 5);
   const seek = part("enqseek");
@@ -97,20 +105,67 @@ function showFloor() {
   return now;
 }
 
-/** The way of the gap lies on the floor once the case is over. */
-function showPins() {
-  const isTruth = file.done && file.pins;
-  view?.pin(
-    isTruth
-      ? story(theCase)
-          .filter(({ place }) => place)
-          .map(({ day, pin, place, tone }) => ({ place, text: `${dayCode(day)} · ${pin}`, tone }))
-      : null,
-  );
-  const toggle = part("enqpins");
-  toggle.hidden = !file.done;
-  toggle.textContent = file.pins ? "Show the lines" : "Show the way";
+/** What the player says happened, as far as it is said. */
+function suspicion({ guess }) {
+  const { place, dry, next } = guess;
+  return [
+    place && { place: spotOf(place), text: "You say: it begins here", tone: "yours" },
+    dry && dry !== "none" && { place: { line: Number(dry) }, text: "You say: waits first", tone: "yours" },
+    next && { place: { customer: true }, text: `You say: ${next} is next`, tone: "yours" },
+  ].filter(Boolean);
 }
+
+/**
+ * What lies over the plant: the plan while it is read, the way of the gap once the case is over, and else what the
+ * player has found and suspects. Before the end nothing here comes from the answer.
+ */
+function showPins() {
+  const { tab, done, pins, checks, seen } = file;
+  const isPlan = tab === "plan";
+  const isWhole = (isPlan || done) && pins;
+  if (isWhole) {
+    const list = isPlan ? planPins(theCase.honest) : storyPins();
+    view?.pin(list, { way: { places: list.map(({ place }) => place), tone: isPlan ? "plan" : "bad" } });
+  } else if (file.ghosts && !isPlan && !done) {
+    believed = "";
+    showBeliefs();
+  } else {
+    const said = tab === "accuse" && !done ? suspicion(file) : [];
+    const list = [
+      ...said,
+      ...checks.map((id) => noteOf(theCase, id)),
+      ...seen.map((clue) => ({ place: { clue }, text: "Looked at", tone: "" })),
+    ];
+    const way = said.length > 1 ? { places: said.map(({ place }) => place), tone: "yours" } : null;
+    view?.pin(list.length ? list : null, { beside: true, way });
+  }
+  const toggle = part("enqpins");
+  toggle.textContent =
+    !isPlan && !done
+      ? file.ghosts
+        ? "Show the floor"
+        : "Show what the system believes"
+      : pins
+        ? "Show the lines"
+        : isPlan
+          ? "Show the plan"
+          : "Show the way";
+  toggle.hidden = false;
+}
+let believed = "";
+/** The figures of the records over the plant. They follow the clock. */
+function showBeliefs() {
+  const list = beliefs(theCase, file.checks, time);
+  const key = JSON.stringify(list);
+  if (key !== believed) {
+    believed = key;
+    view?.pin(list);
+  }
+}
+const storyPins = () =>
+  story(theCase)
+    .filter(({ place }) => place)
+    .map(({ day, pin, place, tone }) => ({ place, text: `${dayCode(day)} · ${pin}`, tone }));
 
 function stop() {
   cancelAnimationFrame(frame);
@@ -186,6 +241,7 @@ function drawPanel(isNew = false) {
 function showTab(tab) {
   file.tab = tab;
   drawPanel(true);
+  showPins();
 }
 
 function pickPlace(place) {
@@ -236,6 +292,7 @@ function check(id) {
   file.checks.push(id);
   keep();
   drawPanel();
+  showPins();
 }
 
 function accuse() {
@@ -243,6 +300,8 @@ function accuse() {
     return;
   }
   file.done = true;
+  file.pins = true;
+  view?.control("home");
   keep();
   setRange();
   showFloor();
@@ -344,6 +403,10 @@ const DEEDS = {
     file.record = key;
     drawPanel();
   },
+  week: (key) => {
+    file.week = Number(key);
+    drawPanel();
+  },
   line: (key) => {
     file.line = Number(key);
     drawPanel();
@@ -352,7 +415,11 @@ const DEEDS = {
   camera: (key) => view?.control(key),
   accuse,
   pins: () => {
-    file.pins = !file.pins;
+    if (file.tab === "plan" || file.done) {
+      file.pins = !file.pins;
+    } else {
+      file.ghosts = !file.ghosts;
+    }
     showPins();
   },
   another: () => openCase(freshFile(newSeed())),
@@ -393,6 +460,7 @@ export function bindEnquete() {
       file.guess[target.dataset.guess ?? target.name] = target.value;
       keep();
       drawPanel();
+      showPins();
     }
   });
   // The keys of the game below must not work from here, nor its secret words.
