@@ -1148,6 +1148,7 @@ export function renderPending() {
   byId("pending").innerHTML = edited
     ? ICONS.CircleAlert + " Edits pending" + button("discard", "Discard edits", "link")
     : "";
+  byId("run").classList.toggle("ready", edited);
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";
     byId("run").title = "Plan and run the 28 days from day 1";

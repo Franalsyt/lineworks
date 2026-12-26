@@ -3,6 +3,7 @@ import { bindEvents } from "./ui/actions.js";
 import { renderDesk, showLine } from "./ui/desk.js";
 import { onFloorPick, toast } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
+import { bindFeel } from "./ui/feel.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
 import { initTips } from "./ui/tips.js";
@@ -17,6 +18,7 @@ try {
   startFresh(); // a session this version can no longer run
 }
 state.now = state.run.des.at(state.time);
+bindFeel();
 bindEvents();
 renderDesk();
 renderHeader();

@@ -48,6 +48,40 @@ async function startRenderer(canvas, scenery, onLost, from = 0) {
   return { canvas: fresh, renderer: { name: "Processor", ...createRenderer(fresh, scenery) } };
 }
 
+/** What a worker does, by share of its time: how high the hop, the angles of both arms, a turn of the body. */
+const UP = -2.9;
+/** Half a turn away from the machine, towards the player, and back at the end. */
+const face = (t) => Math.PI * Math.min(1, 7 * t, 7 * (1 - t));
+const GESTURES = {
+  wave: {
+    lasts: 1500,
+    at: (t) => ({ turn: face(t), arms: [null, UP], open: 0.35 + 0.35 * Math.sin(t * 7 * Math.PI) }),
+  },
+  hello: {
+    lasts: 1200,
+    at: (t) => ({
+      turn: face(t),
+      hop: 0.25 * Math.sin(Math.PI * Math.min(1, t * 3)),
+      arms: [null, UP],
+      open: 0.35 + 0.35 * Math.sin(t * 6 * Math.PI),
+    }),
+  },
+  glad: {
+    lasts: 1300,
+    at: (t) => ({ turn: face(t), hop: 0.38 * Math.abs(Math.sin(2 * Math.PI * t)), arms: [UP, UP], open: 0.55 }),
+  },
+  cheer: {
+    lasts: 2800,
+    at: (t) => ({
+      turn: face(t),
+      hop: 0.45 * Math.abs(Math.sin(5 * Math.PI * t)),
+      arms: [UP, UP],
+      open: 0.5 + 0.25 * Math.sin(t * 30),
+    }),
+  },
+  doubt: { lasts: 1200, at: (t) => ({ turn: 0.7 * Math.sin(4 * Math.PI * t) * (1 - t) }) },
+};
+
 export async function createFloorView(firstCanvas, onPick) {
   let now;
   let tagsVisible = true;
@@ -58,6 +92,7 @@ export async function createFloorView(firstCanvas, onPick) {
   let hovered = null; // what the mouse is over: a pick number or the thing itself
   let movedAt = -Infinity; // when the plant's clock last went on, in real time
   let ready = false;
+  let drawnAt = -Infinity; // the last picture, in real time
   let timeline;
   let config = null; // of the run that is shown
   const stage = firstCanvas.parentElement;
@@ -222,9 +257,60 @@ export async function createFloorView(firstCanvas, onPick) {
   }
   function pickAnything(hit) {
     if (hit >= 1 && hit <= labels.length) {
+      act("hello", [hit - 1]);
       select(hit - 1);
     }
     onPick(hit);
+  }
+  // ---- The people answer what the player does. This runs on real time and changes nothing in the plant. ----
+  const acts = new Map(); // per line: { kind, since }
+  let acting = 0;
+  function act(kind, lines = [0, 1, 2, 3]) {
+    if (calmly()) {
+      return;
+    }
+    const clock = performance.now();
+    lines.forEach((line, k) => acts.set(line, { kind, since: clock + 90 * k }));
+    const step = () => {
+      acting = 0;
+      if (performance.now() - drawnAt > 12) {
+        drawMoving();
+      }
+      if (acts.size) {
+        acting = requestAnimationFrame(step);
+      }
+    };
+    acting ||= requestAnimationFrame(step);
+  }
+  /** What one worker does right now, or null. */
+  function gestureOf(line) {
+    const mine = acts.get(line);
+    const share = mine && (performance.now() - mine.since) / GESTURES[mine.kind].lasts;
+    if (share > 1) {
+      acts.delete(line);
+    }
+    return mine && share >= 0 && share <= 1 ? GESTURES[mine.kind].at(share) : null;
+  }
+  /** The whole plant hops or sinks a little; its shadow stays on the ground. */
+  function moveStage(frames, duration) {
+    if (!calmly() && !hidden) {
+      [canvas, tagLayer].forEach((layer) => layer.animate(frames, { duration, easing: "ease-out" }));
+    }
+  }
+  const nudged = []; // per line: when its label last moved for a new state
+  /** A label shakes when its line stops, and hops when it runs again. */
+  function nudge(label, line, isBad) {
+    const clock = performance.now();
+    if (calmly() || clock - (nudged[line] ?? -Infinity) < 1500) {
+      return;
+    }
+    nudged[line] = clock;
+    label.animate(
+      isBad
+        ? { translate: ["0", "-5px", "5px", "-3px", "2px", "0"] }
+        : { scale: [1, 1.09, 0.98, 1], translate: ["0", "0 -5px", "0", "0"] },
+      { duration: 380, easing: "ease-out" },
+    );
   }
   const WASH_TEXT = "#2a78b0"; // the blue of the lamp, dark enough to read
   const css = (color) => "#" + color.toString(16).padStart(6, "0");
@@ -291,6 +377,9 @@ export async function createFloorView(firstCanvas, onPick) {
       const limit = timeline.limit[store];
       const places = timeline.limitAt(store, state.t); // with the rented ones
       const fill = Math.min(100, (100 * (state.stock[store] + inTest)) / places);
+      if (playing && label.classList.contains("jam") !== (tone === "bad")) {
+        nudge(label, line, tone === "bad");
+      }
       label.classList.toggle("jam", tone === "bad");
       label.querySelector(".dot").className = "dot " + tone;
       label.querySelector("strong").className = tone;
@@ -475,6 +564,7 @@ export async function createFloorView(firstCanvas, onPick) {
     if (!now || hidden) {
       return;
     }
+    drawnAt = performance.now();
     pickables = [];
     const plant = now;
     const items = [];
@@ -584,13 +674,16 @@ export async function createFloorView(firstCanvas, onPick) {
       }
     }
     placeCards(place);
-    motion.workers.forEach(({ x, z, turn, step, spot, here }, line) => {
+    motion.workers.forEach(({ x, z, turn: facing, step, spot, here }, line) => {
+      const gesture = gestureOf(line);
       if (!here) {
         return;
       }
+      const turn = facing + (gesture?.turn ?? 0);
+      const hop = gesture?.hop ?? 0;
       const cos = Math.cos(turn);
       const sin = Math.sin(turn);
-      place(models.bodies[line], x, 0.02, z, line + 1, 1, [turn, 0, 0]);
+      place(models.bodies[line], x, 0.02 + hop, z, line + 1, 1, [turn, 0, 0]);
       for (const side of [-1, 1]) {
         const swing = 0.55 * step * side;
         // One hand on the panel while the line runs, one hand up when it is stuck.
@@ -603,10 +696,11 @@ export async function createFloorView(firstCanvas, onPick) {
             ? 0.35 * Math.sin(plant.t / 30)
             : 0;
         const working = spot !== "panel" || stations[line].state === "Running";
-        const limb = (model, offset, y, angle) =>
-          place(model, x + side * offset * cos, y, z - side * offset * sin, line + 1, 1, [turn, angle, 0]);
+        const limb = (model, offset, y, angle, open = 0) =>
+          place(model, x + side * offset * cos, y + hop, z - side * offset * sin, line + 1, 1, [turn, angle, open]);
         limb(models.legs[line], 0.09, 0.39, swing);
-        limb(models.arms[line], 0.23, 0.7, (working && raised + reach + scrub) || -swing);
+        const arm = gesture?.arms?.[side === 1 ? 1 : 0];
+        limb(models.arms[line], 0.23, 0.7, arm ?? ((working && raised + reach + scrub) || -swing), arm ? side * gesture.open : 0);
       }
     });
     shownStates.forEach((state, line) => {
@@ -826,6 +920,7 @@ export async function createFloorView(firstCanvas, onPick) {
   });
   hint.hidden = true;
   tagLayer.append(hint);
+  let greetedAt = -Infinity;
   let mouse = null; // where the mouse is on the canvas
   let lookRequest = 0;
   let lookedAt = -Infinity;
@@ -834,6 +929,12 @@ export async function createFloorView(firstCanvas, onPick) {
     const before = hovered;
     hovered = hit;
     canvas.style.cursor = hit ? "pointer" : "";
+    // Whoever stands at a line greets the mouse, once in a while and only when the plant rests.
+    const clock = performance.now();
+    if (hit !== before && hit >= 1 && hit <= 4 && clock - movedAt > 1000 && clock - greetedAt > 6000) {
+      greetedAt = clock;
+      act("wave", [hit - 1]);
+    }
     hint.hidden = !hit;
     if (hit) {
       hint.textContent = nameOf(hit, now.stock);
@@ -965,6 +1066,36 @@ export async function createFloorView(firstCanvas, onPick) {
   return {
     update,
     select,
+    /** What the plant does about a result: "better", "worse", "same" or "goal". */
+    react(mood) {
+      if (mood === "worse") {
+        act("doubt");
+        moveStage({ transform: ["none", "translateY(6px) scale(.992)", "none"] }, 480);
+        return;
+      }
+      if (mood !== "same") {
+        act(mood === "goal" ? "cheer" : "glad");
+      }
+      const high = { same: 4, better: 11, goal: 16 }[mood];
+      moveStage(
+        { transform: ["none", `translateY(${-high}px) scale(1.012)`, `translateY(${high / 5}px)`, "none"] },
+        460,
+      );
+    },
+    /** A few words that rise from the customers' board and fade. */
+    shout(text, isLate) {
+      const chip = chips[4];
+      if (hidden || chip.style.visibility === "hidden") {
+        return;
+      }
+      const words = document.createElement("div");
+      words.className = "shout" + (isLate ? " late" : "");
+      words.textContent = text;
+      words.style.left = chip.style.left;
+      words.style.top = chip.style.top;
+      tagLayer.append(words);
+      setTimeout(() => words.remove(), 1500);
+    },
     focus(line) {
       const spot = [
         [-5.3, 1.67, -0.3],
