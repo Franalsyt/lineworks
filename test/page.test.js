@@ -1832,6 +1832,64 @@ test("a new purchase price changes the cost estimate, not the price in the books
   await app.healthy("after the price update");
 });
 
+test("the plant can be set up by its things: cards, drags and the desk agree", async (t) => {
+  const app = await open(t);
+  await app.close(); // the welcome
+  await app.press("setup");
+  const find = `[...document.querySelectorAll(".setting:not([hidden])")]`;
+  const valueOf = (name) => app.page.evaluate(`${find}.find(({ title }) => title === "${name}")?.innerText`);
+  const openIn = ({ page }, name) =>
+    page.evaluate(`${find}.find(({ title }) => title === "${name}").click()`);
+  const drag = async (name, dy) => {
+    const [x, y] = await app.page.evaluate(
+      `(({ x, y, width, height }) => [x + width / 2, y + height / 2])(${find}.find(({ title }) => title === "${name}").getBoundingClientRect())`,
+    );
+    await app.page.mouse.move(x, y);
+    await app.page.mouse.down();
+    await app.page.mouse.move(x, y + dy, { steps: 5 });
+    await app.page.mouse.up();
+  };
+  await app.page.waitForFunction(`${find}.length === 18`);
+  await app.page.waitForTimeout(1000); // the camera arrives
+  assert.equal(await valueOf("Filling shifts"), "8 h");
+  await openIn(app, "Filling shifts");
+  await app.press("set:shifts.1.hours:16");
+  assert.equal(await valueOf("Filling shifts"), "16 h");
+  assert.equal(await app.page.inputValue('#fields [data-key="shifts.1.hours"]'), "16"); // the desk follows
+  await app.press("setupClose");
+  await drag("Pack warehouse", -30);
+  assert.equal(await valueOf("Pack warehouse"), "400 packs");
+  await drag("Empty vial supplier", 55); // away from the plant: a longer road
+  assert.equal(await valueOf("Empty vial supplier"), "A · 5 days");
+  await drag("Antibiotic vial lot", -30);
+  assert.equal(await valueOf("Antibiotic vial lot"), "360 vials");
+  await drag("Antibiotic vial lot", 30);
+  assert.equal(await valueOf("Antibiotic vial lot"), "As needed");
+  await app.page.click("#run");
+  await app.page.waitForFunction(() => !/Edits pending/.test(document.body.innerText));
+  assert.equal(await valueOf("Pack warehouse"), "400 packs");
+  await app.healthy("after a run");
+  // Every card in the plants with one and with two medicines, and a plant with fewer lines after one with more.
+  const fresh = await open(t);
+  await fresh.close();
+  await fresh.press("setup");
+  for (const scene of [9, 5, 0]) {
+    await fresh.scene(scene);
+    const names = await fresh.page.evaluate(`${find}.map(({ title }) => title)`);
+    assert.equal(names.length, scene ? 22 : 18);
+    for (const name of names) {
+      await openIn(fresh, name);
+      assert.ok(await fresh.page.isVisible("#setting"), name);
+      await fresh.healthy(`scenario ${scene}, ${name}`);
+    }
+    await openIn(fresh, scene ? "Hand packing shifts" : "Filling shifts");
+  }
+  await fresh.press("setup");
+  assert.equal(await fresh.page.evaluate(`${find}.length`), 0);
+  assert.ok(await fresh.page.isHidden("#setting"));
+  await fresh.healthy("back to the running plant");
+});
+
 test("the SAP process can be stepped, played and followed for one order", async (t) => {
   const app = await open(t);
   await app.close(); // the welcome

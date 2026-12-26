@@ -97,6 +97,7 @@ import {
 } from "./exports.js";
 import { saleDialog } from "./sale.js";
 import { wikiAction } from "./wiki.js";
+import { setupAction } from "./setup.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
 function isFull() {
@@ -202,6 +203,9 @@ export function handleAction(command) {
   const index = +first;
   if (action === "close") {
     dialogEl.close();
+    return;
+  }
+  if (setupAction(action, command, applyField)) {
     return;
   }
   if (action === "event") {
@@ -1085,6 +1089,10 @@ export function bindEvents() {
         event.preventDefault();
         undoDecision();
       }
+      return;
+    }
+    if (event.key === "Escape" && !dialogEl.open && state.setup) {
+      handleAction(state.setup.open ? "setupClose" : "setup");
       return;
     }
     if (dialogEl.open) {

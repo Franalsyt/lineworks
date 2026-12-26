@@ -7,6 +7,7 @@ import { placeChips, placeLabels, stemOf } from "../src/floor/labels.js";
 import { nameOf } from "../src/floor/names.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { simulate } from "../src/engine/simulate.js";
+import { deliveriesOf, lotLadder, rackLevels, trayLayers } from "../src/floor/setup.js";
 import { viewMatrix } from "../src/floor/raster.js";
 
 test("everything that can be clicked on the floor has a name", () => {
@@ -148,4 +149,34 @@ test("no label goes under the camera buttons", () => {
   const point = { x: 330, y: 340, width: 120, height: 50, beside: [330, 440] };
   const [{ top }] = placeLabels([point], { width: 390, height: 460, bar: 370 });
   assert.ok(top + 25 < 370);
+});
+
+test("stores grow with the room they are given, and no two products share a level of the rack", () => {
+  const one = createScenario(0);
+  assert.deepEqual([...rackLevels(one)], [[0, [0, 1]]]);
+  assert.equal(trayLayers(one, 1), 2);
+  one.limits = [640, 1440, 640];
+  assert.deepEqual([...rackLevels(one)], [[0, [0, 1, 2, 3]]]);
+  assert.equal(trayLayers(one, 1), 4);
+  const two = createScenario(5);
+  assert.deepEqual([...rackLevels(two)], [[0, [0]], [6, [1]]]);
+  two.limits[0] *= 2;
+  two.limits[6] *= 9;
+  const levels = [...rackLevels(two).values()].flat();
+  assert.equal(new Set(levels).size, levels.length);
+  assert.ok(Math.max(...levels) <= 3);
+  const lots = lotLadder(one, 1);
+  assert.equal(lots[0], 0);
+  assert.ok(lots.every((q, k) => !k || q > lots[k - 1]));
+});
+
+test("a van stands where its supplier's days end", () => {
+  const mat = createScenario(0).mats[4];
+  assert.deepEqual(deliveriesOf(mat), [{ vendor: 0, days: 3 }]);
+  mat.allocation = "Split";
+  mat.usePIR = true;
+  assert.deepEqual(deliveriesOf(mat), [
+    { vendor: 0, days: 3 },
+    { vendor: 1, days: 2 },
+  ]);
 });

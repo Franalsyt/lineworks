@@ -39,6 +39,7 @@ import {
 import { createMeshBuilder } from "./mesh.js";
 import { DOOR_SILL, GOODS, LANE, PARKING } from "./dock.js";
 import { storePick } from "./loads.js";
+import { PER_DAY, ROAD_DAYS } from "./setup.js";
 import { OUTFEED, ROBOT, slot } from "./motion.js";
 
 const ROAD = 0xa6c2c8;
@@ -783,6 +784,124 @@ export function buildPlant() {
       box(0.4, 0.05, 0.08, 0.3, 0.05, 0.06, STEEL, 0, 0, 0.5);
     }),
   };
+  // ---- Only while the plant is being set up, see setup.js ----
+  const PRODUCT = [GREEN, ANTIBIOTIC, WASH_BLUE];
+  const setup = {
+    /** The weekend is free. */
+    parasol: part(() => {
+      cylinder(0, 0.62, 0, 0.028, 1.24, WHITE);
+      cylinder(0, 0.03, 0, 0.17, 0.06, SLATE);
+      cylinder(0, 1.24, 0, 0.62, 0.3, ORANGE, 0, 0, 0.03, 10);
+      cylinder(0, 1.1, 0, 0.625, 0.04, WHITE, 0, 0, 0.625, 10);
+      box(0.12, 0.2, 0.36, 0.95, 0.05, 0.36, WASH_BLUE, 0.02);
+      box(-0.42, 0.34, 0.36, 0.38, 0.05, 0.36, WASH_BLUE, 0.02, 0, 0, -0.8);
+      for (const x of [-0.24, 0.5]) {
+        box(x, 0.1, 0.36, 0.05, 0.18, 0.32, WHITE);
+      }
+    }),
+    /** The weekend is worked. */
+    floodlight: part(() => {
+      for (const turn of [0.3, -0.3]) {
+        box(turn * 0.6, 0.3, 0, 0.05, 0.62, 0.05, SLATE, 0, 0, 0, turn);
+      }
+      cylinder(0, 0.85, 0, 0.032, 0.9, SLATE);
+      box(0, 1.34, 0.02, 0.66, 0.3, 0.12, INK, 0.03);
+      for (const x of [-0.16, 0.16]) {
+        box(x, 1.34, 0.09, 0.26, 0.21, 0.02, YELLOW, 0.01);
+      }
+    }),
+    cart: part(() => {
+      box(0, 0.13, 0, 0.78, 0.07, 0.66, SLATE, 0.02);
+      for (const x of [-0.27, 0.27]) {
+        for (const z of [-0.25, 0.25]) {
+          cylinder(x, 0.06, z, 0.06, 0.06, TYRE, PI / 2);
+        }
+      }
+      pipe(
+        [
+          [-0.37, 0.15, -0.24],
+          [-0.37, 0.78, -0.24],
+          [-0.37, 0.78, 0.24],
+          [-0.37, 0.15, 0.24],
+        ],
+        0.022,
+        STEEL,
+      );
+    }),
+    /** One layer of a lot, in the colour of what the line makes. */
+    slab: PRODUCT.map((color) =>
+      part(() => {
+        box(0.02, 0.09, 0, 0.66, 0.175, 0.58, BOX, 0.02);
+        box(0.02, 0.09, 0, 0.67, 0.06, 0.59, color, 0.01);
+      }),
+    ),
+    fan: part(() => {
+      cylinder(0, 0.07, 0, 0.23, 0.14, SLATE);
+      cylinder(0, 0.16, 0, 0.18, 0.05, PALE);
+    }),
+    /** The booster of the high-speed version. */
+    turbo: part(() => {
+      box(0, 0.1, 0, 0.74, 0.2, 0.62, INK, 0.04);
+      for (const x of [-0.19, 0.19]) {
+        cylinder(x, 0.42, 0, 0.17, 0.5, ORANGE, 0, 0, 0.13);
+        cylinder(x, 0.7, 0, 0.17, 0.09, YELLOW);
+        cylinder(x, 0.752, 0, 0.12, 0.02, INK);
+      }
+      box(0, 0.33, 0.21, 0.6, 0.09, 0.08, RED, 0.02);
+    }),
+    pole: part(() => cylinder(0, 0.5, 0, 0.055, 1, GREEN)),
+    poleRed: part(() => cylinder(0, 0.5, 0, 0.075, 1, RED)),
+    tank: part(() => {
+      cylinder(0, 0.5, 0, 0.32, 1, 0xc1ddd9, 0, 0, 0.32, 28);
+      cylinder(0, 1.01, 0, 0.33, 0.03, STEEL, 0, 0, 0.33, 28);
+      cylinder(0, 0.45, 0, 0.327, 0.5, BULK, 0, 0, 0.327, 28);
+    }),
+    /** A road with one mark per day of delivery. */
+    road: part(() => {
+      const long = PER_DAY * ROAD_DAYS + 2.1;
+      box(0, -0.14, long / 2, 1.3, 0.28, long, WHITE, 0.05);
+      box(0, 0.005, long / 2, 1.18, 0.02, long - 0.12, ROAD);
+      for (let day = 1; day <= ROAD_DAYS; day++) {
+        box(0.5, 0.02, 0.1 + day * PER_DAY, 0.16, 0.012, 0.05, WHITE);
+      }
+    }),
+    /** A small van per supplier, its front towards +x. */
+    van: [GREEN, 0x3f8fd0].map((color) =>
+      part(() => {
+        box(0, 0.2, 0, 1.26, 0.14, 0.6, INK, 0.03);
+        box(-0.2, 0.58, 0, 0.84, 0.64, 0.68, WHITE, 0.05);
+        box(-0.2, 0.42, 0, 0.85, 0.12, 0.69, color, 0.02);
+        box(0.43, 0.44, 0, 0.4, 0.38, 0.64, color, 0.05);
+        box(0.38, 0.68, 0, 0.3, 0.24, 0.6, STEEL_BLUE, 0.04);
+        for (const x of [-0.36, 0.38]) {
+          for (const side of [-1, 1]) {
+            cylinder(x, 0.15, side * 0.3, 0.15, 0.1, TYRE, PI / 2);
+            cylinder(x, 0.15, side * 0.36, 0.07, 0.02, PALE, PI / 2);
+          }
+        }
+      }),
+    ),
+    /** Marks what is being set. */
+    mark: part(() => {
+      for (let k = 0; k < 14; k++) {
+        const angle = (k * PI) / 7;
+        box(Math.sin(angle) * 0.62, 0.012, Math.cos(angle) * 0.62, 0.17, 0.016, 0.06, GREEN, 0, 0, angle);
+      }
+    }),
+  };
+  /** One more level of the pack rack, standing on the one below. */
+  const rackLevel = part(() => {
+    for (let k = 0; k <= 3; k++) {
+      for (const z of [-4.26, -2.91]) {
+        box(-2.55 + k * 1.74, 0.55, z, 0.105, 1.24, 0.11, SLATE);
+      }
+    }
+    box(0.06, 0, -3.59, 5.33, 0.102, 1.52, STEEL);
+    box(0.06, 0, -2.836, 5.33, 0.128, 0.09, ORANGE);
+    for (let k = 0; k < 3; k++) {
+      pallet(-1.68 + 1.74 * k, 0.062, -3.61);
+    }
+  });
   const lift = part(() => {
     box(-0.075, 0.366, 0, 1.298, 0.422, 0.863, YELLOW, 0.074);
     box(-0.533, 0.615, 0, 0.456, 0.356, 0.823, ORANGE, 0.075);
@@ -1010,6 +1129,8 @@ export function buildPlant() {
   return {
     main,
     site,
+    setup,
+    rackLevel,
     vial,
     vitaminVial,
     vitaminPack,

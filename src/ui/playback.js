@@ -212,6 +212,12 @@ export function renderTimeline() {
           "Replay the buildup to the next blockage",
         )) +
     button("flow", ICONS.History + " Events", "secondary") +
+    button(
+      "setup",
+      state.setup ? ICONS.Check + " Done" : ICONS.SlidersHorizontal + " Set up the plant",
+      "secondary" + (state.setup ? " done" : ""),
+      state.setup ? "Back to the running plant" : "See every main setting in the plant, and change it there",
+    ) +
     (issueCount
       ? button("issues", ICONS.CircleAlert + issueCount + " exceptions", "link bad")
       : state.scene
