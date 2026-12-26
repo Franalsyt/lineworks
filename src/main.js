@@ -1,11 +1,12 @@
 import { createFloorView } from "./floor/view.js";
-import { bindEvents } from "./ui/actions.js";
+import { applyField, bindEvents } from "./ui/actions.js";
 import { renderDesk, showLine } from "./ui/desk.js";
 import { onFloorPick, toast } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
 import { bindFeel } from "./ui/feel.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
+import { dragSetting, initSetup, placeSetup, showSetup } from "./ui/setup.js";
 import { initTips } from "./ui/tips.js";
 import { loadSession, manualNow, recompute, setAside, startFresh, state } from "./ui/state.js";
 
@@ -19,6 +20,7 @@ try {
 }
 state.now = state.run.des.at(state.time);
 bindFeel();
+initSetup();
 bindEvents();
 renderDesk();
 renderHeader();
@@ -28,8 +30,12 @@ if (!readable) {
   toast("Your last game could not be read, so this is a new one.");
 }
 requestAnimationFrame(async () => {
-  state.floorView = await createFloorView(byId("factory"), onFloorPick);
+  state.floorView = await createFloorView(byId("factory"), onFloorPick, {
+    onSet: (key, way) => dragSetting(key, way, applyField),
+    onPlace: placeSetup,
+  });
   state.floorView.update(state.run, state.now, manualNow());
   state.floorView.show(!state.view);
   showLine();
+  showSetup();
 });

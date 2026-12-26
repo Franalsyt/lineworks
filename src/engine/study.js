@@ -199,7 +199,7 @@ export function refusePlans([base, ...plans]) {
   }
   return plans.some((plan) => describePlan(base, plan).length)
     ? null
-    : "Both plans are the same. Change a setting and run MRP, or set a baseline.";
+    : "Both plans are the same. Change a setting and plan production, or set a baseline.";
 }
 
 // ---- Playing ----

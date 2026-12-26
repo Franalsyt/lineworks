@@ -51,6 +51,7 @@ import {
 } from "./parts.js";
 import { downHours, siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
+import { showSetup } from "./setup.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
 
@@ -277,7 +278,7 @@ export function materialTab() {
       ICONS.CirclePlay +
         (mat.lot === "FX" && mat.size === 1440 ? " Replay 1,440-vial lot" : " Try a 1,440-vial lot"),
       "trial",
-      "Set FX to 1,440 vials, run MRP and replay the buildup",
+      "Set FX to 1,440 vials, plan production and replay the buildup",
     );
   }
   const { finished } = MATERIALS[state.material];
@@ -1149,6 +1150,7 @@ export function renderPending() {
     ? ICONS.CircleAlert + " Edits pending" + button("discard", "Discard edits", "link")
     : "";
   byId("run").classList.toggle("ready", edited);
+  showSetup(); // the plant shows the same edits
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Plan production";
     byId("run").title = "Run MRP and play the 28 days from day 1";

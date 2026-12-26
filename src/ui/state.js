@@ -43,6 +43,7 @@ export const state = {
   master: { kind: "material", id: null }, // the record of master data shown there, see master.js
   trace: { figure: "service", steps: 8, open: [], node: null, replay: false }, // see dataflow.js
   process: { station: "so", sale: "" }, // the step and the customer order shown there, see process.js
+  setup: null, // while the plant is being set up: { open: the setting that is open, or null }, see setup.js
   editing: null,
   scene: 0,
   policies: [], // plans kept for "Which plan is better?": planning data only, two at most

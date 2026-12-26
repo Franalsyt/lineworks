@@ -7,6 +7,9 @@ import { pickedStore } from "./loads.js";
 /** `hit` is a pick number or the thing itself; `stock` is the free stock per material now. */
 export function nameOf(hit, stock) {
   if (typeof hit == "object") {
+    if (hit.setting) {
+      return hit.name;
+    }
     if (hit.order) {
       return "Order " + hit.order;
     }

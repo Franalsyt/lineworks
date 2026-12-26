@@ -534,3 +534,25 @@ dialog[open]{animation:arrive .24s cubic-bezier(.3,1.35,.5,1)}
 @keyframes landed{40%{scale:1.07}}
 @media(max-width:800px){.process-detail{grid-template-columns:minmax(0,1fr);margin:12px 12px 0}.process-bar,.process-map{padding-left:12px;padding-right:12px}.process-told{margin:0 12px 10px!important}}
 @media(prefers-reduced-motion:reduce){.process-map .gnode.new,.process-map .gnode em{animation:none}}
+
+/* Setting up the plant: every setting is a thing on the floor */
+.tags.setup .tag,.tags.setup .boardchip:not(.setting){display:none}
+.pictures.four{grid-template-columns:1fr 1fr}
+.boardchip.setting{padding:2px 7px;cursor:ns-resize;touch-action:none;border-radius:20px}
+.boardchip.setting span{color:#12715f;font-weight:620}
+.boardchip.setting.open{border-color:#169b81;background:#e5f6ef;box-shadow:0 0 0 2px #169b8140}
+#setting{position:absolute;z-index:3;width:318px;max-width:calc(100% - 20px);max-height:calc(100% - 20px);overflow:auto;padding:12px 15px 14px;border-radius:13px;background:#fff;border:1px solid var(--b);box-shadow:0 10px 34px #173b3830}
+#setting h3{margin:0}
+#setting h4{margin:12px 0 -2px;font-size:.8rem;font-weight:620}
+#setting .field{margin-top:11px}
+#setting .switch{margin-top:11px}
+.pictures{display:grid;grid-template-columns:repeat(auto-fit,minmax(84px,1fr));gap:7px;margin-top:9px}
+.pictures button{display:block;padding:8px 5px;border:1.5px solid var(--b);border-radius:10px;background:#fff;text-align:center;line-height:1.25}
+.pictures button:hover{border-color:#41b69e}
+.pictures .selected{border-color:#169b81;background:#e5f6ef}
+.pictures svg{display:block;width:100%;height:36px;margin-bottom:5px}
+.pictures b{display:block;font-size:.77rem;font-weight:620}
+.pictures small{display:block;margin-top:2px;font-size:.68rem;color:#526664}
+.roombar{height:12px;margin-top:11px;border-radius:6px;overflow:hidden;background:#25af97}
+.roombar i{display:block;height:100%;background:#f36f52;transition:width .25s}
+#notice .done{background:var(--green);color:#fff!important}
