@@ -1,5 +1,5 @@
 import { judge, wantsDominoes } from "./chaos.js";
-import { openRipple } from "./ripple.js";
+import { openRipple, rippleAfterDialog } from "./ripple.js";
 import { factsOf } from "./jury.js";
 import { decisionsUntil, prepareConfig } from "../engine/prepare.js";
 import { clone } from "../engine/util.js";
@@ -160,6 +160,9 @@ export function runMrp(replay = false, confirmed = false) {
       issuesDialog();
     } else if (isWon) {
       goalDialog(true);
+      if (wantsDominoes()) {
+        rippleAfterDialog();
+      }
     } else if (!same && wantsDominoes()) {
       showPlant();
       openRipple();

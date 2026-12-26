@@ -20,7 +20,7 @@ import {
   whoPays,
 } from "./jury.js";
 import { lateReason, makerOf } from "./late.js";
-import { closeRipple, onRipple } from "./ripple.js";
+import { closeRipple, isRippleWaiting, onRipple } from "./ripple.js";
 import { sameData, state } from "./state.js";
 
 const WORD = "chaos";
@@ -123,7 +123,7 @@ function voss(anger) {
   const eye = (x, r) =>
     `<circle cx="${x}" cy="62" r="${r}" fill="#fff" stroke="#253942" stroke-width="4"/><circle class="pupil" cx="${x}" cy="62" r="${7 - 1.35 * anger}" fill="#101c22"/>`;
   return (
-    `<path d="M10 66Q-4 40 16 26 20 2 44 8q16-12 32 0 26-6 28 18 18 14 6 40Z" fill="#e8eef0"/><ellipse cx="60" cy="68" rx="37" ry="44" fill="${["#f0d0b4", "#ead0ba", "#e2d0c1", "#d9d0c8", "#cfd2d1"][anger]}"/>` +
+    `<path d="M10 66Q-4 40 16 26 20 2 44 8q16-12 32 0 26-6 28 18 18 14 6 40Z" fill="#fff" stroke="#8fa9b3" stroke-width="2.5"/><ellipse cx="60" cy="68" rx="37" ry="44" fill="${["#f0d0b4", "#ead0ba", "#e2d0c1", "#d9d0c8", "#cfd2d1"][anger]}"/>` +
     '<path d="M54 60h12" stroke="#253942" stroke-width="4"/>' +
     eye(41, 15) +
     `<g class="${anger > 1 ? "twitch" : ""}">${eye(79, 15 + (anger > 2 ? 3 : 0))}</g>` +
@@ -206,6 +206,7 @@ export function askBet(go) {
     return false;
   }
   closeRipple();
+  bet = null;
   const anger = angerOf(factsOf(state.run));
   const box = document.createElement("dialog");
   box.className = "bet";
@@ -334,7 +335,7 @@ export function judge(before) {
   blame = "";
   clearTimeout(answerTimer);
   setTimeout(() => {
-    if (isOn && !state.ripple && !state.view) {
+    if (isOn && !state.ripple && !state.view && !isRippleWaiting()) {
       speakUp();
     }
   }, 60);

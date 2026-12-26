@@ -4,7 +4,7 @@ import { runFactory } from "../engine/simulate.js";
 import { configAt } from "../engine/prepare.js";
 import { dominoes, editsBetween, without } from "../engine/ripple.js";
 import { dayCode, formatNumber } from "../engine/util.js";
-import { button, byId, iconButton, keepFocus } from "./dom.js";
+import { button, byId, dialogEl, iconButton, keepFocus } from "./dom.js";
 import { sound } from "./feel.js";
 import { money, oneDecimal } from "./format.js";
 import { ICONS } from "./icons.js";
@@ -179,6 +179,21 @@ export function openRipple() {
   draw();
   timer = setTimeout(fall, isCalm() ? 0 : 450);
   return true;
+}
+
+let waiting = false;
+export const isRippleWaiting = () => waiting;
+/** Plays it once the window that is open now is closed, unless the player went elsewhere from there. */
+export function rippleAfterDialog() {
+  const { run } = state;
+  waiting = true;
+  const goOn = () => {
+    waiting = false;
+    if (state.run === run && !state.view && !dialogEl.open) {
+      openRipple();
+    }
+  };
+  dialogEl.addEventListener("close", () => setTimeout(goOn, 50), { once: true });
 }
 
 export function closeRipple() {
