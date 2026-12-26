@@ -181,6 +181,9 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
   const HOP = 420;
   let oddities = []; // what people have left on the floor: [{ clue, day }], see clues.js
   let pins = null; // the dominoes that lie: [{ chip, place }]
+  let life = null; // what goes on besides the run, only in an investigation: see src/enquete/life.js
+  let followed = null; // who the camera follows
+  const lifeChips = new Map(); // names over people, beeps over stores, the paper at the gate
   let covers = false; // whether the pins take the place of the other labels
   let route = null; // { dots, tone, since }: a way through the plant, from place to place
   let growing = 0;
@@ -244,6 +247,49 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     }
   }
   /** Where a domino lies: on its line, at its store, or with the customers. */
+  /** Small labels that move with what they belong to. They are redrawn with it, and evade nothing. */
+  function placeLife({ people, scans, gate }) {
+    const wanted = [
+      ...people.map(({ name, x, z }) => ["who:" + name, "person", name, [x, 1.32, z]]),
+      ...scans.map((m) => ["scan:" + m, "scan", "Scan", STORE_SPOTS[m]]),
+      ...(gate ? [["gate", "gate", gate.text, gate.spot]] : []),
+    ];
+    for (const [key, chip] of lifeChips) {
+      if (!wanted.some(([one]) => one === key)) {
+        chip.remove();
+        lifeChips.delete(key);
+      }
+    }
+    for (const [key, kind, text, spot] of wanted) {
+      if (!lifeChips.has(key)) {
+        const chip = document.createElement("div");
+        chip.className = "lifechip " + kind;
+        tagLayer.append(chip);
+        lifeChips.set(key, chip);
+      }
+      const chip = lifeChips.get(key);
+      if (chip.textContent !== text) {
+        chip.textContent = text;
+      }
+      const [x, y] = renderer.project(...spot);
+      const half = kind === "gate" ? chip.offsetWidth / 2 + 4 : 0; // the paper has to be readable
+      chip.style.left = Math.max(half, Math.min(stage.clientWidth - half, x)) + "px";
+      chip.style.top = Math.max(kind === "gate" ? 60 : 0, y) + "px";
+    }
+  }
+  /** Keeps somebody in the middle of the picture. */
+  function keepUp(people) {
+    const one = people.find(({ name }) => name === followed);
+    if (one) {
+      const [x, y] = renderer.project(one.x, 1, one.z);
+      const [dx, dy] = [stage.clientWidth * 0.5 - x, stage.clientHeight * 0.5 - y];
+      if (Math.hypot(dx, dy) > 3) {
+        const share = calmly() || Math.hypot(dx, dy) < 6 ? 1 : 0.18;
+        renderer.drag(dx * share, dy * share, true);
+        redraw();
+      }
+    }
+  }
   function pinSpot({ line, store, clue, customer }) {
     if (clue) {
       return CLUE_SPOTS[clue];
@@ -591,7 +637,9 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
           '<div class="tagtop"><i class="dot"></i>' +
           LINE_NAMES[line] +
           " <strong></strong></div>" +
-          (blind ? "" : '<small></small><div class="mini"><i></i><i></i></div>') +
+          (blind
+            ? '<small class="counter"></small>'
+            : '<small></small><div class="mini"><i></i><i></i></div>') +
           "<span></span>";
         label.style.transition = "border-color .2s, outline-color .2s";
         label.querySelector(".dot").style.transition = "color .2s";
@@ -1006,6 +1054,20 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     } else {
       placeCards(place);
     }
+    const around = life?.(plant.t);
+    around?.people.forEach(({ person, x, z, turn, step, hasBox }) => {
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      place(models.bodies[person], x, 0.02, z, { person }, 1, [turn, 0, 0]);
+      for (const side of [-1, 1]) {
+        const limb = (model, offset, y, angle) =>
+          place(model, x + side * offset * cos, y, z - side * offset * sin, { person }, 1, [turn, angle, 0]);
+        limb(models.legs[person], 0.09, 0.39, 0.55 * step * side);
+        limb(models.arms[person], 0.23, 0.7, hasBox ? -1.35 : -0.55 * step * side);
+      }
+      if (hasBox) {
+        place(models.box, x + 0.42 * sin, 0.52, z + 0.42 * cos, { person }, 1, [turn, 0, 0]);
+      }
+    });
     motion.workers.forEach(({ x, z, turn: facing, step, spot, here }, line) => {
       const gesture = gestureOf(line);
       if (!here) {
@@ -1183,6 +1245,17 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     }
     renderer.animate(items, stored);
     countFrame(renderer.name);
+    tagLayer.classList.toggle("following", !!around?.people.some(({ name }) => name === followed));
+    if (around) {
+      placeLife(around);
+      keepUp(around.people);
+      around.counters.forEach((count, line) => {
+        const counter = labels[line].querySelector(".counter");
+        if (counter) {
+          counter.textContent = "Counter " + formatNumber(count);
+        }
+      });
+    }
   }
   let request = 0;
   let quickRequest = true;
@@ -1404,6 +1477,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
         }
         if (Math.abs(press.x - event.clientX) + Math.abs(press.y - event.clientY) > 3) {
           press.moved = true;
+          followed = null;
         }
         if (press.moved) {
           redraw();
@@ -1468,6 +1542,22 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     litter(list) {
       oddities = list;
       drawMoving();
+    },
+    /** `source(time)` tells what goes on besides the run: { people, scans, counters, gate }. */
+    live(source) {
+      life = source;
+      followed = null;
+      drawMoving();
+    },
+    /** The camera stays with this person from now on; null ends it. */
+    follow(name) {
+      followed = name;
+      if (name) {
+        stopGlide();
+        renderer.home();
+        renderer.zoom(1.9);
+        redraw();
+      }
     },
     /** Where the label of a setting is on the stage: { left, top, bottom }, or null. */
     spotOf(key) {
@@ -1534,6 +1624,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
       }
     },
     control(command) {
+      followed = null;
       if (command === "tags") {
         tagsVisible = !tagsVisible;
         redraw(false);

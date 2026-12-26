@@ -2,11 +2,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CAUSES, HOW } from "../src/enquete/causes.js";
-import { LINES, STORES, checksAt, finding, gapOf, story, verdict } from "../src/enquete/checks.js";
-import { MOST_CHECKS, tryCase } from "../src/enquete/draw.js";
+import { LINES, STORES, checksAt, finding, gapOf, proofOf, story, verdict } from "../src/enquete/checks.js";
+import { levelOf, tryCase } from "../src/enquete/draw.js";
 
 function firstCase(key) {
-  for (let seed = 1; seed < 30; seed++) {
+  for (let seed = 1; seed < 60; seed++) {
     const found = tryCase(seed, 0, key);
     if (found) {
       return found;
@@ -30,8 +30,12 @@ export function checkCauses(from, to) {
 
       // The records and the floor differ at the origin, and that check is the proof.
       const checks = checksAt(place).map(([id]) => id);
-      const odd = checks.filter((id) => finding(one, id).odd);
-      assert.equal(odd.length, 1, checks.join());
+      const odd = [proofOf(answer)];
+      assert.ok(finding(one, odd[0]).odd);
+      assert.deepEqual(
+        checks.filter((id) => finding(one, id).odd),
+        how === "over" ? [] : odd, // a line that confirms too much works by the book in all else
+      );
       const guess = { place, how, dry: String(dry.lines[0] ?? "none"), next };
       assert.deepEqual(
         { ...verdict(one, guess, odd), proof: verdict(one, guess, odd).proof.done },
@@ -45,13 +49,12 @@ export function checkCauses(from, to) {
       );
       assert.equal(verdict(one, guess, []).proof.done, false);
 
-      // The harmless things look just as odd, and a check of their place says that nothing is wrong there.
-      assert.equal(clues.length, MOST_CHECKS + 1, "more odd things than checks");
-      for (const { clue } of clues) {
-        const { place: there, clue: own } = CAUSES.find((cause) => cause.clue === clue);
-        if (own !== answer.cause.clue && there !== place && there.startsWith("line")) {
-          const found = checksAt(there).filter(([id]) => finding(one, id).odd);
-          assert.deepEqual(found, [], clue + " is harmless here");
+      // Whoever checks everything finds nothing else, but for a store that a line took too much from, and says so.
+      assert.equal(clues.length, levelOf("planner").things, "more odd things than checks");
+      for (const id of [...LINES, ...STORES].flatMap((there) => checksAt(there).map(([one]) => one))) {
+        const found = finding(one, id);
+        if (found.odd && id !== odd[0]) {
+          assert.ok(how === "more" && /A line took more/.test(found.text), id);
         }
       }
       const { plan, real } = gapOf(one);

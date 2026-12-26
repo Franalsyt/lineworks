@@ -22,6 +22,9 @@ export function nameOf(hit, stock) {
     if (hit.pallet) {
       return "Pallet " + hit.pallet + " for " + hit.sales.join(", ");
     }
+    if (hit.person != null) {
+      return "Somebody on an errand";
+    }
     if (hit.board != null) {
       return BOARD_NAMES[hit.board];
     }

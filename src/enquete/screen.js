@@ -8,8 +8,10 @@ import { byId, dialogEl } from "../ui/dom.js";
 import { clock } from "../ui/format.js";
 import { ICONS } from "../ui/icons.js";
 import { quietUntil } from "../ui/night.js";
+import { PEOPLE } from "./causes.js";
 import { beliefs, checksAt, noteOf, spotOf, story } from "./checks.js";
-import { MOST_CHECKS, makeCase } from "./draw.js";
+import { LEVELS, levelOf, makeCase } from "./draw.js";
+import { lifeOf } from "./life.js";
 import { planPins } from "./plan.js";
 import { QUESTIONS, panel, press, tabsOf } from "./panels.js";
 
@@ -28,19 +30,22 @@ const NIGHT = 20; // how much faster the nights go by
 const root = byId("enquete");
 const part = (name) => root.querySelector("." + name);
 let theCase = null;
+let life = null; // what goes on in it besides the run
 let file = null; // what the player has done: kept, but for the case itself
 let view = null;
 let viewStarts = null;
 let time = 0;
 let speed = 600;
+let walk = null; // the errand that the camera follows
 let frame = 0;
 let last = 0;
 let drawing = 0; // counts the cases that were begun, so that an old one does not arrive late
 let onLeave = () => {};
 let comeFrom = null;
 
-const freshFile = (seed) => ({
+const freshFile = (seed, level = "planner") => ({
   seed,
+  level,
   checks: [],
   seen: [],
   guess: {},
@@ -57,8 +62,8 @@ const freshFile = (seed) => ({
 /** Only the number of the case and what the player did. The cause is in neither. */
 function keep() {
   try {
-    const { seed, checks, seen, guess, done } = file;
-    localStorage.setItem(KEY, JSON.stringify({ seed, checks, seen, guess, done }));
+    const { seed, level, checks, seen, guess, done } = file;
+    localStorage.setItem(KEY, JSON.stringify({ seed, level, checks, seen, guess, done }));
   } catch {
     // Without storage the case lasts as long as the page.
   }
@@ -67,14 +72,14 @@ function keep() {
 function kept() {
   try {
     const old = JSON.parse(localStorage.getItem(KEY));
-    if (!Number.isInteger(old?.seed)) {
-      return null;
+    if (!Number.isInteger(old?.seed) || !Object.hasOwn(LEVELS, old.level)) {
+      return null; // without a level it is from before there were any, and the number meant another case
     }
     const texts = (list) =>
       Array.isArray(list) ? [...new Set(list.filter((one) => typeof one === "string"))] : [];
-    const [checks, seen] = [texts(old.checks).slice(0, MOST_CHECKS), texts(old.seen)];
+    const [checks, seen] = [texts(old.checks).slice(0, levelOf(old.level).checks), texts(old.seen)];
     return {
-      ...freshFile(old.seed),
+      ...freshFile(old.seed, old.level),
       ...((checks.length || seen.length) && { tab: "case" }), // the player is in the middle of it
       checks,
       seen,
@@ -168,6 +173,7 @@ const storyPins = () =>
     .map(({ day, pin, place, tone }) => ({ place, text: `${dayCode(day)} · ${pin}`, tone }));
 
 function stop() {
+  walk = null;
   cancelAnimationFrame(frame);
   frame = 0;
   drawPlay();
@@ -182,8 +188,18 @@ function drawPlay() {
 function step(stamp) {
   const passed = Math.min(0.2, (stamp - last) / 1000);
   last = stamp;
-  const quiet = quietUntil(theCase.run, theCase.run.des.at(time));
+  // The nights go by quickly, but not while somebody is about.
+  const next = life.errands.find(({ to }) => to > time);
+  const sleeps = next?.from <= time ? null : quietUntil(theCase.run, theCase.run.des.at(time));
+  const quiet = sleeps == null ? null : Math.min(sleeps, next?.from ?? Infinity);
   time = quiet == null ? time + passed * speed : Math.min(quiet, time + passed * speed * NIGHT);
+  if (walk && time >= walk.to) {
+    time = walk.to;
+    showFloor();
+    stop();
+    view?.control("home");
+    return;
+  }
   if (time >= latest()) {
     time = latest();
     showFloor();
@@ -205,6 +221,23 @@ function play() {
   last = performance.now();
   frame = requestAnimationFrame(step);
   drawPlay();
+}
+
+/** Walks along with somebody, from the beginning of the next errand on, or of the last one there was. */
+function follow(who) {
+  const mine = life.errands.filter((one) => one.who === who && one.to < latest());
+  const next = mine.find(({ from }) => from > time) ?? (time >= theCase.now - DAY ? mine[0] : mine.at(-1));
+  if (!next) {
+    return;
+  }
+  stop();
+  time = next.from + 1;
+  speed = 60;
+  part("enqspeed").value = speed;
+  showFloor();
+  view?.follow(PEOPLE[who].name.split(",")[0]);
+  play();
+  walk = next;
 }
 
 function goTo(moment) {
@@ -283,7 +316,7 @@ function onPick(hit) {
 function check(id) {
   if (
     file.done ||
-    file.checks.length >= MOST_CHECKS ||
+    file.checks.length >= levelOf(file.level).checks ||
     file.checks.includes(id) ||
     !checksAt(file.picked).some(([one]) => one === id)
   ) {
@@ -328,16 +361,18 @@ async function openCase(next) {
   view?.show(false);
   part("enqtabs").innerHTML = "";
   part("enqpins").hidden = true;
-  part("enqnumber").textContent = "Case " + file.seed;
+  part("enqnumber").textContent = `Case ${file.seed} · ${levelOf(file.level).name}`;
   part("enqbody").innerHTML =
     "<div class='wait' role='status'><h3>Something is going wrong somewhere…</h3><p>A month is being played, with one thing in it that no record shows. This takes a few seconds.</p></div>";
   const breathe = () => new Promise((go) => setTimeout(go, 20));
   await breathe();
-  const [found] = await Promise.all([makeCase(file.seed, breathe), startView()]);
+  const [found] = await Promise.all([makeCase(file.seed, breathe, file.level), startView()]);
   if (mine !== drawing) {
     return;
   }
   theCase = found;
+  life = lifeOf(theCase);
+  theCase.deliveries = life.deliveries;
   file.checks = file.checks.filter((id) =>
     /^(count:(\d|10)|(time|weigh):[0-3]|ask:(ilse|bruno|tomek|noor|magda))$/.test(id),
   );
@@ -350,6 +385,7 @@ async function openCase(next) {
   keep();
   setRange();
   view?.litter(theCase.clues);
+  view?.live(life.at);
   view?.show(!root.hidden);
   showFloor();
   showPins();
@@ -413,6 +449,8 @@ const DEEDS = {
   },
   day: (key) => goTo(Number(key) * DAY + (Number(key) === Math.floor(theCase.now / DAY) ? 18 : 10) * 3600),
   camera: (key) => view?.control(key),
+  follow: (who) => follow(who),
+  delivery: (k) => goTo(theCase.deliveries[Number(k)].t - 300),
   accuse,
   pins: () => {
     if (file.tab === "plan" || file.done) {
@@ -422,7 +460,7 @@ const DEEDS = {
     }
     showPins();
   },
-  another: () => openCase(freshFile(newSeed())),
+  another: (level) => openCase(freshFile(newSeed(), level)),
 };
 /** What works while a case is still being drawn. */
 const ALWAYS = ["leave"];

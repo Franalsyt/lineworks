@@ -1,6 +1,8 @@
 // What happens on the floor and is in no record. `config.hidden` is plain data, drawn before the run like the world:
 //
 //   losses  [{ t, m, q }]                 at t that much of a material leaves its store, as far as there is any
+//   shorts  [{ m, factor, from }]         from then on only that share of a delivery is in it, and all of it is booked
+//   claims  [{ line, m, factor, from }]   from then on only that share of what the line books as made is there
 //   doses   [{ line, m, factor, from }]   from then on the line takes `factor` times what the recipe says
 //   paces   [{ line, factor, from }]      from then on the line works at that share of its speed
 //   found   t                             somebody counts: the records are put right, all of this ends, and MRP runs
@@ -48,6 +50,26 @@ export const hitOrders = (run, twin, least = 5) =>
 
 /** Late packs of the orders due after `day`. */
 export const lateAfter = (run, day) => sum(run.sales, ({ d, late = 0 }) => (d > day ? late : 0));
+
+/** The share of a delivery that is really in it. */
+export const unloadedShare = (config, m, t) =>
+  config.hidden?.shorts?.find((one) => one.m === m && t >= one.from)?.factor ?? 1;
+
+/** What the counter on a line shows: good pieces since midnight. It counts what is there, and not what is booked. */
+export function countedBy({ des, config }, line, time) {
+  const midnight = 86400 * Math.floor(time / 86400);
+  const share = (m, t) =>
+    config.hidden?.claims?.find((one) => one.line === line && one.m === m && t >= one.from)?.factor ?? 1;
+  let made = 0;
+  for (const units of des.units) {
+    for (const unit of units) {
+      if (unit.line === line && unit.done > midnight && unit.done <= time) {
+        made += unit.q * share(unit.j.m, unit.done);
+      }
+    }
+  }
+  return made;
+}
 
 /** The recipes of a line: [{ made, op, bom }], one per product, as the system knows them. */
 export const recipesOf = (config, line) =>

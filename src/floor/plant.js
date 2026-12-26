@@ -593,6 +593,7 @@ export function buildPlant() {
     [GOWN, ORANGE],
     [COAT, GREEN],
     [COAT, 0x3f8fd0],
+    [COAT, ORANGE], // the warehouse, only seen in an investigation
   ];
   const bodies = CLOTHES.map(([color, stripe]) => part(() => gowned(color, stripe)));
   const arms = CLOTHES.map(([color]) =>
@@ -743,6 +744,11 @@ export function buildPlant() {
     };
   };
   const empty = part(glassware);
+  /** What somebody carries: a closed box, the same for everything. */
+  const parcel = part(() => {
+    box(0, 0.14, 0, 0.44, 0.3, 0.34, CARD, 0.02);
+    box(0, 0.292, 0, 0.1, 0.01, 0.345, TAPE);
+  });
   let clues;
   let full;
   /** Vials that got more than they should. */
@@ -754,6 +760,7 @@ export function buildPlant() {
     main,
     site,
     fullVial,
+    box: parcel,
     clues: () => (clues ??= buildClues({ part, box, cylinder, ball, rod, carton, drum })),
     setup,
     rackLevel,

@@ -151,7 +151,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   const { hidden } = config;
   const unseen = mats.map(() => 0); // booked, and not there
   const gaps = []; // { t, m, q }: how much that is from t on
-  const slips = [...(hidden?.losses ?? [])]; // still to come
+  const slips = (hidden?.losses ?? []).toSorted((a, b) => a.t - b.t); // still to come
   let isFound = false;
   const miss = (m, qty) => {
     unseen[m] = round6(unseen[m] + qty);
@@ -162,6 +162,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     isFound
       ? 1
       : (hidden?.[kind]?.find((one) => one.line === line && one.m === m && now >= one.from)?.factor ?? 1);
+  /** The part of a delivery that is really in it. */
+  const share = (m) =>
+    isFound ? 1 : (hidden.shorts?.find((one) => one.m === m && now >= one.from)?.factor ?? 1);
   /** Somebody counted: from now on the records say what is there, and the floor works by the book. */
   function findOut() {
     isFound = true;
@@ -220,7 +223,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   function takeLots(material, qty) {
     const taken = [];
     let head = lotHead[material];
-    for (; qty > EPS; ) {
+    for (; qty > EPS;) {
       const lot = lots[material][head];
       if (!lot) {
         throw Error("Missing input in " + MATERIAL_NAMES[material]);
@@ -322,13 +325,18 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
   }
   function unloadStaging() {
-    for (let k = 0; k < staging.length; ) {
+    for (let k = 0; k < staging.length;) {
       const entry = staging[k];
       const qty = Math.min(entry.q, freeSpace(entry.m));
       if (qty > EPS) {
         moveStock(entry.m, qty, entry.why, entry.r ? planner.label(entry.r) : "", entry.lot, entry.index);
         if (entry.order) {
           Object.assign(movements.at(-1), { order: entry.order });
+        }
+        const lack = entry.r && hidden ? Math.round(qty * (1 - share(entry.m))) : 0;
+        if (lack) {
+          moveStock(entry.m, -lack, "Unseen");
+          miss(entry.m, lack);
         }
         entry.q = minus(entry.q, qty);
         entry.index = round6(entry.index + qty);
@@ -585,7 +593,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     );
   const recipeNeed = (job, item, qty) =>
     round6(((job.processed + qty) * item.q) / job.q) - round6((job.processed * item.q) / job.q);
-  const componentNeed = (job, item, qty) => recipeNeed(job, item, qty) * habit("doses", job.ops[0].line, item.m);
+  const componentNeed = (job, item, qty) =>
+    recipeNeed(job, item, qty) * habit("doses", job.ops[0].line, item.m);
   // ---- Goods issue and confirmation by hand ----
   // With `manual.issue` a job gets its components only when the player posts them; they wait at its line in
   // `job.staged`. With `manual.confirm` what it makes is in its store but is no stock until it is confirmed.
@@ -681,12 +690,25 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     }
     return null;
   }
+  const claimed = mats.map(() => 0); // booked as made and not there, not yet a whole piece
+  function dropClaimed({ m, ops }, qty) {
+    claimed[m] += qty * (1 - habit("claims", ops[0].line, m));
+    const gone = Math.min(Math.floor(claimed[m] + EPS), stock[m]);
+    if (gone > EPS) {
+      claimed[m] -= gone;
+      moveStock(m, -gone, "Unseen");
+      miss(m, gone);
+    }
+  }
   /** Books output of a job: the goods receipt, or for managed bulk the filling of its batch. */
   function book(job, qty, index) {
     if (qualityNow() && MATERIALS[job.m].level === 2) {
       fillBatch(job, qty);
     } else {
       moveStock(job.m, qty, job.kind, planner.label(job), job.id, index);
+      if (hidden?.claims) {
+        dropClaimed(job, qty);
+      }
     }
     job.posted = round6(job.posted + qty);
   }
@@ -1608,7 +1630,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       }
       updateQueue();
     };
-    for (releaseJobs(); now < dayEnd - EPS; ) {
+    for (releaseJobs(); now < dayEnd - EPS;) {
       if (++steps > 285000) {
         throw Error("This run exceeds 285,000 events. Reduce order quantities or line rates.");
       }
@@ -1732,7 +1754,14 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           nextTime = time;
         }
       };
-      for (const time of [waiting[0]?.t, checkpoints[0], news[0]?.t, stops[0]?.t, slips[0]?.t, isFound ? null : hidden?.found]) {
+      for (const time of [
+        waiting[0]?.t,
+        checkpoints[0],
+        news[0]?.t,
+        stops[0]?.t,
+        slips[0]?.t,
+        isFound ? null : hidden?.found,
+      ]) {
         // Exact, without the usual tolerance: nothing acts before its time.
         if (time > now && time < nextTime) {
           nextTime = time;
@@ -1894,7 +1923,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   function upper(list, value, key) {
     let low = 0;
     let high = list.length;
-    for (; low < high; ) {
+    for (; low < high;) {
       const mid = (low + high) >> 1;
       if (list[mid][key] <= value) {
         low = mid + 1;
@@ -2001,7 +2030,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     stockAt,
     ...(hidden && {
       /** What the records say is in stock. */
-      bookedAt: (m, time) => round6(stockAt(m, time) + (gaps.findLast((gap) => gap.m === m && gap.t <= time)?.q ?? 0)),
+      bookedAt: (m, time) =>
+        round6(stockAt(m, time) + (gaps.findLast((gap) => gap.m === m && gap.t <= time)?.q ?? 0)),
     }),
     limit: limits,
     ...(numbered && { limitAt }), // simulate() returns exactly what the original app does

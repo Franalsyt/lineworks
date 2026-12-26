@@ -1,8 +1,8 @@
 // SPOILERS. What can be wrong in the plant, and what people say about it. If you want to play, do not read on.
 //
 // A cause belongs to a place and is one of the ways in HOW. The thing it leaves on the floor (`clue`) can also stand
-// there in a game where it is harmless: only a count, a stopwatch or a scale tells the two apart. So `look` must not
-// say which it is, and `innocent` is what somebody says when it is harmless.
+// there in a game where it is harmless or means something else: only a count, a stopwatch or a scale tells them apart.
+// So `look` must not say which it is, and `innocent` is what somebody says when it is harmless.
 const DAY = 86400;
 
 /** What can go wrong at a place, in the words of the accusation. Some of them are never true. */
@@ -12,20 +12,89 @@ export const HOW = {
   slow: "The line works slower than the standard",
   place: "The goods are there, but not where the system looks",
   fewer: "A delivery was smaller than the paper said",
+  over: "The line confirms more than it makes",
   late: "Work is done, but booked too late",
   plan: "The plan is wrong, and the floor is right",
 };
 
 /** At five in the morning of every working day from `day` on, before the first shift. */
-const eachDay = (day, m, q) =>
+const eachDay = (day, m, q, isElsewhere = false) =>
   Array.from({ length: 28 - day }, (_, k) => day + k)
     .filter((d) => d % 7 < 5)
-    .map((d) => ({ t: (d + 5 / 24) * DAY, m, q }));
+    .map((d) => ({ t: (d + 5 / 24) * DAY, m, q, isElsewhere }));
 
 // The lines that a cause can stop, in the order of the flow. Both kinds of packing count as one.
 const PACKING = [[2, 3]];
 const FROM_FILLING = [[1], ...PACKING];
 const ALL = [[0], ...FROM_FILLING];
+
+/** The odd things on the floor. Each of them can mean several things, or nothing at all: CAUSES says what. */
+export const THINGS = {
+  note: {
+    who: "bruno",
+    look: "A yellow note on the hood of the filler, in blue ink: “A little extra. For the patients. ♥”",
+    innocent: [
+      "The note? That is about the biscuits in my locker. For the patients who wait at the gate. The filler has a seal, I cannot touch the dose.",
+      "That is Sabine’s birthday card. I give her a little extra oil every year. She is a filler, she has simple wishes.",
+    ],
+  },
+  cat: {
+    who: "bruno",
+    look: "A grey cat, asleep on the filler. The hood is warm there. It opens one eye, finds you boring, and closes it.",
+    innocent: [
+      "The cat? She sleeps through anything. Yesterday I ran the filler flat out, and she snored louder than Sabine.",
+      "She came in with the glass delivery. I asked quality, and quality said that she is not a deviation.",
+    ],
+  },
+  radio: {
+    who: "ilse",
+    look: "An old radio next to the columns. It plays a quiz show, very softly.",
+    innocent: [
+      "The radio? I only see the lips move, so to speak. The pump is far too loud for it. I listen in the break.",
+      "It only gets one station, and that one only in the lunch break. The rest of the day it is a paperweight.",
+    ],
+  },
+  torn: {
+    who: "tomek",
+    look: "A heap of torn cartons and a roll of tape beside the packing line.",
+    innocent: [
+      "That heap? Old samples from the supplier, from before your time. They were never in stock. I keep meaning to throw them out.",
+      "The apprentice practised. He tore, he taped, he learned. We booked all of it as training.",
+    ],
+  },
+  carpet: {
+    who: "magda",
+    look: "Flat cartons on the floor, laid out like a carpet. The ones in the middle are wet and have footprints.",
+    innocent: [
+      "The carpet is made of rubbish. Every carton in it was booked as scrap before it touched the floor. I am not an animal.",
+      "Somebody has to protect the floor when the forklift drips. Old cartons, from the waste press.",
+    ],
+  },
+  garden: {
+    who: "magda",
+    look: "Trays of glass vials with a little earth in them. In every vial, a tomato plant.",
+    innocent: [
+      "My tomatoes live in broken glass. Vials with a chip, all booked out as scrap. I have the papers, do you want the papers?",
+      "The council gives a prize for the greenest warehouse. Everything in there is waste glass, the jury checks that.",
+    ],
+  },
+  drums: {
+    who: "magda",
+    look: "Drums with a yellow band stand in a row, each with a crooked label. There is something orange under one of them.",
+    innocent: [
+      "Those drums are empty. They wait for the wash. Yellow is for washing, I invented it myself.",
+      "They belong to the cleaning company. They come on Monday, or on some Monday.",
+    ],
+  },
+  pyramid: {
+    who: "tomek",
+    look: "A pyramid of antibiotic packs with a ribbon on top. A card says: “Welcome, dear board members.”",
+    innocent: [
+      "All empty boxes, my friend. You can lift the whole pyramid with one hand. Please do not.",
+      "Pictures for the calendar. December, I think. The boxes are dummies from marketing.",
+    ],
+  },
+};
 
 export const CAUSES = [
   {
@@ -34,11 +103,7 @@ export const CAUSES = [
     stops: FROM_FILLING,
     how: "more",
     clue: "note",
-    look: "A yellow note on the hood of the filler, in blue ink: “A little extra. For the patients. ♥”",
-    who: "bruno",
     guilty: "The vials? They are beautiful. Nobody should get a sad vial. Sabine agrees.",
-    innocent:
-      "The note? That is about the biscuits in my locker. For the patients who wait at the gate. The filler has a seal, I cannot touch the dose.",
     draw: ({ whole }) => {
       const [day, factor] = [whole(3, 10), 1.25 + 0.05 * whole(0, 4)];
       return {
@@ -59,11 +124,7 @@ export const CAUSES = [
     stops: PACKING,
     how: "slow",
     clue: "cat",
-    look: "A grey cat, asleep on the filler. The hood is warm there. It opens one eye, finds you boring, and closes it.",
-    who: "bruno",
     guilty: "Shhh. She only sleeps when the hood does not shake.",
-    innocent:
-      "The cat? She sleeps through anything. Yesterday I ran the filler flat out, and she snored louder than Sabine.",
     draw: ({ whole }) => {
       const [day, factor] = [whole(2, 9), 0.44 + 0.02 * whole(0, 5)];
       return {
@@ -84,12 +145,8 @@ export const CAUSES = [
     stops: FROM_FILLING,
     how: "slow",
     clue: "radio",
-    look: "An old radio next to the columns. It plays a quiz show, very softly.",
-    who: "ilse",
     guilty:
       "The pump and the quiz do not go together. One of them has to whisper. I am in the semi-final, you know.",
-    innocent:
-      "The radio? I only see the lips move, so to speak. The pump is far too loud for it. I listen in the break.",
     draw: ({ whole }) => {
       const [day, factor] = [whole(1, 7), 0.48 + 0.03 * whole(0, 4)];
       return {
@@ -110,11 +167,7 @@ export const CAUSES = [
     stops: PACKING,
     how: "more",
     clue: "torn",
-    look: "A heap of torn cartons and a roll of tape beside the packing line.",
-    who: "tomek",
     guilty: "The new cartons are thin. I do not want a phone call. My packs do not tear.",
-    innocent:
-      "That heap? Old samples from the supplier, from before your time. They were never in stock. I keep meaning to throw them out.",
     draw: ({ whole }) => {
       const day = whole(1, 6);
       return {
@@ -130,16 +183,13 @@ export const CAUSES = [
   },
   {
     key: "carpet",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:5",
     stops: PACKING,
     how: "gone",
     clue: "carpet",
-    look: "Flat cartons on the floor, laid out like a carpet. The ones in the middle are wet and have footprints.",
-    who: "magda",
     guilty:
       "The floor is wet in the morning, and people have feet. I put down fresh ones every day. It looks clean, no?",
-    innocent:
-      "The carpet is made of rubbish. Every carton in it was booked as scrap before it touched the floor. I am not an animal.",
     draw: ({ whole }) => {
       const [day, q] = [whole(1, 5), 10 * whole(7, 13)];
       return { day, hidden: { losses: eachDay(day, 5, q) }, size: `${q} cartons every working day` };
@@ -152,16 +202,13 @@ export const CAUSES = [
   },
   {
     key: "garden",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:4",
     stops: FROM_FILLING,
     how: "gone",
     clue: "garden",
-    look: "Trays of glass vials with a little earth in them. In every vial, a tomato plant.",
-    who: "magda",
     guilty:
       "The whole street wants tomatoes this year. Glass is best, you see the roots. You should take a tray home.",
-    innocent:
-      "My tomatoes live in broken glass. Vials with a chip, all booked out as scrap. I have the papers, do you want the papers?",
     draw: ({ whole }) => {
       const [day, q] = [whole(1, 5), 50 * whole(10, 16)];
       return { day, hidden: { losses: eachDay(day, 4, q) }, size: `${q} empty vials every working day` };
@@ -173,18 +220,20 @@ export const CAUSES = [
   },
   {
     key: "label",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:3",
     stops: ALL,
     how: "place",
     clue: "drums",
-    look: "Drums with a yellow band stand in a row, each with a crooked label. There is something orange under one of them.",
-    who: "magda",
     guilty:
       "The label printer had only yellow this week. A drum is a drum. They are all in the row at the front, very tidy.",
-    innocent: "Those drums are empty. They wait for the wash. Yellow is for washing, I invented it myself.",
     draw: ({ whole }) => {
       const [day, q] = [whole(1, 9), 10 * whole(8, 16)];
-      return { day, hidden: { losses: eachDay(day, 3, q) }, size: `a drum with ${q} L every working day` };
+      return {
+        day,
+        hidden: { losses: eachDay(day, 3, q, true) },
+        size: `a drum with ${q} L every working day`,
+      };
     },
     truth:
       "The label printer had run out of orange, so antibiotic broth got a yellow label and went to the wrong row. Purification waited for drums that stood a few metres away.",
@@ -194,17 +243,15 @@ export const CAUSES = [
   },
   {
     key: "pyramid",
+    isCarried: true, // before the shift somebody can be seen with it
     place: "store:0",
     stops: [],
     how: "place",
     clue: "pyramid",
-    look: "A pyramid of antibiotic packs with a ribbon on top. A card says: “Welcome, dear board members.”",
-    who: "tomek",
     guilty: "The board comes at the end of the month. It has to grow until then, that is the beauty of it.",
-    innocent: "All empty boxes, my friend. You can lift the whole pyramid with one hand. Please do not.",
     draw: ({ whole }) => {
       const [day, q] = [whole(2, 7), 5 * whole(6, 10)];
-      return { day, hidden: { losses: eachDay(day, 0, q) }, size: `${q} packs every working day` };
+      return { day, hidden: { losses: eachDay(day, 0, q, true) }, size: `${q} packs every working day` };
     },
     truth:
       "Tomek built a pyramid of real packs for the visit of the board, and it grew every day. The system still promised those packs to the hospital.",
@@ -212,6 +259,243 @@ export const CAUSES = [
       "Close to the customer there is no store left to hide a loss. The packs were made on time, and they were late all the same.",
     sap: "Packs that are not free for sale belong in blocked stock (movement 344). Then the availability check does not promise them.",
   },
+  // The same things again, and this time they mean something else.
+  {
+    key: "gate",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:1",
+    stops: PACKING,
+    how: "gone",
+    clue: "note",
+    guilty:
+      "People come to the gate, and they cough. What should I do, wave? There are so many vials in the buffer.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 8), 20 * whole(10, 20)];
+      return { day, hidden: { losses: eachDay(day, 1, q) }, size: `${q} vials every working day` };
+    },
+    truth:
+      "Bruno gave filled vials to people at the gate. He took them from the buffer in front of packing, and nobody booked it.",
+    lesson:
+      "A buffer between two lines belongs to nobody, so nobody counts it. The line before it looks good, and the line after it gets the blame.",
+    sap: "A withdrawal needs a posting, even a kind one (movement 201 on a cost center). A cycle count of the vial buffer (MI01, MI04, MI07) shows the gap.",
+  },
+  {
+    key: "shards",
+    place: "store:4",
+    stops: FROM_FILLING,
+    how: "gone",
+    clue: "cat",
+    guilty: "She takes a walk at night, over the glass. In the morning I sweep. We do not talk about it.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 5), 50 * whole(10, 16)];
+      return { day, hidden: { losses: eachDay(day, 4, q) }, size: `${q} empty vials every night` };
+    },
+    truth:
+      "The cat walked over the pallets with empty vials every night. Bruno swept up the glass and told nobody.",
+    lesson:
+      "Breakage that nobody reports is worse than breakage. The system sees full shelves and orders nothing.",
+    sap: "Scrap has its own posting (movement 551). Then the stock is right, and the reason is in the report.",
+  },
+  {
+    key: "drain",
+    place: "line:0",
+    stops: ALL,
+    how: "more",
+    clue: "radio",
+    guilty:
+      "When a question is hard, I may leave the valve open a moment. The drain is patient. It was the capital of Mongolia.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 6), 1.8 + 0.1 * whole(0, 6)];
+      return {
+        day,
+        hidden: { doses: [3, 9].map((m) => ({ line: 0, m, factor, from: day * DAY })) },
+        size: `${Math.round(100 * (factor - 1))}% too much broth for every gram`,
+      };
+    },
+    truth:
+      "Ilse listened to the quiz and left a valve open too long. Broth ran into the drain, and the system took only the recipe out of its books.",
+    lesson:
+      "A loss inside a process looks like a shortage from the supplier. Compare what went in with what should have gone in before you call him.",
+    sap: "Post the actual consumption of the process order instead of backflushing it, and watch the yield of the phase.",
+  },
+  {
+    key: "tapeslow",
+    place: "line:2",
+    stops: [],
+    how: "slow",
+    clue: "torn",
+    guilty:
+      "The cartons tear, so I tape them. Every one, by hand, with love. The robot waits. The robot has time.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.3 + 0.03 * whole(0, 5)];
+      return {
+        day,
+        hidden: { paces: [{ line: 2, factor, from: day * DAY }] },
+        size: `${Math.round(100 * factor)}% of its normal speed`,
+      };
+    },
+    truth:
+      "The cartons tore, so Tomek taped every one of them by hand while the packing line waited for him.",
+    lesson:
+      "When the last line slows down, no other line runs dry. The goods pile up in front of it, and only the customer waits.",
+    sap: "Confirm the real machine hours of packing and compare them with the standard values. Report the bad cartons to quality.",
+  },
+  {
+    key: "leak",
+    place: "store:3",
+    stops: ALL,
+    how: "gone",
+    clue: "carpet",
+    guilty:
+      "It is wet because it drips. It drips because the hose is old. The hose is old because nobody asks me about hoses.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 9), 10 * whole(8, 16)];
+      return { day, hidden: { losses: eachDay(day, 3, q) }, size: `${q} L of broth every working day` };
+    },
+    truth:
+      "A hose on the broth store leaked. Magda put cartons on the puddle, all of them properly booked, and never wrote down the broth.",
+    lesson:
+      "The thing you see is often only the plaster on the problem. Ask what it covers, and not only what it is made of.",
+    sap: "Losses in a store are posted as scrap (movement 551). A maintenance notification (IW21) gets the hose replaced.",
+  },
+  {
+    key: "fertiliser",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:2",
+    stops: FROM_FILLING,
+    how: "gone",
+    clue: "garden",
+    guilty:
+      "The glass is waste, I told you. But they had a mould, the poor things. A spoon from the bulk tank, and look at them now.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 8), 10 * whole(14, 26)];
+      return { day, hidden: { losses: eachDay(day, 2, q) }, size: `${q} g of bulk every working day` };
+    },
+    truth: "Magda cured her tomatoes with antibiotic bulk from the tank. They did very well.",
+    lesson: "The most expensive losses are often small in size. A few spoons of bulk are hundreds of vials.",
+    sap: "Bulk belongs under batch management. Every withdrawal then names a batch and an amount, and a check of the tank shows the rest.",
+  },
+  {
+    key: "parked",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:2",
+    stops: FROM_FILLING,
+    how: "place",
+    clue: "drums",
+    guilty:
+      "The tank was in my way, so I poured some of it into drums. It is all still here. Somewhere in that row, I would say.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 8), 10 * whole(14, 26)];
+      return { day, hidden: { losses: eachDay(day, 2, q, true) }, size: `${q} g of bulk every working day` };
+    },
+    truth:
+      "Magda poured bulk from the tank into drums and put them in a row on the floor. The system believed that all of it was in the tank.",
+    lesson:
+      "A second place for the same material needs a second place in the system. Else one of the two is invisible.",
+    sap: "Use a storage location of its own and a transfer posting (movement 311). Filling can then find the bulk.",
+  },
+  {
+    key: "builder",
+    place: "line:2",
+    stops: [],
+    how: "slow",
+    clue: "pyramid",
+    guilty:
+      "The boxes are empty, but the pyramid needs a steady hand. My hand cannot be at the line as well.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.3 + 0.03 * whole(0, 5)];
+      return {
+        day,
+        hidden: { paces: [{ line: 2, factor, from: day * DAY }] },
+        size: `${Math.round(100 * factor)}% of its normal speed`,
+      };
+    },
+    truth:
+      "Tomek built his pyramid of empty boxes during the shift, and the packing line ran on its slowest setting.",
+    lesson:
+      "The log says that the line was busy, because it was switched on. Busy hours and good packs are two different figures.",
+    sap: "Confirm quantity and time together for every operation. The difference to the standard values is the missing speed.",
+  },
+  // Nothing on the floor points to these.
+  {
+    key: "ear",
+    place: "line:1",
+    stops: PACKING,
+    how: "over",
+    clue: null,
+    who: "bruno",
+    guilty: "I type in what Sabine should have made. She tries so hard. Who am I to write down less?",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 1, m: 1, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed vials were made`,
+      };
+    },
+    truth:
+      "Bruno confirmed what the filler should have made, and not what the counter showed. The system saw a full vial buffer, and packing saw an empty one.",
+    lesson:
+      "A confirmation is a statement by a person, and a counter is a measurement. When the two differ, the plan follows the person.",
+    sap: "Compare the confirmed yield (CO11N, or the process order confirmation) with the machine counter. An interface from the line can post the yield by itself.",
+  },
+  {
+    key: "round",
+    place: "line:2",
+    stops: [],
+    how: "over",
+    clue: null,
+    who: "tomek",
+    guilty: "I write round numbers. A round number looks as if somebody has worked. The rest comes tomorrow.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 2, m: 0, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed packs were made`,
+      };
+    },
+    truth:
+      "Tomek confirmed round numbers, always above what the packing line had made. The system promised packs to the hospital that had never been packed.",
+    lesson:
+      "The last confirmation before the customer is the one that turns into a promise. An error there is late the same day.",
+    sap: "Compare the confirmed yield with the counter of the line at the end of every shift, and correct it with a cancellation (CO13) before the truck is planned.",
+  },
+  ...[
+    [3, ALL, "broth", "The driver is a poet. He said the drums are full of possibility."],
+    [
+      4,
+      FROM_FILLING,
+      "empty vials",
+      "The pallets are lighter than last year. I thought it was me, from the gym.",
+    ],
+    [
+      5,
+      PACKING,
+      "cartons",
+      "The paper from the supplier is always perfect. I sign it, I file it. Who opens a sealed box?",
+    ],
+  ].map(([m, stops, what, guilty]) => ({
+    key: "short" + m,
+    place: "store:" + m,
+    stops,
+    how: "fewer",
+    clue: null,
+    who: "magda",
+    guilty,
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), (m === 3 ? 0.2 : 0.4) + 0.05 * whole(0, 6)];
+      return {
+        day,
+        hidden: { shorts: [{ m, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of every delivery was in it`,
+      };
+    },
+    truth: `The supplier sent less than the delivery note said. Magda signed for the ${what} on the paper, and the system booked the paper.`,
+    lesson:
+      "The gate is where the outside world enters your records. An error there is believed by everybody after it.",
+    sap: "Count at goods receipt and post what is there (movement 101 with the real quantity). The difference goes to the supplier as a claim.",
+  })),
 ];
 
 /** What people say when they know nothing about it. Not all of it helps, and some of it blames the wrong one. */
@@ -257,3 +541,6 @@ export const PEOPLE = {
     ],
   },
 };
+
+/** Who is asked about a cause. */
+export const whoOf = ({ clue, who }) => (clue ? THINGS[clue].who : who);
