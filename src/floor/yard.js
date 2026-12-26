@@ -1,13 +1,14 @@
 // The trucks of a plant with a dock: from the road to a place in the yard, to the door, and away.
 // Everything follows from who stood at the door and when, so any moment can be shown at once.
+import { DOOR_OUT, DOOR_SILL } from "./places.js";
 import { EAST, NORTH, WEST, count, ease, wayOf } from "./ways.js";
 
 const DAY = 86400;
 /** The middle of the truck at the door; its open end looks into the plant. */
-export const DOOR = { x: 5.72, z: -12.32, turn: NORTH };
-export const SLOTS = [0, 1, 2].map((k) => ({ x: 2.9 - 2.5 * k, z: -8.7, turn: NORTH })); // the yard, behind the wall
-export const AWAY = 25; // out of sight, on the road
-const [INWARD, ACROSS, OUTWARD] = [-16.2, -15.6, -18.5]; // z of the lanes on the yard
+export const DOOR = { x: DOOR_OUT, z: DOOR_SILL - 2.42, turn: NORTH };
+export const SLOTS = [0, 1, 2].map((k) => ({ x: DOOR.x - 2.82 - 2.5 * k, z: DOOR.z + 3.62, turn: NORTH })); // the yard, behind the wall
+export const AWAY = 28; // out of sight, on the road
+const [INWARD, ACROSS, OUTWARD] = [3.88, 3.28, 6.18].map((far) => DOOR.z - far); // z of the lanes on the yard
 const CURVE = 2.5;
 
 const ARRIVE = 240; // seconds from the road to a place

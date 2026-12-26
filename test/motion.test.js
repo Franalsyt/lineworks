@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createScenario } from "../src/engine/scenarios.js";
 import { simulate } from "../src/engine/simulate.js";
-import { BELT_START, BENCH, benchPack, motionAt } from "../src/floor/motion.js";
+import { BELT_END, BELT_START, BENCH, benchPack, motionAt } from "../src/floor/motion.js";
 import { randomConfig } from "./helpers.js";
 
 const runs = [createScenario(), createScenario(1), createScenario(4), randomConfig(3), randomConfig(8)].map(
@@ -34,7 +34,7 @@ test("the robot takes a pack exactly when the engine says it leaves the belt", (
   const [des] = runs;
   for (const unit of des.units[0].filter(({ out }) => out != null).slice(0, 300)) {
     const { holding } = motionAt(des, unit.out + 0.001).robot;
-    assert.ok(Math.hypot(holding.x - 7.37, holding.y - 0.882, holding.z - 1.304) < 0.01);
+    assert.ok(Math.hypot(holding.x - BELT_END.x, holding.y - BELT_END.y, holding.z - BELT_END.z) < 0.01);
   }
 });
 
@@ -98,7 +98,7 @@ test("a pack made at the bench goes over to the belt without a jump", () => {
       assert.ok(Math.hypot(now.x - last.x, now.y - last.y, now.z - last.z) < 0.25, `after ${t} s`);
       last = now;
     }
-    assert.ok(last.x >= BELT_START && Math.abs(last.z - 1.304) < 1e-9);
+    assert.ok(last.x >= BELT_START && Math.abs(last.z - BELT_END.z) < 1e-9);
   }
 });
 

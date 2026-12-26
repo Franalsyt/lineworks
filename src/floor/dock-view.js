@@ -1,9 +1,9 @@
 // What a plant with a dock shows more: forklifts with their loads, pallets, trucks, signs and labels.
 import { MATERIALS } from "../engine/catalog.js";
 import { dayCode, formatNumber } from "../engine/util.js";
-import { DOOR_SILL, GOODS, LANE, ROWS, dockPlace, goodsSpot, loadSize } from "./dock.js";
+import { LANE, ROWS, dockPlace } from "./dock.js";
 import { SPOTS, loadSpot, slot } from "./motion.js";
-import { storePick } from "./loads.js";
+import { DOOR_SILL } from "./places.js";
 import { AWAY, SLOTS, missedAt } from "./yard.js";
 
 const DAY = 86400;
@@ -84,7 +84,7 @@ export function drawDock(place, models, { motion, states, config, picks, time },
 }
 
 /** What stands still for a while. */
-export function drawStanding(place, models, { motion, config, picks, stock }) {
+export function drawStanding(place, models, { motion, config, picks }) {
   const { site } = models;
   const { lanes } = config.site;
   if (motion.dock.lifts.length > 1) {
@@ -109,14 +109,6 @@ export function drawStanding(place, models, { motion, config, picks, stock }) {
       if (at === "door") {
         place(site.opening, x, 0.04, z, picks.get(no), 1, [turn, 0, 0]);
       }
-    }
-  }
-  for (const m of Object.keys(GOODS).map(Number)) {
-    const loads = Math.min(GOODS[m].most, Math.ceil(stock[m] / loadSize(m, config) - 1e-8));
-    const turn = m === 4 ? null : [Math.PI / 2, 0, 0];
-    for (let k = 0; k < loads; k++) {
-      const { x, y, z } = goodsSpot(m, k);
-      place(site.load(m), x, y, z, storePick(m), 1, turn);
     }
   }
 }

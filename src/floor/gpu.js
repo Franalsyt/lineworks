@@ -33,7 +33,7 @@ import {
   vec3,
   vec4,
 } from "three/tsl";
-import { START, frameOf, outlineOf, zoomed } from "./camera.js";
+import { PLANT_FIT, START, frameOf, outlineOf, zoomed } from "./camera.js";
 import { placement } from "./mesh.js";
 import { viewMatrix } from "./raster.js";
 
@@ -197,21 +197,20 @@ export async function createGpuRenderer(canvas, scenery, onLost, { forceWebGL, a
   let viewWidth = 0;
   let viewHeight = 0;
   let dirty = true;
-  let fit = null; // how the camera frames the scenery, see camera.js
+  let fit = PLANT_FIT; // how the camera frames the scenery, see camera.js
   const geometries = new Map([[scenery, main.geometry]]);
   /** Another plant to stand still in the background. */
-  function setScenery(next, nextFit = null) {
+  function setScenery(next, nextFit = PLANT_FIT) {
     scenery = next;
     fit = nextFit;
     if (!geometries.has(next)) {
       geometries.set(next, geometryOf(next));
     }
     main.geometry = geometries.get(next);
-    const { reach, sunX, sunZ } = fit ?? { reach: 11, sunX: 0, sunZ: 0 };
+    const { reach, sunX, sunZ } = fit;
     sun.target.position.set(sunX, 0, sunZ);
     sun.position.copy(SUN).multiplyScalar(25).add(sun.target.position);
-    const far = fit ? 60 : 45;
-    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far });
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, far: 60 });
     sun.shadow.camera.updateProjectionMatrix();
     dirty = true;
   }

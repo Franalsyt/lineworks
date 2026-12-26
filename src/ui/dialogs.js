@@ -887,21 +887,28 @@ export function storeDialog(store) {
   if (level === 2) {
     html += note(
       medicine === "Vitamin"
-        ? "The small tank in front holds the vitamin. Each transfer holds up to 10 g."
-        : "Two equal tanks share the buffer. Stock occupies the left tank first. Each transfer holds up to 10 g.",
+        ? "The small vessel with the yellow band holds the vitamin. Each transfer holds up to 10 g."
+        : "Two equal vessels share the buffer. Stock occupies the left one first. The card on a vessel is green when its bulk may be used, and yellow while some of it is in its test. Each transfer holds up to 10 g.",
     );
   }
   if (level < 2 && mixed) {
     html += note(
       level === 0
         ? "Antibiotic packs are on the lower level of the rack, vitamin packs on the upper one. Each level shows 24 equal shares of its capacity."
-        : "Antibiotic vials use two pallets, vitamin vials the third. Both medicines share the conveyor.",
+        : "Antibiotic vials use two shelves, vitamin vials the third. Both medicines share the conveyor.",
     );
   } else if (level < 2) {
     html += note(
       level === 0
         ? "The six warehouse pallets hold finished packs. The visible cases encode 48 equal shares of storage capacity."
         : "The rack shows 24 equal shares of vial storage. Each moving vial on the conveyor is an individual unit.",
+    );
+  }
+  if (level !== 2) {
+    html += note(
+      level === 1
+        ? "Green shelves hold vials that packing may use. What inspection rejects goes into the red cage in the store."
+        : "Green bays hold stock that may be used. Stock that is still in quality inspection stands in the yellow bay.",
     );
   }
   if (level === 3) {

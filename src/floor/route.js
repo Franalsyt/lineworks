@@ -1,22 +1,5 @@
 // A way through the plant, drawn over it as arcs of dots: the plan of an order, what the player suspects, or how a
-// gap travelled. See src/enquete. The places are the same for every way.
-
-/** Over each store, where its pin goes and where an arc begins or ends. */
-export const STORE_SPOTS = [
-  [-0.8, 2.75, -3.6],
-  [1.8, 1.4, -0.73],
-  [-5.25, 3.3, -0.95],
-  [-6.6, 1.2, -3.67],
-  [-1.6, 1.2, -1.3],
-  [-7.09, 1.3, 2.4],
-  [1.8, 2.75, -3.6],
-  [4.2, 1.4, -0.73],
-  [-6.34, 2.6, 0.88],
-  [-4.2, 1.2, -3.67],
-  [-7.09, 1.3, 2.4],
-];
-/** Where the goods leave: the road. */
-export const CUSTOMER_SPOT = [9.6, 0.5, -1.75];
+// gap travelled. See src/enquete. The places are the same for every way, see places.js.
 
 const STEP = 0.36;
 
