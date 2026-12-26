@@ -8,6 +8,7 @@ import {
   dayCode,
   formatNumber,
   isBought,
+  isPlannedAhead,
   isToOrder,
   minus,
   round6,
@@ -446,6 +447,19 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     }
   }
+  /**
+   * Strategy 50: planned orders for the forecast that no customer order has used up, from day `from` on. They
+   * stand in a planning segment: MRP orders their parts, and they can never be released.
+   */
+  function coverForecast(material, from) {
+    netForecast(material).forEach((qty, day) => {
+      if (day >= from && qty > 0) {
+        const before = plan.length;
+        coverShortage(material, day, qty, from, "Forecast, parts only");
+        plan.slice(before).forEach((order) => (order.planning = true));
+      }
+    });
+  }
   // ---- Master schedule: the player sets how much to make each week ----
   const byWeeks = (material) => mats[material].mrp === "M0";
   const spreads = []; // per material and week: { key, pieces }, the week's quantity per day
@@ -590,6 +604,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     if (isToOrder(mat)) {
       // Opening stock belongs to no customer order, so it covers none.
       coverSales(material, 0);
+      if (isPlannedAhead(mat)) {
+        coverForecast(material, 0);
+      }
       projectOne(material, mat.stock, 0);
       return;
     }
@@ -629,6 +646,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** Automatic mode: place every order whose release day has come. */
   function placeDue() {
     for (const order of plan) {
+      if (order.planning) {
+        continue;
+      }
       if (!order.invalid && !isPlaced(order) && !isManual(order) && (order.release ?? 0) <= today) {
         const record = recordOf(order);
         record.placed = clock;
@@ -640,6 +660,9 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
   function openProposal(no) {
     const record = find(no);
+    if (record?.order.planning) {
+      throw Error("Order " + no + " only plans parts, so it cannot be released or changed.");
+    }
     if (!record || record.placed != null || record.order.invalid) {
       throw Error(
         "Order " + no + (record?.placed != null ? " is already placed." : " is not an open proposal."),
@@ -673,6 +696,9 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
       if (order.sale) {
         book.slice(known).forEach((record) => (record.order.sale = order.sale));
+      }
+      if (order.planning) {
+        book.slice(known).forEach((record) => (record.order.planning = true));
       }
     }
     // Still impossible: that was reported before, so once is enough.
@@ -991,8 +1017,9 @@ export function createPlanner(config, { numbered = false } = {}) {
     const renew = ({ m, d }) => (reorderDay[m] = Math.min(reorderDay[m] ?? today, d));
     for (const record of book) {
       if (record.dropped == null && record.placed == null && !record.order.fixed) {
-        const { m, d, invalid } = record.order;
-        if (!invalid && d >= today && d < fenceEnd((next ?? { mats }).mats[m], today)) {
+        const { m, d, invalid, planning } = record.order;
+        // The planning segment follows the forecast, so no time fence keeps what is in it.
+        if (!invalid && !planning && d >= today && d < fenceEnd((next ?? { mats }).mats[m], today)) {
           continue; // the time fence protects it
         }
         if (byLevel(mats[record.order.m])) {
@@ -1086,6 +1113,9 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
       if (isToOrder(mat)) {
         coverSales(material, today);
+        if (isPlannedAhead(mat)) {
+          coverForecast(material, firstDay);
+        }
         return;
       }
       const fence = fenceEnd(mat, today);
@@ -1129,13 +1159,16 @@ export function createPlanner(config, { numbered = false } = {}) {
   }
   function saveVersion(why) {
     if (numbered) {
-      const lines = plan.map((order) => ({
-        no: recordOf(order).no,
-        m: order.m,
-        d: order.d,
-        q: order.q,
-        kind: order.kind,
-      }));
+      // What only plans parts will never be made, so it is no part of the plan to be measured against.
+      const lines = plan
+        .filter((order) => !order.planning)
+        .map((order) => ({
+          no: recordOf(order).no,
+          m: order.m,
+          d: order.d,
+          q: order.q,
+          kind: order.kind,
+        }));
       versions.push({ t: clock, why, lines });
     }
   }
@@ -1149,8 +1182,9 @@ export function createPlanner(config, { numbered = false } = {}) {
       if (!byLevel(mat) && !isToOrder(mat)) {
         needs.push({ m: material, d: today, q: mat.ss, kind: "Safety stock" });
       }
+      const seg = isPlannedAhead(mat) ? "planning" : undefined;
       for (const line of forecastLines(orders, sales, material, mat, firstDay)) {
-        needs.push({ m: material, ...line, kind: "Forecast" });
+        needs.push({ m: material, ...line, kind: "Forecast", seg });
       }
     });
     for (const sale of sales) {
@@ -1191,7 +1225,7 @@ export function createPlanner(config, { numbered = false } = {}) {
       }
     });
     for (const order of plan) {
-      const seg = isToOrder(mats[order.m]) ? order.sale : undefined;
+      const seg = order.planning ? "planning" : isToOrder(mats[order.m]) ? order.sale : undefined;
       supplies.push({ m: order.m, d: order.d, q: openQty(order), order, done: order.posted || 0, seg });
     }
     const spare = (material) => ({ VB: "Reorder level", DD: "Buffer" })[mats[material].mrp] ?? "Extra stock";

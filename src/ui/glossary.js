@@ -422,6 +422,16 @@ const WORDS = [
     "Production follows the forecast and fills a store, from which customer orders are served.",
   ],
   [
+    "Planning segment",
+    "planning segment",
+    "A part of the plan kept apart. With strategy 50 it holds the forecast: it orders parts and is never made.",
+  ],
+  [
+    "Assemble to order",
+    "assemble to order|assemble-to-order|without final assembly",
+    "Parts are made from the forecast and wait. The last step starts only with a customer order.",
+  ],
+  [
     "Sales order stock",
     "sales order stock",
     "Stock that belongs to one customer order. SAP marks it with the special stock indicator E.",

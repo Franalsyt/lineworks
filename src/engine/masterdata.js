@@ -25,7 +25,17 @@ import {
   locationText,
   unitText,
 } from "./organisation.js";
-import { byLevel, dayCode, euros, formatNumber, isBought, isToOrder, sum, unitPrice } from "./util.js";
+import {
+  byLevel,
+  dayCode,
+  euros,
+  formatNumber,
+  isBought,
+  isPlannedAhead,
+  isToOrder,
+  sum,
+  unitPrice,
+} from "./util.js";
 
 /**
  * The kinds of record: name, the tables that hold it, and the transactions that show it. A plant that makes
@@ -93,7 +103,8 @@ function materialViews(config, m, inForce) {
   const isDemand = mat.mrp === "PD";
   const limited = mat.lot !== "FX" && mat.mrp !== "M0";
   const mrp = isDemand && mat.fence ? "P1" : mat.mrp;
-  const consumed = finished && !byLevel(mat) && !isToOrder(mat); // a forecast to use up
+  // A forecast to use up: not for make-to-order, which has none.
+  const consumed = finished && !byLevel(mat) && (!isToOrder(mat) || isPlannedAhead(mat));
   const isStandard = priceControl(m) === "S";
   const price = unitPrice(costEstimate(inForce, m).price) + " / " + ONE[unit];
   const views = [
@@ -155,7 +166,11 @@ function materialViews(config, m, inForce) {
         !byLevel(mat) &&
         line(
           "Strategy group",
-          isToOrder(mat) ? "20 · Make-to-order" : "40 · Final assembly",
+          isPlannedAhead(mat)
+            ? "50 · Without final assembly"
+            : isToOrder(mat)
+              ? "20 · Make-to-order"
+              : "40 · Final assembly",
           "MARC-STRGR",
           at(mat.strategy ? "strategy" : "mrp"), // the two settings stand together on the desk
         ),

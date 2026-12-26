@@ -1,6 +1,6 @@
 // The stock/requirements list on the screen (MD04), and the overview of all materials that leads to it (MD07).
 import { MATERIAL_NAMES } from "../engine/catalog.js";
-import { ELEMENTS, MESSAGES, stockList } from "../engine/stocklist.js";
+import { ELEMENTS, MESSAGES, PLANNING, stockList } from "../engine/stocklist.js";
 import { dayCode, formatNumber, isToOrder, salesAt, sum } from "../engine/util.js";
 import { documentLink, documentsNow } from "./docs.js";
 import { saleAt } from "./dock.js";
@@ -55,9 +55,12 @@ export function stockListTable(m) {
   const toOrder = isToOrder(state.run.config.mats[m]);
   const lines = rows.flatMap((row, k) => {
     const isFirst = toOrder && (!k || rows[k - 1].sale !== row.sale);
-    const heading = row.sale
-      ? `Customer order ${saleLink(row.sale)}: its own stock`
-      : "Stock of no customer order";
+    const heading =
+      row.sale === PLANNING
+        ? "Planning segment: the forecast that orders the parts"
+        : row.sale
+          ? `Customer order ${saleLink(row.sale)}: its own stock`
+          : "Stock of no customer order";
     return [
       ...(isFirst
         ? [{ day: -1, html: `<tr class="mark"><td></td><td colspan="3">${heading}</td></tr>` }]

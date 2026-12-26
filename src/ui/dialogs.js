@@ -523,7 +523,7 @@ export function orderDialog(no) {
   );
   const started = order.startAt != null && order.startAt <= time;
   const end = order.ops
-    ? [done ? "Finished" : "Expected finish", "Not by day 28"]
+    ? [done ? "Finished" : "Expected finish", order.planning ? "Never: it only plans parts" : "Not by day 28"]
     : [done ? "Arrived" : "Expected arrival", order.arrival == null ? "—" : dayCode(order.arrival)];
   html += pane(
     "<h3>Plan</h3>" +
@@ -560,7 +560,7 @@ export function orderDialog(no) {
           ),
         )
         .join("") +
-      (order.invalid ? "" : partsText(order, isOpen && isManual(order))) +
+      (order.invalid || order.planning ? "" : partsText(order, isOpen && isManual(order))) +
       note(
         "Component issue · " +
           (order.start == null || (world && !started) ? "Pending" : dayCode(order.start)),
@@ -608,7 +608,12 @@ export function orderDialog(no) {
       "</div>" +
       note("A fixed proposal is left alone by replanning. A rejected one returns only when you replan.");
   }
-  if (!mine && !order.fixed && !order.invalid) {
+  if (order.planning) {
+    html += note(
+      "A planned order of the planning segment (strategy 50). MRP orders its parts, and a customer order " +
+        "takes its place. It can never become a process order.",
+    );
+  } else if (!mine && !order.fixed && !order.invalid) {
     html += note(
       order.ops
         ? "Firming keeps this quantity and target date. The job still competes for line capacity."
@@ -624,6 +629,7 @@ export function orderDialog(no) {
             // An order that the plan drops after the clock can still be fixed now, and says nothing about later.
             !order.fixed &&
               !order.invalid &&
+              !order.planning &&
               (order.dropped ?? Infinity) > state.time &&
               !(order.arrival >= 28)
               ? button("firm:" + no, ICONS.LockKeyhole + " Fix receipt", "secondary")

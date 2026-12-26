@@ -76,22 +76,26 @@ const capacityField = (material) =>
 /** Cap and liquid of each medicine in the pictures below. */
 const TINTS = { Antibiotic: ["#f0862e", "#ffc27a"], Vitamin: ["#e0c100", "#fbee8c"] };
 
-/** Make to stock or make to order, for a product that MRP plans by its demand. */
+/** The planning strategy of a product that MRP plans by its demand. */
 function strategyField(path, mat) {
-  const own = isToOrder(mat);
-  const choice = (value, label) =>
-    button(`pick:${path}:${value}`, label, own === (value === "20") ? "selected" : "");
+  const own = isToOrder(mat) ? mat.strategy : "40";
+  const choice = ([value, label]) =>
+    button(`pick:${path}:${value}`, `${value} · ${label}`, own === value ? "selected" : "");
+  const choices = [
+    ["40", "Make to stock"],
+    ["50", "Assemble to order"],
+    ["20", "Make to order"],
+  ];
+  const orders =
+    "Each customer order is planned on its own, lot for lot, and only its own packs can ship it. " +
+    "The safety stock, the lot rules and the packs in stock on day 1 do not count";
+  const text = {
+    20: orders + ", and neither does the forecast.",
+    50: orders + ". The forecast orders the parts only: it is never packed.",
+  }[own];
   return (
-    field(
-      "Planning strategy",
-      `<div class="segments">${choice("40", "40 · Make to stock") + choice("20", "20 · Make to order")}</div>`,
-    ) +
-    (own
-      ? note(
-          "Each customer order is planned on its own, lot for lot, and only its own packs can ship it. " +
-            "The forecast, the safety stock, the lot rules and the packs in stock on day 1 do not count.",
-        )
-      : "")
+    field("Planning strategy", `<div class="segments">${choices.map(choice).join("")}</div>`) +
+    (text ? note(text) : "")
   );
 }
 

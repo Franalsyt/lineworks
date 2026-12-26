@@ -3,7 +3,7 @@
 import { forecastLines } from "./forecast.js";
 import { fenceEnd } from "./planning.js";
 import { componentsOf, rulesAt } from "./prepare.js";
-import { byLevel, isBought, isToOrder, minus, round6, salesAt, sum } from "./util.js";
+import { byLevel, isBought, isPlannedAhead, isToOrder, minus, round6, salesAt, sum } from "./util.js";
 
 const DAY = 86400;
 const DAYS = 28;
@@ -28,6 +28,9 @@ export const ELEMENTS = {
 };
 const FIRM = new Set(["process", "purchase", "notice"]);
 
+/** The part of the list that holds the forecast of a material planned with strategy 50. */
+export const PLANNING = "planning";
+
 /** The exception messages the list can give, with SAP's numbers. A day belongs to those that end in one. */
 export const MESSAGES = {
   "06": "Start date is in the past",
@@ -39,6 +42,9 @@ export const MESSAGES = {
   56: "Nothing covers this need",
   96: "Stock is below the safety stock",
 };
+
+/** A day of the planning segment that has passed: no order will come for it, and it asks for nothing. */
+const isOver = (order, today) => order.planning && order.d < today;
 
 /** All that is open for material `m`, in no order yet: [{ d, type, q, doc, order, ref }], q never below 0. */
 function openElements(run, m, time, { docs, picked }, rules) {
@@ -56,7 +62,7 @@ function openElements(run, m, time, { docs, picked }, rules) {
         add("sale", doc.d, minus(doc.open, onDock), own);
       } else if (doc.type === "rs" && doc.center) {
         add("byHand", doc.d, doc.items[0].open, own);
-      } else if (doc.type === "pl" && !doc.gone) {
+      } else if (doc.type === "pl" && !doc.gone && !isOver(order, today)) {
         add("planned", doc.d, doc.q, own);
       } else if (doc.type === "pr" && doc.status === "Open") {
         add("request", order.arrival ?? doc.d, doc.q, own);
@@ -70,7 +76,7 @@ function openElements(run, m, time, { docs, picked }, rules) {
       }
     }
     // What an order takes, on the day it starts.
-    if (doc.type === "pl" && !doc.gone) {
+    if (doc.type === "pl" && !doc.gone && !isOver(order, today)) {
       add("dependent", order.release, mine(componentsOf(order, time, rules), "q"), own);
     } else if (doc.type === "rs" && !doc.center) {
       add("component", order.release, mine(doc.items, "open"), own);
@@ -144,8 +150,16 @@ export function stockList(run, m, time, { docs, stock, picked }) {
   const toOrder = isToOrder(mat);
   const isPlanned = !byLevel(mat); // reorder point and buffer look at the level, not at the needs
   const elements = openElements(run, m, time, { docs, picked }, rules);
-  const saleOf = ({ type, ref, order }) =>
-    !toOrder ? undefined : type === "sale" || type === "delivery" ? ref : order?.sale;
+  // Make-to-order parts: each customer order's own, and with strategy 50 the planning segment of the forecast.
+  const saleOf = ({ type, ref, order }) => {
+    if (!toOrder) {
+      return undefined;
+    }
+    if (type === "forecast" || order?.planning) {
+      return isPlannedAhead(mat) ? PLANNING : undefined;
+    }
+    return type === "sale" || type === "delivery" ? ref : order?.sale;
+  };
   const owned = toOrder ? ownStock(run, m, time) : new Map();
   for (const [sale, q] of picked ?? []) {
     if (toOrder && elements.some((one) => one.type === "delivery" && one.ref === sale)) {
@@ -225,7 +239,8 @@ function partOf({ elements, stock, safety, sale, mat, today, isPlanned }) {
     if (FIRM.has(type) && d < today) {
       return { message: "07" };
     }
-    if ((type === "planned" || type === "request") && order.release != null && order.release < today) {
+    const isLate = (type === "planned" || type === "request") && !order.planning;
+    if (isLate && order.release != null && order.release < today) {
       return { message: "06" };
     }
     if (!isPlanned || type === "lot") {

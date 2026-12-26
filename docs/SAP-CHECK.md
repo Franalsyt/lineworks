@@ -38,7 +38,7 @@ partners) is not covered by it, nor by the course below.
 | 11 | Forecast as planned independent requirement | **Confirmed**. | 205, 221 |
 | 12 | Which planning strategy | **Fixed**: the game behaves as strategy 40, planning with final assembly, and now says so. It is not make-to-stock (10), where sales orders do not change the plan. | 211–215 |
 | 13 | Order in which the forecast is used up | **Confirmed**: own day, backward, then forward (consumption mode 2). Forward before backward (mode 4) is not in the game. | 215–216 |
-| 14 | Make-to-order | **Fixed**: planning strategy 20 on a finished product. Each sales order is planned on its own without forecast, its stock is sales order stock, and components are planned for stock (individual/collective 2). | 212–217 |
+| 14 | Make-to-order | **Fixed**: planning strategy 20 on a finished product. Each sales order is planned on its own without forecast, its stock is sales order stock, and components are planned for stock (individual/collective 2). Strategy 50 is there too: the forecast that is left has planned orders in a planning segment, which cannot be converted and only order the parts. | 212–217 |
 | 15 | Schedule lines of a sales order | **Not in the book**. | |
 | 16 | When a sales order is on time | **Not in the book**. | |
 

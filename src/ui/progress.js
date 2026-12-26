@@ -30,6 +30,9 @@ export const daysText = (days) => days + (days === 1 ? " day" : " days");
  * is told that nobody can know at `time`: only the day the supplier promised, and what is late by now.
  */
 export function lateText(order, time, hidden = false) {
+  if (order.planning) {
+    return ""; // nothing is ever made for it, so it cannot be late
+  }
   if (hidden && !(order.finishAt <= time) && order.dropped == null && !order.invalid) {
     const today = Math.floor(time / DAY);
     if (today > order.d) {
