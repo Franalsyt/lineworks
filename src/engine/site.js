@@ -52,7 +52,7 @@ export function arrivalAfter(leave, { drive, window }) {
  */
 export function createSite(env) {
   const { settings, now, sales, trucks, stock, limits, freeSpace, rented, incoming } = env;
-  const { openDay, moveStock, postReceipt, postReturn } = env;
+  const { openDay, moveStock, postReceipt, postReturn, ready, reserveFor } = env;
   const pickups = []; // planned visits of customer trucks, in order of time
   const vehicles = []; // with goods for the stores, in order of arrival: { no, kind, come, entries, truck }
   const dock = []; // pallets: { no, m, q, parts: [{ sale, q, src }] }, src says from which lots
@@ -204,14 +204,14 @@ export function createSite(env) {
       settings().rank,
     );
   /** Up to `most` packs for the customer orders whose turn it is. */
-  function collect(m, last, most) {
+  function collect(m, last, most, least = 0) {
     const parts = [];
     let left = most;
     for (const sale of inTurn(last)) {
       if (left <= EPS) {
         break;
       }
-      const q = sale.m === m ? Math.min(sale.left, left) : 0;
+      const q = sale.m === m ? Math.min(sale.left, left, ready(sale, least)) : 0;
       if (q > EPS) {
         parts.push({ sale, q });
         left = minus(left, q);
@@ -232,13 +232,14 @@ export function createSite(env) {
         continue;
       }
       tried.push(m);
-      const full = collect(m, last, settings().pallet[m]);
-      if (full.q <= stock[m]) {
+      const full = collect(m, last, settings().pallet[m], settings().pallet[m]);
+      if (full.q > EPS && full.q <= stock[m]) {
         return full;
       }
       const hurry = truck.state === "Here" && now() >= lastCall(truck) - EPS;
-      if (hurry && stock[m] > EPS && !truck.rest.includes(m)) {
-        return { ...collect(m, last, stock[m]), truck };
+      const rest = hurry && stock[m] > EPS && !truck.rest.includes(m) && collect(m, last, stock[m]);
+      if (rest?.q > EPS) {
+        return { ...rest, truck };
       }
     }
     return null;
@@ -286,6 +287,7 @@ export function createSite(env) {
     const { m, q, truck } = next;
     truck?.rest.push(m);
     const parts = next.parts.map(({ sale, q: part }) => {
+      reserveFor(sale);
       const src = moveStock(m, -part, "To the dock", "Due " + dayCode(sale.d));
       sale.left = minus(sale.left, part);
       return { sale, q: part, src };

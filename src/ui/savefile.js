@@ -12,6 +12,8 @@ import { sum } from "../engine/util.js";
 import { DAY, DAY_LABELS } from "./format.js";
 
 const WORDS = [
+  "20",
+  "40",
   "PD",
   "VB",
   "DD",
@@ -464,6 +466,9 @@ export function checkConfig(config) {
     assertValid([mat.stock, mat.quality, mat.ss, mat.rop, mat.lead, mat.make].every(isAmount));
     assertValid(isAmount(mat.size) && mat.size >= 1);
     assertValid(["PD", "VB", "DD", "M0"].includes(mat.mrp) && ["EX", "FX", "WB", "MB"].includes(mat.lot));
+    assertValid(
+      mat.strategy === undefined || (MATERIALS[material].finished && ["40", "20"].includes(mat.strategy)),
+    );
     const { least = 0, most = 0, round = 0, early = 0, fence = 0 } = mat;
     assertValid([least, most, round].every((n) => whole(n, 0, 99999)) && !lotProblem(mat));
     assertValid(whole(early, 0, 10) && whole(fence, 0, 20));

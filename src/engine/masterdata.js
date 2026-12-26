@@ -25,7 +25,7 @@ import {
   locationText,
   unitText,
 } from "./organisation.js";
-import { byLevel, dayCode, euros, formatNumber, isBought, sum, unitPrice } from "./util.js";
+import { byLevel, dayCode, euros, formatNumber, isBought, isToOrder, sum, unitPrice } from "./util.js";
 
 /**
  * The kinds of record: name, the tables that hold it, and the transactions that show it. A plant that makes
@@ -93,6 +93,7 @@ function materialViews(config, m, inForce) {
   const isDemand = mat.mrp === "PD";
   const limited = mat.lot !== "FX" && mat.mrp !== "M0";
   const mrp = isDemand && mat.fence ? "P1" : mat.mrp;
+  const consumed = finished && !byLevel(mat) && !isToOrder(mat); // a forecast to use up
   const isStandard = priceControl(m) === "S";
   const price = unitPrice(costEstimate(inForce, m).price) + " / " + ONE[unit];
   const views = [
@@ -145,18 +146,23 @@ function materialViews(config, m, inForce) {
       bought
         ? line("Storage location, purchasing", locationOf(m), "MARC-LGFSB")
         : line("Storage location, production", locationOf(m), "MARC-LGPRO"),
-      !byLevel(mat) && line("Safety stock", qty(mat.ss), "MARC-EISBE", at("ss")),
+      !byLevel(mat) && !isToOrder(mat) && line("Safety stock", qty(mat.ss), "MARC-EISBE", at("ss")),
       isDemand && line("Safety time", days(mat.early ?? 0), "MARC-SHZET", at("early")),
     ],
     [
       "MRP 3",
-      finished && !byLevel(mat) && line("Strategy group", "40 · Final assembly", "MARC-STRGR"),
-      finished && !byLevel(mat) && line("Consumption mode", "2 · Backward, forward", "MARC-VRMOD"),
       finished &&
         !byLevel(mat) &&
+        line(
+          "Strategy group",
+          isToOrder(mat) ? "20 · Make-to-order" : "40 · Final assembly",
+          "MARC-STRGR",
+          at(mat.strategy ? "strategy" : "mrp"), // the two settings stand together on the desk
+        ),
+      consumed && line("Consumption mode", "2 · Backward, forward", "MARC-VRMOD"),
+      consumed &&
         line("Backward consumption", formatNumber(mat.back ?? 0) + " days", "MARC-VINT1", at("back")),
-      finished &&
-        !byLevel(mat) &&
+      consumed &&
         line("Forward consumption", formatNumber(mat.ahead ?? 0) + " days", "MARC-VINT2", at("ahead")),
       line("Availability check", "02 · Individual requirements", "MARC-MTVFP"),
     ],

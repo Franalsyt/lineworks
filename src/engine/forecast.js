@@ -1,5 +1,5 @@
 // What customer orders have left of the forecast. SAP calls it the consumption of planned independent requirements.
-import { round6, sum, times } from "./util.js";
+import { isToOrder, round6, sum, times } from "./util.js";
 
 const EPS = 1e-6;
 const DAYS = 28;
@@ -8,9 +8,13 @@ const isForecast = (m, d) => (line) => line.type === 1 && line.m === m && line.d
 /**
  * The forecast of material `m` that is left per day. Sales use the forecast of their own day first. What they
  * still need then uses earlier days (up to `back`), then later ones (up to `ahead`), the nearest first. Past days
- * count too, so replanning never consumes twice.
+ * count too, so replanning never consumes twice. A product made to order has no forecast.
  */
-export function forecastLeft(orders, sales, m, { back = 0, ahead = 0 }) {
+export function forecastLeft(orders, sales, m, mat) {
+  if (isToOrder(mat)) {
+    return times(DAYS, () => 0);
+  }
+  const { back = 0, ahead = 0 } = mat;
   const net = times(
     DAYS,
     (day) =>

@@ -1634,6 +1634,38 @@ test("a bulk batch in its test leads to where it went, and its record waits for 
   await app.healthy("a record in its test");
 });
 
+test("a product made to order plans each customer order and keeps its stock apart", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.press("view:2");
+    await app.press("ledger:0");
+    await app.press("view:0");
+    await app.press("tab:0");
+    await app.press("pick:mats.0.strategy:20");
+    assert.match(await app.page.innerText("body"), /Each customer order is planned on its own, lot for lot/);
+    await app.press("run");
+    await app.close();
+    await app.clock(10, 45000);
+    await app.press("view:2");
+    await app.press("ledger:0");
+    const list = await app.page.innerText(".elements");
+    assert.match(list, /Stock of no customer order\s+D11\s+Stock\s+\+72/);
+    assert.match(list, /Customer order SO-7: its own stock\s+D15\s+PldOrd/);
+    await app.press("order:FG100-D15-1");
+    assert.match(await app.dialog(), /Made to order for\s+SO-7/);
+    await app.close();
+    await app.press("log:5");
+    assert.match(await app.page.innerText("#report"), /Made to order: nothing is promised from stock/);
+    await app.press("log:4");
+    const batches = await app.page.innerText("#batches");
+    assert.match(batches, /FG100-D\d\d-1 · for SO-\d+/);
+    await app.healthy("made to order at " + width);
+    const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(wide <= width);
+  }
+});
+
 test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
   const app = await open(t);
   await app.close();
