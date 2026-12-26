@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   BUDGETS,
+  MARGIN_GOALS,
   SERVICE_GOALS,
   asGiven,
+  billMargin,
   bentRules,
   crookedDeal,
   holdsUp,
@@ -12,6 +14,7 @@ import {
   standing,
 } from "../src/engine/goals.js";
 import { prepareConfig } from "../src/engine/prepare.js";
+import { scorecard } from "../src/engine/review.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
 import { clone } from "../src/engine/util.js";
@@ -162,4 +165,42 @@ test("a larger store has a price, and does not win both stars by itself in the t
     assert.ok(now.isWon && !now.isInBudget, `scenario ${scene}, store ${m}: ${now.service}% for ${now.cost}`);
   }
   assert.ok(larger(1, 0, 100).isInBudget, "in Rush order it is a fair choice");
+});
+
+test("only Who comes first asks for a margin, the others keep their budget", () => {
+  assert.deepEqual(Object.keys(MARGIN_GOALS), ["9"]);
+  for (const scene of SCENES) {
+    const now = play(plan(scene));
+    assert.equal(now.marginGoal, MARGIN_GOALS[scene] ?? null, "scenario " + scene);
+    assert.equal(now.isPaying, scene === 9 ? now.margin >= 30000 : now.cost <= BUDGETS[scene], "scenario " + scene);
+  }
+});
+
+const vials = (crew, more = {}, rank = [1, 1, 1]) =>
+  plan(9, ({ mats, plant, site }) => {
+    Object.assign(mats[4], { allocation: "Split", ...more });
+    plant.crew = crew;
+    site.rank = rank;
+  });
+
+test("Who comes first: the answer of Plan the month is on time and in budget, but does not pay", () => {
+  for (const rank of [[1, 1, 1], [1, 2, 3], [1, 3, 2]]) {
+    const now = play(vials(6, {}, rank));
+    assert.ok(now.isWon && now.isInBudget && !now.isPaying, `${rank}: ${now.margin}`);
+  }
+  const lean = play(vials(5, { early: 2 }));
+  const { opening } = vials(5, { early: 2 });
+  assert.ok(Math.abs(billMargin(scorecard(runFactory(opening))) - lean.margin) < 0.01, "one margin on every screen");
+  assert.ok(lean.isWon && lean.isPaying, `${lean.service}% with ${lean.margin}`);
+});
+
+test("Who comes first: vials ahead of time hold the margin in other futures, the turn alone does not", () => {
+  const holds = (game) => {
+    const cards = otherMonths(game).map(({ config, decisions }) => scorecard(runFactory(config, { decisions })));
+    const services = cards.map(({ service }) => service);
+    assert.ok(holdsUp(services, SERVICE_GOALS[9]), "on time in both");
+    return holdsUp(services, SERVICE_GOALS[9], cards.map(billMargin), MARGIN_GOALS[9]);
+  };
+  assert.equal(holds(vials(5, {}, [1, 2, 3])), false);
+  assert.equal(holds(vials(5, { early: 2 })), true);
 });

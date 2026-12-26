@@ -116,7 +116,12 @@ function nextStep(withCause = true) {
     return "";
   }
   if (now.isWon) {
-    return now.isInBudget ? "" : ` On time, but ${money(now.cost - now.budget)} over the budget.`;
+    if (now.isPaying) {
+      return "";
+    }
+    return now.marginGoal == null
+      ? ` On time, but ${money(now.cost - now.budget)} over the budget.`
+      : ` On time, but the margin is ${money(now.marginGoal - now.margin)} short of ${money(now.marginGoal)}.`;
   }
   if (now.isOnTime) {
     return isCrooked() ? "" : " It does not count: you changed what the plant was given.";
