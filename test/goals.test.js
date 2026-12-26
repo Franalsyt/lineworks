@@ -101,9 +101,9 @@ test("the budget pays a good plan, and not work around the clock", () => {
   const good = {
     1: ({ mats, shifts }) => ((mats[0].version = 1), (shifts[2].hours = 10)),
     2: ({ mats }) => (mats[4].allocation = "B"),
-    3: ({ mats, shifts }) => ((mats[0].version = 1), (shifts[2].hours = 10)),
-    4: ({ mats }) => [0, 6].forEach((m) => (mats[m].version = 1)),
-    5: ({ mats, shifts }) => ([0, 6].forEach((m) => (mats[m].version = 1)), (shifts[2].hours = 9)),
+    3: ({ shifts }) => (shifts[2].hours = 10),
+    4: ({ mats, shifts }) => ((mats[0].version = 1), (shifts[1].hours = 7)),
+    5: ({ mats }) => [0, 6].forEach((m) => (mats[m].version = 1)),
     6: ({ mats }) => Object.assign(mats[1], { lot: "FX", size: 1440 }),
     8: ({ mats }) => (mats[4].allocation = "B"),
     9: ({ mats }) => (mats[4].allocation = "B"),
@@ -162,4 +162,27 @@ test("a larger store has a price, and does not win both stars by itself in the t
     assert.ok(now.isWon && !now.isInBudget, `scenario ${scene}, store ${m}: ${now.service}% for ${now.cost}`);
   }
   assert.ok(larger(1, 0, 100).isInBudget, "in Rush order it is a fair choice");
+});
+
+test("high speed has a price per lot, and does not win both stars of Two medicines by itself", () => {
+  const fast = (scene, list, change = () => {}) =>
+    play(plan(scene, (config) => (list.forEach((m) => (config.mats[m].version = 1)), change(config))));
+  assert.equal(play(plan(4)).fast, 0);
+  assert.equal(fast(7, [0, 6]).fast, 0, "with a dock the bill counts");
+  for (const list of [[0], [0, 6], [0, 2, 8], [0, 1, 2, 6, 7, 8]]) {
+    const now = fast(4, list);
+    assert.ok(now.fast > 0 && now.isWon && !now.isInBudget, `${list}: ${now.service}% for ${now.cost}`);
+  }
+  const chosen = play(plan(4, ({ mats }) => Object.assign(mats[0], { anyVersion: true, versions: mats[0].versions.map((v, k) => (k ? v : { ...v, max: 1 })) })));
+  assert.equal(chosen.fast, fast(4, [0]).fast, "also when MRP chooses it");
+  // Real plans: pay for the speed or for an hour of packing with hours that filling does not need.
+  const filling = ({ shifts }) => (shifts[1].hours = 7);
+  const plans = [
+    fast(4, [0], filling),
+    fast(4, [], (config) => (filling(config), (config.shifts[2].hours = 9))),
+  ];
+  for (const now of plans) {
+    assert.ok(now.isWon && now.isInBudget, `${now.service}% for ${now.cost}`);
+  }
+  assert.equal(plans[1].fast, 0);
 });
