@@ -64,28 +64,31 @@ export function next(key, lines) {
   return lines[turn % lines.length];
 }
 
+// How a line is written: one thought, the twist in the last words, nothing after it. Bruno betrays himself,
+// Magda threatens with kindness, and with Voss the signature is the joke.
+
 /** When it takes the whole screen: headline and a line below it, for anger 0 to 4. */
 export const VERDICTS = {
   bruno: ({ lots }) => [
-    [`${lots} lots.`, "All day, one long song. Sabine slept in my hand. I wept on the conveyor. Quality has been informed."],
-    [`${lots} lots.`, "Sabine and I had a whole afternoon. We looked at each other. We looked at the vials."],
-    [`${lots} lots.`, "We were almost happy. Then the light turned orange, and I had to loosen everything we had built."],
-    [`${lots} lots.`, "Sabine is tired. She does not say it. She just slips."],
-    [`${lots} LOTS!`, "You have made her turn and turn and turn. Tonight she would not even click. WHAT HAVE YOU DONE TO SABINE?"],
+    [`${lots} lots.`, "Sabine and I finally had time to talk. She is a wrench. It went very well."],
+    [`${lots} lots.`, "I told Sabine it would be a quiet month. Now she thinks I lie."],
+    [`${lots} lots.`, "Every changeover, she says goodbye. I am the one holding her."],
+    [`${lots} lots.`, "Doctors say I should let go. I tried. She landed on my foot."],
+    [`${lots} LOTS!`, "I used to have a grip on my life. Now I only have a grip."],
   ],
   magda: ({ blocked }) => [
-    [`${blocked} hours.`, "You kept my floor clean. I do not forget this. You need something, anything, you come to me."],
-    [`${blocked} hours.`, "A small thing. Between friends. I mention it so that nobody has to mention it later."],
-    [`${blocked} hours.`, "The lines stood still, out of respect for my full shelves. Respect is nice. Space is nicer."],
-    [`${blocked} hours.`, "I gave you shelves. I gave you trust. You gave me vials. Sit. Let us talk about your vials."],
-    [`${blocked} hours.`, "I am not angry. Look at my face. Now look at the pallets behind you. Slowly."],
+    [`${blocked} hours.`, "A clean floor. I could cry. I will have someone do it for me."],
+    [`${blocked} hours.`, "I forgive you. I say that once per customer."],
+    [`${blocked} hours.`, "My shelves are full, my patience is not. We should swap."],
+    [`${blocked} hours.`, "I always find space for people like you. Usually behind the pallets."],
+    [`${blocked} hours.`, "I am not angry. Angry people leave fingerprints."],
   ],
   voss: ({ late }) => [
-    ["0.", "Dear planner. Zero. I have counted again. Zero. I do not know what to do with my hands. Regards, Voss"],
-    [`${late}.`, `Dear planner. ${late}. I am sure you had your reasons. Regards, Voss`],
-    [`${late}.`, `Dear planner. ${late}. I have begun a second notebook. Regards, Voss`],
-    [`${late}.`, `Dear planner. ${late}. The first notebook misses its friend. Both send you their regards. So do I. Voss`],
-    [`${late}.`, `Dear planner. ${late}. I have stopped writing "regards". Voss`],
+    ["0.", "Dear planner. Nothing to complain about. How dare you. Voss"],
+    [`${late}.`, `Dear planner. ${late} late. I round up, emotionally. Regards, Voss`],
+    [`${late}.`, `Dear planner. ${late} late. I ran out of fingers, then of colleagues. Regards, Voss`],
+    [`${late}.`, `Dear planner. ${late} late. Please find my regards attached. They are late. Voss`],
+    [`${late}.`, `Dear planner. ${late} late. I have shortened this letter to spare you what I think. V.`],
   ],
 };
 
@@ -93,31 +96,49 @@ export const VERDICTS = {
 export const COMPLAINTS = {
   bruno: ({ lots, week }) =>
     week > 0
-      ? [`${week} more hours a week. Sabine asked where I was. I was HERE. She was in my HAND.`, `${week} more hours a week. We had a table by the window, Sabine and I. For Friday.`]
-      : [`${lots} more changeovers. Each one a small divorce.`, `${lots} more times I loosen, clean and tighten. Sabine calls it love. The doctor calls it a wrist.`],
+      ? [
+          `${week} more hours a week. My wife asked who Sabine is.`,
+          `${week} more hours a week. At last, a relationship with overtime.`,
+          `${week} more hours a week. My bed has reported me missing.`,
+        ]
+      : [
+          `${lots} more changeovers. I have been loosened more often than the machine.`,
+          `${lots} more changeovers. Even my wrist wants to see other people.`,
+          `${lots} more changeovers. I set up so much, I should be a comedian.`,
+        ],
   magda: ({ blocked }) => [
-    `${blocked} more hours of machines waiting for my shelves. Nice line you have. Shame if it had nowhere to put things.`,
-    `${blocked} hours. You did not ask me. People usually ask me.`,
-    `${blocked} hours more. I wrote your name on a pallet. It is not a gift.`,
+    `${blocked} more hours blocked. Nice plan. Shame if someone read it.`,
+    `${blocked} more hours blocked. You think outside the box. Now think where I put the box.`,
+    `${blocked} more hours blocked. I stored your excuse. It was the last free shelf.`,
+    `${blocked} more hours blocked. I never hold a grudge. I have no room for it.`,
   ],
   voss: ({ late }) => [
-    `Dear planner. ${late} more. I had already sharpened the pencil. Regards, Voss`,
-    `Dear planner. ${late} more than yesterday. I noticed at once. I always notice. Regards, Voss`,
+    `Dear planner. ${late} more late packs. The patients send their patience. Voss`,
+    `Dear planner. ${late} more late packs. Your plan was on time. Congratulations to your plan. Voss`,
+    `Dear planner. ${late} more late packs. I laughed. Then I counted. Regards, Voss`,
   ],
 };
 
 /** The one who gains answers the one who pays. */
 export const THANKS = {
-  bruno: ["Sabine and I are going dancing. She leads.", "It was quiet today. I heard her hum."],
-  magda: ["You made room for me. That makes you family. Family helps me carry things.", "Finally. A floor. Bruno, take your wrench off it."],
-  voss: ["Dear planner. Fewer. I had to erase something. A new feeling. Regards, Voss", "Dear planner. Better. Magda is a serious person. Tell her nothing. Regards, Voss"],
+  bruno: ["Fewer changeovers! Sabine and I are taking things slow.", "I went home early. My family introduced themselves."],
+  magda: [
+    "You made me an offer I could shelve.",
+    "Less waiting. I owe you a favour. That should worry you.",
+    "I have space again. Bruno, stop looking at it like that.",
+  ],
+  voss: [
+    "Dear planner. Fewer late packs. I had to buy an eraser. Send me the bill for my joy. Voss",
+    "Dear planner. An improvement. I have told no one, to protect you. Regards, Voss",
+    "Dear planner. Better. I almost used an exclamation mark. Voss.",
+  ],
 };
 
 /** Nobody pays and nobody gains. */
 export const SHRUGS = [
-  ["magda", "You moved something and nothing moved. In my family we call this a meeting.", 1],
-  ["bruno", "I felt nothing. Sabine felt nothing. We checked.", 1],
-  ["voss", "Dear planner. The number is the same number. I counted it with fresh eyes. Regards, Voss", 1],
+  ["magda", "You moved everything and changed nothing. Have you considered management?", 1],
+  ["bruno", "I felt nothing. So this is what marriage is like for other people.", 1],
+  ["voss", "Dear planner. No change. I have framed your effort. It is an empty frame. Regards, Voss", 1],
 ];
 
 /** What somebody has to say about one changed setting, or null: [who, text, how angry]. */
@@ -135,31 +156,31 @@ export function remarkOn(old, now) {
       const isLarge = mat.lot !== "EX" && !(was.lot === "FX" && mat.lot === "FX" && mat.size < was.size);
       const what = mat.lot === "FX" ? q(mat.size) : { WB: "A whole week", MB: "A whole month" }[mat.lot];
       return isLarge
-        ? ["magda", next("large", [`${what} at once. Beautiful. And where do they sleep tonight?`, `${what}. You bring guests. You do not call first.`, `${what}. I had an uncle who stacked like that. Had.`]), 3]
-        : ["bruno", next("small", [`Smaller lots of ${name}. Sabine, my love, do not listen.`, "So we meet more often, Sabine and I. Always in a hurry. Always in public.", "Again tighten, again loosen. This is not a job. This is an affair."]), 3];
+        ? ["magda", next("large", [`${what} at once. I had an uncle who stacked like that. Had.`, `${what}. You bring guests. I bring a list of names.`, `${what}. Size matters. Ask anyone under it.`]), 3]
+        : ["bruno", next("small", [`Smaller lots of ${name}. Small lots, big feelings.`, "More setups. Sabine calls it romance. The union calls it Tuesday.", "Tighten, loosen, tighten, loosen. My therapist says the same about me."]), 3];
     }
     if (mat.version !== was.version) {
       return mat.version
-        ? ["bruno", next("fast", ["High speed! Sabine lost an earring. She did not wear earrings.", "So fast. We used to talk, she and I. Now we just hold on."]), 3]
-        : ["bruno", "Slow. Like when we met.", 0];
+        ? ["bruno", next("fast", ["High speed! I have not blinked since. I am afraid to miss a vial. Or start crying.", "So fast. I waved at a vial. It was already a customer."]), 3]
+        : ["bruno", "Slow again. I heard a thought. It was not mine.", 0];
     }
     if (mat.ss !== was.ss) {
       return mat.ss > was.ss
-        ? ["magda", `${q(mat.ss)} 'just in case'. In case of what. Who have you been talking to.`, 2]
-        : ["voss", mat.ss ? `Dear planner. Only ${q(mat.ss)} in reserve. I admire people who sleep. Regards, Voss` : `Dear planner. No reserve of ${name}. I have cleared my evenings. All of them. Regards, Voss`, 3];
+        ? ["magda", `${q(mat.ss)} just in case. I also keep something just in case. It is a shovel.`, 2]
+        : ["voss", mat.ss ? `Dear planner. Only ${q(mat.ss)} in reserve. Mine is emotional, and also low. Voss` : `Dear planner. No reserve of ${name}. I admire your faith. I work in a hospital. We see where it leads. Voss`, 3];
     }
     if (!isMade && mat.lead !== was.lead) {
       return mat.lead > was.lead
-        ? ["voss", `Dear planner. ${mat.lead} days for ${name}. I once waited that long for an apology. Regards, Voss`, 3]
-        : ["magda", `${mat.lead} days. The driver is a cousin. He drives well when I ask.`, 0];
+        ? ["voss", `Dear planner. ${mat.lead} days for ${name}. Some of my patients are quicker, and they are in traction. Voss`, 3]
+        : ["magda", `${mat.lead} days. The driver used to be slow. Then he met me.`, 0];
     }
     if (!isMade && mat.allocation !== was.allocation) {
-      return ["magda", { A: "Supplier A. We know the family.", B: "Supplier B. They smile too much. Count the boxes.", Split: "Both of them. In my yard. On the same day. Interesting." }[mat.allocation], 2];
+      return ["magda", { A: "Supplier A. Reliable people. They know where I live.", B: "Supplier B. I trust them completely. Count the boxes.", Split: "Two suppliers. Now they compete for my affection. Nobody has ever won." }[mat.allocation], 2];
     }
     if (limits[m] !== old.limits[m] && limits[m] != null) {
       return limits[m] > old.limits[m]
-        ? ["magda", next("room", [`Room for ${q(limits[m])}. Come here. Closer. You are family now.`, `${q(limits[m])}. Whoever says you are a bad planner will answer to me.`]), 0]
-        : ["magda", `${q(limits[m])}. You took a shelf from me. It is fine. I have a good memory.`, 4];
+        ? ["magda", next("room", [`Room for ${q(limits[m])}. You are family now. I am sorry for your loss.`, `Room for ${q(limits[m])}. Other people get flowers. I get shelves. I win.`]), 0]
+        : ["magda", `Down to ${q(limits[m])}. You took my shelf. Sleep well. On your side. Facing the door.`, 4];
     }
   }
   for (const [line, shift] of shifts.entries()) {
@@ -167,13 +188,13 @@ export function remarkOn(old, now) {
     if (shift.hours !== was.hours) {
       const hours = formatNumber(shift.hours) + " hours";
       return shift.hours > was.hours
-        ? ["bruno", shift.hours >= 24 ? "24 hours. Then we never have to part, Sabine. Never. Never. Never." : `${hours}. I bought candles for tonight. Sabine will understand. She has no ears.`, 4]
-        : ["voss", `Dear planner. Only ${hours}. How nice for them. Regards, Voss`, 2];
+        ? ["bruno", shift.hours >= 24 ? "24 hours. I asked when I sleep. They said between." : `${hours}. I missed my own birthday. Sabine blew out the candles. With compressed air.`, 4]
+        : ["voss", `Dear planner. Only ${hours}. Illness will be informed of the opening times. Voss`, 2];
     }
     if (shift.weekend !== was.weekend) {
       return shift.weekend
-        ? ["bruno", "Saturday was ours! We had a parasol! ONE parasol! For TWO!", 4]
-        : ["bruno", "A free weekend. Sabine, pack your case. You ARE in your case. Perfect.", 0];
+        ? ["bruno", "You took my weekend! I had plans! They were lying down, but they were PLANS!", 4]
+        : ["bruno", "A free weekend! Two days without Sabine. I lasted until Saturday, ten past nine.", 0];
     }
   }
   return null;
@@ -183,17 +204,17 @@ export function remarkOn(old, now) {
 export const memoryLine = ({ who, name, to, cost }) => [
   who,
   {
-    bruno: `${name}, ${to}. Again? Last time: ${cost}. Sabine still talks about it.`,
-    magda: `${name}, ${to}. We have been here. Last time: ${cost}. I forgave. I did not forget.`,
-    voss: `Dear planner. ${name}, ${to}. See notebook one. Last time: ${cost}. Regards, Voss`,
+    bruno: `${name}, ${to}. Last time: ${cost}. I have scars. Sabine has the receipts.`,
+    magda: `${name}, ${to}. Last time: ${cost}. I forgot about it. Then I checked my list.`,
+    voss: `Dear planner. ${name}, ${to}. Last time: ${cost}. Once is a mistake. Twice is a signature. Voss`,
   }[who],
   4,
 ];
 
 /** For someone who does nothing. */
 export const idleLines = ({ late, blocked, lots, worst }) => [
-  ["voss", late ? `Dear planner. Still ${formatNumber(late)}. I only wanted to see it written down. Regards, Voss` : "Dear planner. Zero. I keep looking at the door. Regards, Voss", late ? 2 : 0],
-  ["magda", `${formatNumber(Math.round(blocked))} hours blocked. Take your time. I have all of it on my shelves.`, 2],
-  ["bruno", `She is polished. For the ${formatNumber(lots)} times you need her. We wait. We hold hands. Well. I hold.`, 1],
-  ["voss", worst ? `Dear planner. ${formatNumber(worst)} late packs, your record here. I light a candle each year. Regards, Voss` : "Dear planner. I have no complaint today. I am looking for one. Regards, Voss", 1],
+  ["voss", late ? `Dear planner. Still ${formatNumber(late)} late. Please continue to do nothing. It is your best work today. Voss` : "Dear planner. Still zero late. I am losing my reason to write. Voss", late ? 2 : 0],
+  ["magda", `${formatNumber(Math.round(blocked))} hours blocked. Take your time. Everybody else's is already gone.`, 2],
+  ["bruno", `${formatNumber(lots)} lots and you are resting. One of us is a tool, and Sabine says it is not her.`, 1],
+  ["voss", worst ? `Dear planner. ${formatNumber(worst)} late packs is your record here. Nobody has tried to beat it. Nobody dares. Voss` : "Dear planner. No complaints today. I have filed one about that. Voss", 1],
 ];

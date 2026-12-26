@@ -387,7 +387,7 @@ function noticeAbsence() {
   const seconds = Math.round((Date.now() - leftAt) / 1000);
   if (leftAt && seconds > 5) {
     const time = seconds < 90 ? seconds + " seconds" : Math.round(seconds / 60) + " minutes";
-    speak(["voss", `Dear planner. You were gone for ${time}. I wrote it down. Regards, Voss`, 3]);
+    speak(["voss", `Dear planner. You were gone for ${time}. The late packs asked for you. Voss`, 3]);
   }
 }
 
@@ -420,7 +420,7 @@ function turn(on, isLoud = true) {
   drawJury();
   waitForPlayer();
   if (isLoud) {
-    showVerdict("magda", 4, ["You let us out.", "Sit. This is Bruno. The wrench is Sabine. Do not ask. The one who is counting is Dr. Voss. You plan, and one of us pays."], `Type ${WORD} again to put us back`, 6000);
+    showVerdict("magda", 4, ["You let us out.", "Bruno loves a wrench. Dr. Voss loves being right. I love silence. You plan, and one of us stops loving."], `Type ${WORD} again to put us back`, 6000);
   }
 }
 
