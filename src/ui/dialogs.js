@@ -1,4 +1,5 @@
 import { batchPane } from "./batches.js";
+import { batchLink, batchOf } from "./batchrecord.js";
 import { costPane } from "./costs.js";
 import { checkText } from "./promise.js";
 import { saleDialog, saleLink } from "./sale.js";
@@ -498,6 +499,7 @@ export function orderDialog(no) {
   const done = order.finishAt != null && order.finishAt <= time;
   const placed = order.placed != null && order.placed <= time;
   const planned = quantityAt(order, time);
+  const batch = batchOf(order.m, order.id);
   let html = "<p>" + MATERIAL_NAMES[order.m] + " · " + quantity(order.m, planned) + "</p>";
   html += late ? '<p class="blocked-text">' + late + "</p>" : "";
   const gap = order.ops || done ? null : gapSince(state.run, order.m, order.vendor ?? 0, time);
@@ -515,7 +517,8 @@ export function orderDialog(no) {
             formatNumber(madeSoFar(order, state.run, time)) + " of " + formatNumber(planned) + unit,
           ) +
           statRow(order.ops ? "Released" : "Placed", minute(order.placed) + (order.byHand ? " · by you" : ""))
-        : ""),
+        : "") +
+      (batch ? statRow("Batch", batchLink(batch)) : ""),
   );
   const started = order.startAt != null && order.startAt <= time;
   const end = order.ops
@@ -839,20 +842,18 @@ export function storeDialog(store) {
   if (remaining.length) {
     html +=
       DIVIDER +
-      "<h3>Available lots</h3>" +
+      "<h3>Batches, the next one to be used first</h3>" +
       remaining
         .slice(0, 20)
-        .map(([lot, left]) =>
-          button(
-            lot ? "order:" + state.run.orderNo(lot) : "ledger:" + store,
-            "<span>" +
-              (lot ? "Order " + state.run.orderNo(lot) : "Opening stock") +
-              "</span><b>" +
-              quantity(store, left) +
-              "</b>",
+        .map(([lot, left]) => {
+          const { no } = batchOf(store, lot);
+          const origin = lot ? "Order " + state.run.orderNo(lot) : "Opening stock";
+          return button(
+            "lot:" + no,
+            `<span>${no}<small>${origin}</small></span><b>${quantity(store, left)}</b>`,
             "listitem",
-          ),
-        )
+          );
+        })
         .join("");
   }
   if (belt != null && state.now.conveyors[belt].length) {

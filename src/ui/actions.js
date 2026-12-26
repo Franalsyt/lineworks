@@ -79,6 +79,7 @@ import { unpackGames } from "./savefile.js";
 import { endStudy, policyAction } from "./policies.js";
 import { monthAction, monthChange } from "./months.js";
 import { batchAction } from "./batches.js";
+import { batchDialog, recordDialog } from "./batchrecord.js";
 import { boardAction, boardChange, dropPlans, listenToDrags } from "./board.js";
 import { firstMiss, siteAction } from "./site.js";
 import { importAction, importChange } from "./importer.js";
@@ -550,6 +551,14 @@ export function handleAction(command) {
   }
   if (action === "doc") {
     documentDialog(first);
+    return;
+  }
+  if (action === "lot") {
+    batchDialog(first);
+    return;
+  }
+  if (action === "history") {
+    recordDialog(first);
     return;
   }
   if (action === "books") {

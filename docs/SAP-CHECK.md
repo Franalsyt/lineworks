@@ -121,6 +121,12 @@ numbers are made up. Overhead rates, variance categories, payments, taxes and cr
 
 ## Transaction codes
 
+Every quantity now has a batch, as in SAP's batch management: a batch master record for a material (S4210 pages
+294–295), a where-used list both ways, and for a process order a batch record with the data of its making
+(pages 70–72 and 472 of the book). Components are taken from the batch that was free to use first. SAP follows whole
+batches, so a recall takes more than the game's piece-by-piece trace finds. Own knowledge: the codes MSC3N and COEBR,
+and the tables MCH1 and MCHA. The game has no signature on the record, no shelf life and no batch classification.
+
 The book confirms these codes of the game: CM01, CM21, MC81, MD01, MD04, MD05, MD12, MD43, MD61, MM02 and MMBE. The
 planning board now shows CM21, the book's code; it showed CM25.
 

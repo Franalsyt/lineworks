@@ -26,6 +26,7 @@ import {
   tableRow,
 } from "./parts.js";
 import { COMPARE_MEASURES } from "./metrics.js";
+import { batchTable } from "./batchrecord.js";
 import { batchSheet } from "./batches.js";
 import { downHours, placesOn, rentedAt, stockMoves } from "./dock.js";
 import { missButton, siteSheet } from "./site.js";
@@ -424,7 +425,7 @@ export function ledgerView() {
     );
   }
   if (tab === 4) {
-    content = overviewTable(material);
+    content = overviewTable(material) + batchTable(material);
   }
   if (tab === 5) {
     content = promiseTable(state.run, state.draft, material, state.time);
