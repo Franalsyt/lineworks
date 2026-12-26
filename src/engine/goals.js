@@ -31,8 +31,16 @@ export function roomCost({ scene, site, limits }) {
   });
 }
 
-/** What a plan costs: the whole bill where there is a dock, else purchases, paid hours and larger stores. */
-export function planCost({ kpi, config, capacity }) {
+/** What a lot at high speed costs where there is no dock. Per lot, so that larger lots pay less for the speed. */
+export const FAST_LOT = 100;
+
+/** Started lots of the high-speed version, whoever chose it: the plan, MRP or a replan. */
+export const fastCost = ({ config, orders }) =>
+  config.site ? 0 : FAST_LOT * orders.filter(({ version, startAt }) => version === 1 && startAt != null).length;
+
+/** What a plan costs: the whole bill where there is a dock, else purchases, paid hours, larger stores and fast lots. */
+export function planCost(run) {
+  const { kpi, config, capacity } = run;
   if (config.site) {
     return kpi.siteCost;
   }
@@ -40,7 +48,7 @@ export function planCost({ kpi, config, capacity }) {
   const hours = plant
     ? plant.crew * sum(capacity[0], (_, day) => Math.max(...capacity.map((days) => days[day])))
     : sum(capacity, (days, line) => PEOPLE[line] * sum(days, (open) => open));
-  return kpi.cost + hours * WAGE + roomCost(config);
+  return kpi.cost + hours * WAGE + roomCost(config) + fastCost(run);
 }
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -197,7 +205,7 @@ function keepsSales({ opening }) {
 
 /**
  * How a played game stands against the goal of its scenario:
- * { goal, service, cost, rooms, budget, isOnTime, isInBudget, bent, keepsSales, isWon }. null in the Sandbox.
+ * { goal, service, cost, rooms, fast, budget, isOnTime, isInBudget, bent, keepsSales, isWon }. null in the Sandbox.
  * isOnTime is the figure alone; isWon says that it counts.
  */
 export function standing(game, run) {
@@ -215,6 +223,7 @@ export function standing(game, run) {
     service,
     cost,
     rooms: roomCost(run.config), // the part of the cost for larger stores
+    fast: fastCost(run), // and for lots at high speed
     budget: BUDGETS[scene],
     isOnTime,
     isInBudget: cost <= BUDGETS[scene],
