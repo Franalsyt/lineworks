@@ -9,6 +9,10 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false # a failure on one machine does not hide those on the others
+      matrix:
+        shard: [1, 2, 3] # node deals the test files out over the machines, one by one
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -17,4 +21,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build
-      - run: node --test --test-concurrency=2 test/*.test.js
+      - run: node --test --test-concurrency=2 --test-shard=${{ matrix.shard }}/${{ strategy.job-total }} test/*.test.js

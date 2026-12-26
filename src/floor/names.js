@@ -4,9 +4,12 @@ import { formatNumber } from "../engine/util.js";
 import { BOARD_NAMES } from "./boards.js";
 import { pickedStore } from "./loads.js";
 
-/** `hit` is a pick number or the thing itself; `stock` is the free stock per material now. */
+/** `hit` is a pick number or the thing itself; `stock` is the free stock per material now, or null if nobody may read it. */
 export function nameOf(hit, stock) {
   if (typeof hit == "object") {
+    if (hit.clue) {
+      return "Look closer";
+    }
     if (hit.setting) {
       return hit.name;
     }
@@ -31,6 +34,9 @@ export function nameOf(hit, stock) {
   const material = pickedStore(hit);
   if (material != null) {
     const name = MATERIALS[material].store ?? MATERIALS[material].name;
+    if (!stock) {
+      return name;
+    }
     return name + " · " + formatNumber(stock[material]) + " " + MATERIALS[material].unit;
   }
   return hit === 20 ? "Trucks and deliveries" : (LINE_NAMES[hit - 1] ?? "");

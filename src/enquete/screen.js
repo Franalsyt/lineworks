@@ -1,0 +1,485 @@
+// The investigation: a screen of its own over the game, with its own plant and its own clock. The game below is not
+// touched, and no screen of it can give the case away.
+import { WEEKDAYS } from "../engine/catalog.js";
+import { dayCode } from "../engine/util.js";
+import { createFloorView } from "../floor/view.js";
+import { pickedStore } from "../floor/loads.js";
+import { byId, dialogEl } from "../ui/dom.js";
+import { clock } from "../ui/format.js";
+import { ICONS } from "../ui/icons.js";
+import { quietUntil } from "../ui/night.js";
+import { beliefs, checksAt, noteOf, spotOf, story } from "./checks.js";
+import { MOST_CHECKS, makeCase } from "./draw.js";
+import { planPins } from "./plan.js";
+import { QUESTIONS, panel, press, tabsOf } from "./panels.js";
+
+const KEY = "lineworks.enquete";
+const DAY = 86400;
+const END = 28 * DAY - 1;
+/** Plant seconds per second. */
+const SPEEDS = [
+  [60, "1 min/s"],
+  [600, "10 min/s"],
+  [3600, "1 h/s"],
+  [14400, "4 h/s"],
+];
+const NIGHT = 20; // how much faster the nights go by
+
+const root = byId("enquete");
+const part = (name) => root.querySelector("." + name);
+let theCase = null;
+let file = null; // what the player has done: kept, but for the case itself
+let view = null;
+let viewStarts = null;
+let time = 0;
+let speed = 600;
+let frame = 0;
+let last = 0;
+let drawing = 0; // counts the cases that were begun, so that an old one does not arrive late
+let onLeave = () => {};
+let comeFrom = null;
+
+const freshFile = (seed) => ({
+  seed,
+  checks: [],
+  seen: [],
+  guess: {},
+  done: false,
+  tab: "plan", // first what was wanted, then the letter
+  week: 0,
+  record: "stock",
+  line: 0,
+  picked: null,
+  pins: true,
+  ghosts: false, // whether the plant shows what the system believes
+});
+
+/** Only the number of the case and what the player did. The cause is in neither. */
+function keep() {
+  try {
+    const { seed, checks, seen, guess, done } = file;
+    localStorage.setItem(KEY, JSON.stringify({ seed, checks, seen, guess, done }));
+  } catch {
+    // Without storage the case lasts as long as the page.
+  }
+}
+
+function kept() {
+  try {
+    const old = JSON.parse(localStorage.getItem(KEY));
+    if (!Number.isInteger(old?.seed)) {
+      return null;
+    }
+    const texts = (list) =>
+      Array.isArray(list) ? [...new Set(list.filter((one) => typeof one === "string"))] : [];
+    const [checks, seen] = [texts(old.checks).slice(0, MOST_CHECKS), texts(old.seen)];
+    return {
+      ...freshFile(old.seed),
+      ...((checks.length || seen.length) && { tab: "case" }), // the player is in the middle of it
+      checks,
+      seen,
+      guess: Object.fromEntries(
+        QUESTIONS.filter((key) => typeof old.guess?.[key] === "string").map((key) => [key, old.guess[key]]),
+      ),
+      done: old.done === true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+const latest = () => (file.done ? END : theCase.now);
+
+function showFloor() {
+  const { run } = theCase;
+  const now = run.des.at(time);
+  view?.update(run, now, []);
+  if (file.ghosts && !file.done && file.tab !== "plan") {
+    showBeliefs();
+  }
+  part("enqday").textContent = `${WEEKDAYS[Math.floor(time / DAY) % 7]} · ${dayCode(Math.floor(time / DAY))}`;
+  part("enqclock").textContent = clock(time).slice(0, 5);
+  const seek = part("enqseek");
+  seek.value = time;
+  seek.setAttribute("aria-valuetext", `${dayCode(Math.floor(time / DAY))}, ${clock(time).slice(0, 5)}`);
+  return now;
+}
+
+/** What the player says happened, as far as it is said. */
+function suspicion({ guess }) {
+  const { place, dry, next } = guess;
+  return [
+    place && { place: spotOf(place), text: "You say: it begins here", tone: "yours" },
+    dry && dry !== "none" && { place: { line: Number(dry) }, text: "You say: waits first", tone: "yours" },
+    next && { place: { customer: true }, text: `You say: ${next} is next`, tone: "yours" },
+  ].filter(Boolean);
+}
+
+/**
+ * What lies over the plant: the plan while it is read, the way of the gap once the case is over, and else what the
+ * player has found and suspects. Before the end nothing here comes from the answer.
+ */
+function showPins() {
+  const { tab, done, pins, checks, seen } = file;
+  const isPlan = tab === "plan";
+  const isWhole = (isPlan || done) && pins;
+  if (isWhole) {
+    const list = isPlan ? planPins(theCase.honest) : storyPins();
+    view?.pin(list, { way: { places: list.map(({ place }) => place), tone: isPlan ? "plan" : "bad" } });
+  } else if (file.ghosts && !isPlan && !done) {
+    believed = "";
+    showBeliefs();
+  } else {
+    const said = tab === "accuse" && !done ? suspicion(file) : [];
+    const list = [
+      ...said,
+      ...checks.map((id) => noteOf(theCase, id)),
+      ...seen.map((clue) => ({ place: { clue }, text: "Looked at", tone: "" })),
+    ];
+    const way = said.length > 1 ? { places: said.map(({ place }) => place), tone: "yours" } : null;
+    view?.pin(list.length ? list : null, { beside: true, way });
+  }
+  const toggle = part("enqpins");
+  toggle.textContent =
+    !isPlan && !done
+      ? file.ghosts
+        ? "Show the floor"
+        : "Show what the system believes"
+      : pins
+        ? "Show the lines"
+        : isPlan
+          ? "Show the plan"
+          : "Show the way";
+  toggle.hidden = false;
+}
+let believed = "";
+/** The figures of the records over the plant. They follow the clock. */
+function showBeliefs() {
+  const list = beliefs(theCase, file.checks, time);
+  const key = JSON.stringify(list);
+  if (key !== believed) {
+    believed = key;
+    view?.pin(list);
+  }
+}
+const storyPins = () =>
+  story(theCase)
+    .filter(({ place }) => place)
+    .map(({ day, pin, place, tone }) => ({ place, text: `${dayCode(day)} · ${pin}`, tone }));
+
+function stop() {
+  cancelAnimationFrame(frame);
+  frame = 0;
+  drawPlay();
+}
+
+function drawPlay() {
+  const play = part("enqplay");
+  play.innerHTML = ICONS[frame ? "Pause" : "Play"];
+  play.setAttribute("aria-label", frame ? "Pause" : "Play");
+}
+
+function step(stamp) {
+  const passed = Math.min(0.2, (stamp - last) / 1000);
+  last = stamp;
+  const quiet = quietUntil(theCase.run, theCase.run.des.at(time));
+  time = quiet == null ? time + passed * speed : Math.min(quiet, time + passed * speed * NIGHT);
+  if (time >= latest()) {
+    time = latest();
+    showFloor();
+    stop();
+    return;
+  }
+  frame = requestAnimationFrame(step);
+  showFloor();
+}
+
+function play() {
+  if (frame) {
+    stop();
+    return;
+  }
+  if (time >= latest() - 1) {
+    time = 6 * 3600; // from the first morning
+  }
+  last = performance.now();
+  frame = requestAnimationFrame(step);
+  drawPlay();
+}
+
+function goTo(moment) {
+  stop();
+  time = Math.max(0, Math.min(latest(), moment));
+  showFloor();
+}
+
+function drawPanel(isNew = false) {
+  const body = part("enqbody");
+  const held = body.contains(document.activeElement) ? document.activeElement : null;
+  const again = held?.dataset.enq
+    ? `[data-enq="${held.dataset.enq}"]`
+    : held?.name
+      ? `[name="${held.name}"]:checked`
+      : held?.dataset.guess
+        ? "[data-guess]"
+        : null;
+  part("enqtabs").innerHTML = tabsOf(file.done)
+    .map(([key, text]) =>
+      press("tab:" + key, text, file.tab === key ? "selected" : "", `aria-pressed="${file.tab === key}"`),
+    )
+    .join("");
+  body.innerHTML = panel(theCase, file);
+  if (isNew) {
+    body.scrollTop = 0;
+  }
+  if (again) {
+    const next = body.querySelector(again);
+    (next && !next.disabled ? next : (body.querySelector(".place") ?? body)).focus?.({ preventScroll: true });
+  }
+}
+
+function showTab(tab) {
+  file.tab = tab;
+  drawPanel(true);
+  showPins();
+}
+
+function pickPlace(place) {
+  if (!theCase) {
+    return;
+  }
+  file.picked = place;
+  const [kind, key] = place.split(":");
+  if (kind === "clue" && !file.seen.includes(key)) {
+    file.seen.push(key);
+    keep();
+  }
+  view?.select(kind === "line" ? Number(key) : null);
+  showTab("check");
+  showFile();
+}
+
+/** On a phone the case file is below the plant. */
+function showFile() {
+  if (innerWidth <= 800) {
+    part("enqfile").scrollIntoView({ block: "start" });
+  }
+}
+
+/** What was clicked in the plant, as a place. */
+function onPick(hit) {
+  const store = pickedStore(hit);
+  if (hit.clue) {
+    pickPlace("clue:" + hit.clue);
+  } else if (hit.j) {
+    pickPlace("store:" + hit.j.m); // a vial or a pack on its way to there
+  } else if (store != null) {
+    pickPlace("store:" + store);
+  } else if (hit >= 1 && hit <= 4) {
+    pickPlace("line:" + (hit - 1));
+  }
+}
+
+function check(id) {
+  if (
+    file.done ||
+    file.checks.length >= MOST_CHECKS ||
+    file.checks.includes(id) ||
+    !checksAt(file.picked).some(([one]) => one === id)
+  ) {
+    return;
+  }
+  file.checks.push(id);
+  keep();
+  drawPanel();
+  showPins();
+}
+
+function accuse() {
+  if (file.done || QUESTIONS.some((key) => !file.guess[key])) {
+    return;
+  }
+  file.done = true;
+  file.pins = true;
+  view?.control("home");
+  keep();
+  setRange();
+  showFloor();
+  showPins();
+  drawPanel(true);
+  showFile();
+}
+
+function setRange() {
+  const days = Math.floor(latest() / DAY) + 1;
+  part("enqseek").max = Math.floor(latest());
+  part("enqdays").innerHTML = Array.from({ length: days }, (_, d) =>
+    press("day:" + d, d + 1, d % 7 > 4 ? "free" : "", `aria-label="${dayCode(d)}"`),
+  ).join("");
+}
+
+async function openCase(next) {
+  const mine = ++drawing;
+  stop();
+  theCase = null;
+  file = next;
+  root.classList.add("busy");
+  view?.pin(null);
+  view?.show(false);
+  part("enqtabs").innerHTML = "";
+  part("enqpins").hidden = true;
+  part("enqnumber").textContent = "Case " + file.seed;
+  part("enqbody").innerHTML =
+    "<div class='wait' role='status'><h3>Something is going wrong somewhere…</h3><p>A month is being played, with one thing in it that no record shows. This takes a few seconds.</p></div>";
+  const breathe = () => new Promise((go) => setTimeout(go, 20));
+  await breathe();
+  const [found] = await Promise.all([makeCase(file.seed, breathe), startView()]);
+  if (mine !== drawing) {
+    return;
+  }
+  theCase = found;
+  file.checks = file.checks.filter((id) =>
+    /^(count:(\d|10)|(time|weigh):[0-3]|ask:(ilse|bruno|tomek|noor|magda))$/.test(id),
+  );
+  file.seen = file.seen.filter((key) => theCase.clues.some(({ clue }) => clue === key));
+  root.classList.remove("busy");
+  time = theCase.now;
+  if (file.done) {
+    file.tab = "accuse";
+  }
+  keep();
+  setRange();
+  view?.litter(theCase.clues);
+  view?.show(!root.hidden);
+  showFloor();
+  showPins();
+  view?.select(null);
+  drawPanel(true);
+}
+
+const startView = () =>
+  (viewStarts ??= createFloorView(root.querySelector("canvas"), onPick, { blind: true })
+    .then((made) => (view = made))
+    .catch(() => null)); // without 3D every place is in the list
+
+const newSeed = () => 1 + Math.floor(Math.random() * 9999);
+
+/** Opens the investigation. `leave` is called when the player goes back. */
+export function openEnquete(leave) {
+  onLeave = leave;
+  comeFrom = document.activeElement;
+  dialogEl.close();
+  root.hidden = false;
+  for (const other of document.querySelectorAll("body > header, body > main")) {
+    other.inert = true;
+  }
+  if (theCase) {
+    view?.show(true);
+    showFloor();
+  } else {
+    openCase(kept() ?? freshFile(newSeed()));
+  }
+  part("enqleave").focus({ preventScroll: true });
+}
+
+function leave() {
+  stop();
+  view?.show(false);
+  root.hidden = true;
+  for (const other of document.querySelectorAll("body > header, body > main")) {
+    other.inert = false;
+  }
+  onLeave();
+  comeFrom?.focus?.({ preventScroll: true });
+}
+
+const DEEDS = {
+  leave,
+  play: () => play(),
+  tab: (key) => showTab(key),
+  pick: (place) => pickPlace(place),
+  do: (id) => check(id),
+  record: (key) => {
+    file.record = key;
+    drawPanel();
+  },
+  week: (key) => {
+    file.week = Number(key);
+    drawPanel();
+  },
+  line: (key) => {
+    file.line = Number(key);
+    drawPanel();
+  },
+  day: (key) => goTo(Number(key) * DAY + (Number(key) === Math.floor(theCase.now / DAY) ? 18 : 10) * 3600),
+  camera: (key) => view?.control(key),
+  accuse,
+  pins: () => {
+    if (file.tab === "plan" || file.done) {
+      file.pins = !file.pins;
+    } else {
+      file.ghosts = !file.ghosts;
+    }
+    showPins();
+  },
+  another: () => openCase(freshFile(newSeed())),
+};
+/** What works while a case is still being drawn. */
+const ALWAYS = ["leave"];
+
+export function bindEnquete() {
+  part("enqtools").innerHTML = ["home:Scan:Whole plant", "out:ZoomOut:Zoom out", "in:ZoomIn:Zoom in"]
+    .map((one) => one.split(":"))
+    .map(([key, icon, title]) =>
+      press("camera:" + key, ICONS[icon], "icon", `title="${title}" aria-label="${title}"`),
+    )
+    .join("");
+  part("enqspeed").innerHTML = SPEEDS.map(
+    ([value, text]) => `<option value="${value}" ${value === speed ? "selected" : ""}>${text}</option>`,
+  ).join("");
+  drawPlay();
+  root.addEventListener("click", (event) => {
+    const target = event.target.closest("[data-enq]");
+    if (!target || target.disabled) {
+      return;
+    }
+    const [deed, ...rest] = target.dataset.enq.split(":");
+    if (theCase || ALWAYS.includes(deed)) {
+      DEEDS[deed]?.(rest.join(":"));
+    }
+  });
+  root.addEventListener("input", ({ target }) => {
+    if (!theCase) {
+      return;
+    }
+    if (target === part("enqseek")) {
+      goTo(Number(target.value));
+    } else if (target === part("enqspeed")) {
+      speed = Number(target.value);
+    } else if (!file.done && (target.dataset.guess || target.type === "radio")) {
+      file.guess[target.dataset.guess ?? target.name] = target.value;
+      keep();
+      drawPanel();
+      showPins();
+    }
+  });
+  // The keys of the game below must not work from here, nor its secret words.
+  addEventListener(
+    "keydown",
+    (event) => {
+      if (root.hidden) {
+        return;
+      }
+      event.stopImmediatePropagation();
+      if (
+        event.code === "Space" &&
+        theCase &&
+        !["BUTTON", "INPUT", "SELECT"].includes(event.target.tagName)
+      ) {
+        event.preventDefault();
+        play();
+      }
+    },
+    true,
+  );
+}

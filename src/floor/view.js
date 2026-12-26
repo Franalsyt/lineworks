@@ -21,6 +21,8 @@ import { nameOf } from "./names.js";
 import { LABEL_SPOTS, dockTexts, drawDock, drawLift, drawStanding } from "./dock-view.js";
 import { SITE_FIT } from "./camera.js";
 import { BULK, BULK_WAITS, VITAMIN, VITAMIN_WAITS, WASH_BLUE } from "./colors.js";
+import { CLUE_SPOTS } from "./clues.js";
+import { STORE_SPOTS, CUSTOMER_SPOT, arcs } from "./route.js";
 import { createCalm } from "./calm.js";
 import { placeChips, placeLabels, stemOf } from "./labels.js";
 import { rackLevels, settingsOf, trayLayers } from "./setup.js";
@@ -75,7 +77,12 @@ const GESTURES = {
   },
   glad: {
     lasts: 1300,
-    at: (t) => ({ turn: face(t), hop: 0.38 * Math.abs(Math.sin(2 * Math.PI * t)), arms: [UP, UP], open: 0.55 }),
+    at: (t) => ({
+      turn: face(t),
+      hop: 0.38 * Math.abs(Math.sin(2 * Math.PI * t)),
+      arms: [UP, UP],
+      open: 0.55,
+    }),
   },
   cheer: {
     lasts: 2800,
@@ -91,9 +98,10 @@ const GESTURES = {
 
 /**
  * `onPick` is told what was clicked. While the plant is being set up, `onSet` is told which setting was dragged
- * by one step up or down, and `onPlace` that the labels have moved.
+ * by one step up or down, and `onPlace` that the labels have moved. With `blind` no label tells how much there is:
+ * the player has to look, or to count. The order boards are away too, they would stand in the light.
  */
-export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = {}) {
+export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, blind = false } = {}) {
   let now;
   let tagsVisible = true;
   let hidden = false;
@@ -132,6 +140,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     chip.className = "boardchip";
     chip.innerHTML = "<b></b><span></span>";
     chip.firstChild.textContent = name;
+    chip.hidden = blind;
     chip.onclick = () => onPick({ board });
     tagLayer.append(chip);
     return chip;
@@ -169,10 +178,29 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
   const hops = new Map(); // per key: since when it hops, because it has changed
   let hopping = 0;
   const HOP = 420;
+  let oddities = []; // what people have left on the floor: [{ clue, day }], see clues.js
   let pins = null; // the dominoes that lie: [{ chip, place }]
-  /** Shows short texts at places in the plant, each { place, text, tone }; null takes them away. */
-  function pin(list) {
+  let covers = false; // whether the pins take the place of the other labels
+  let route = null; // { dots, tone, since }: a way through the plant, from place to place
+  let growing = 0;
+  const GROW = 1100;
+  /**
+   * Shows short texts at places in the plant, each { place, text, tone }; null takes them away. With `beside` the
+   * other labels stay. `way` is { places, tone }: arrows go from each of the places to the next.
+   */
+  function pin(list, { beside = false, way = null } = {}) {
     const began = !pins !== !list;
+    covers = !!list && !beside;
+    const key = JSON.stringify(way);
+    if (route?.key !== key) {
+      route = way && { key, tone: way.tone, dots: arcs(way.places.map(pinSpot)), since: performance.now() };
+      cancelAnimationFrame(growing);
+      growing = 0;
+      if (ready && !hidden) {
+        drawMoving();
+        grow();
+      }
+    }
     const old = pins ?? [];
     pins =
       list?.map(({ place, text, tone }, k) => {
@@ -185,18 +213,46 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
         return { chip, place };
       }) ?? null;
     old.slice(list?.length ?? 0).forEach(({ chip }) => chip.remove());
-    tagLayer.classList.toggle("pinned", !!pins);
+    tagLayer.classList.toggle("pinned", covers);
     if (!ready || hidden) {
       return;
     }
-    if (began) {
+    if (began && !blind) {
       stopLooking();
       glide(goHome);
     }
     placeTags();
   }
+  function grow() {
+    growing =
+      route && !calmly() && performance.now() - route.since < GROW
+        ? requestAnimationFrame(() => {
+            drawMoving();
+            grow();
+          })
+        : 0;
+  }
+  function placeRoute(place) {
+    if (!route) {
+      return;
+    }
+    const share = calmly() ? 1 : Math.min(1, (performance.now() - route.since) / GROW);
+    const { dot, tip } = models.route(route.tone);
+    for (const { x, y, z, turn } of route.dots.slice(0, Math.ceil(share * route.dots.length))) {
+      place(turn ? tip : dot, x, y, z, 0, 1, turn);
+    }
+  }
   /** Where a domino lies: on its line, at its store, or with the customers. */
-  function pinSpot({ line, store }) {
+  function pinSpot({ line, store, clue, customer }) {
+    if (clue) {
+      return CLUE_SPOTS[clue];
+    }
+    if (customer) {
+      return CUSTOMER_SPOT;
+    }
+    if (blind && store != null) {
+      return STORE_SPOTS[store];
+    }
     const key = line != null ? "" : store != null ? "store:" + (store % 6) : "";
     return (
       anchors[line] ??
@@ -275,7 +331,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
   /** The camera at its usual place, which is further away while setting up. */
   function goHome() {
     renderer.home();
-    if (pins) {
+    if (pins && !blind) {
       renderer.zoom(0.84);
       renderer.drag(0.13 * stage.clientWidth, 0, true); // the list lies on the left
     } else if (plan) {
@@ -356,7 +412,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     // A decision or time passing makes cards hop; jumping to another moment does not.
     const live = run !== boardsOf || (time >= lastTime && time - lastTime < 900);
     const started = boardsOf != null;
-    boards = boardsAt(run, manual, time);
+    boards = blind ? [] : boardsAt(run, manual, time);
     boardsOf = run;
     lastTime = time;
     const before = new Map(shown);
@@ -526,11 +582,13 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       const stores = madeOn(line, run.config.mats.length);
       const made = station.job && run.orders[station.job - 1].m;
       const store = stores.includes(made) ? made : stores[0]; // of the medicine now on the line
-      if (!label.querySelector("small")) {
+      if (!label.firstChild) {
         label.innerHTML =
           '<div class="tagtop"><i class="dot"></i>' +
           LINE_NAMES[line] +
-          ' <strong></strong></div><small></small><div class="mini"><i></i><i></i></div><span></span>';
+          " <strong></strong></div>" +
+          (blind ? "" : '<small></small><div class="mini"><i></i><i></i></div>') +
+          "<span></span>";
         label.style.transition = "border-color .2s, outline-color .2s";
         label.querySelector(".dot").style.transition = "color .2s";
         label.querySelector("strong").style.transition = "color .2s";
@@ -548,34 +606,36 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       label.querySelector("strong").textContent = word;
       label.querySelector(".dot").style.color = tone === "clean" ? css(WASH_BLUE) : "";
       label.querySelector("strong").style.color = tone === "clean" ? WASH_TEXT : "";
-      label.querySelector("small").textContent =
-        (mixed ? MATERIALS[store].medicine + " · " : "") +
-        formatNumber(state.stock[store]) +
-        " / " +
-        formatNumber(limit) +
-        (places > limit ? " + " + formatNumber(places - limit) : "") +
-        [" g", " vials", " packs", " packs"][line] +
-        (inTest ? " + " + formatNumber(inTest) + " not free" : "");
-      const [bar, rest] = label.querySelectorAll(".mini i");
-      const free = inTest ? (100 * state.stock[store]) / places : fill;
-      bar.parentElement.style.display = inTest ? "flex" : "";
-      bar.style.width = free + "%";
-      rest.style.width = fill - free + "%";
-      rest.style.display = inTest ? "" : "none";
-      if (inTest) {
-        const [usable, waiting] = store === 2 ? [BULK, BULK_WAITS] : [VITAMIN, VITAMIN_WAITS];
-        bar.style.background = css(usable);
-        rest.style.background = css(waiting);
-        bar.style.borderRadius = rest.style.borderRadius = "0";
-      } else {
-        bar.style.borderRadius = "";
-        bar.style.background = fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+      if (!blind) {
+        label.querySelector("small").textContent =
+          (mixed ? MATERIALS[store].medicine + " · " : "") +
+          formatNumber(state.stock[store]) +
+          " / " +
+          formatNumber(limit) +
+          (places > limit ? " + " + formatNumber(places - limit) : "") +
+          [" g", " vials", " packs", " packs"][line] +
+          (inTest ? " + " + formatNumber(inTest) + " not free" : "");
+        const [bar, rest] = label.querySelectorAll(".mini i");
+        const free = inTest ? (100 * state.stock[store]) / places : fill;
+        bar.parentElement.style.display = inTest ? "flex" : "";
+        bar.style.width = free + "%";
+        rest.style.width = fill - free + "%";
+        rest.style.display = inTest ? "" : "none";
+        if (inTest) {
+          const [usable, waiting] = store === 2 ? [BULK, BULK_WAITS] : [VITAMIN, VITAMIN_WAITS];
+          bar.style.background = css(usable);
+          rest.style.background = css(waiting);
+          bar.style.borderRadius = rest.style.borderRadius = "0";
+        } else {
+          bar.style.borderRadius = "";
+          bar.style.background = fill >= 99.999 ? "#de6a4e" : fill >= 85 ? "#e7a43d" : "#2eaf90";
+        }
       }
       label.title =
         LINE_NAMES[line] +
         " · " +
         station.state +
-        (station.job ? " · Order " + run.orderNo(station.job) : "") +
+        (station.job && !blind ? " · Order " + run.orderNo(station.job) : "") +
         ". Inspect this line.";
     });
     if (ready && !hidden) {
@@ -587,7 +647,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       lookSoon();
     }
   }
-  const bars = [...stage.querySelectorAll("#camera, #notice")]; // buttons over the lower edge
+  const bars = [...stage.querySelectorAll("#camera, #notice, .floorbar")]; // buttons over the lower edge
   const edgesOf = ({ offsetLeft: left, offsetTop: top, offsetWidth, offsetHeight }) => {
     return { left, top, right: left + offsetWidth, bottom: top + offsetHeight };
   };
@@ -602,7 +662,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     const clock = performance.now();
     const share = calmly() ? 1 : 1 - Math.exp(-Math.min(100, clock - tagClock) / 50);
     tagClock = clock;
-    const lines = labels.flatMap((label, line) => (label.hidden || plan || pins ? [] : [line]));
+    const lines = labels.flatMap((label, line) => (label.hidden || plan || covers ? [] : [line]));
     const points = lines.map((line) => {
       const [x, y] = renderer.project(...anchors[line]);
       const spot = besideOf(line);
@@ -610,11 +670,11 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       return { x, y, width: labels[line].offsetWidth, height: labels[line].offsetHeight, beside };
     });
     const taken = bars.map(edgesOf);
-    const boardPoints = (plan || pins ? [] : chips).map((chip, board) => {
+    const boardPoints = (plan || pins || blind ? [] : chips).map((chip, board) => {
       const [x, y] = renderer.project(BOARD_X[board], 0, BOARD_Z + 0.35);
       return { chip, x, y, width: chip.offsetWidth, height: chip.offsetHeight };
     });
-    placeLabels(points, { width, height, bar: taken[0].top }).forEach((spot, k) => {
+    placeLabels(points, { width, height, bar: taken[0]?.top ?? height }).forEach((spot, k) => {
       const line = lines[k];
       const label = labels[line];
       const { x, y } = points[k];
@@ -660,7 +720,10 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
       chip.style.visibility = isSeen ? "visible" : "hidden";
       return isSeen && size;
     });
-    for (const { key, chip } of (pins ? [] : settings).map(({ key }) => ({ key, chip: settingChips.get(key) }))) {
+    for (const { key, chip } of (pins ? [] : settings).map(({ key }) => ({
+      key,
+      chip: settingChips.get(key),
+    }))) {
       const [x, y] = renderer.project(...settings.find((one) => one.key === key).chip);
       const isSeen = tagsVisible && x > 0 && x < width && y > 0 && y < height;
       chip.style.visibility = isSeen ? "visible" : "hidden";
@@ -678,7 +741,8 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     }
     for (const { chip, spot } of dockChips) {
       const [x, y] = renderer.project(...spot);
-      const isSeen = !plan && !pins && !chip.hidden && tagsVisible && x > 0 && x < width && y > 0 && y < height;
+      const isSeen =
+        !plan && !pins && !chip.hidden && tagsVisible && x > 0 && x < width && y > 0 && y < height;
       chip.style.visibility = isSeen ? "visible" : "hidden";
       if (isSeen && chip.offsetWidth) {
         const half = chip.offsetWidth / 2 + 3;
@@ -738,6 +802,11 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
   /** What a tank shows as not free. */
   const waitsNow = (m) => (now.quarantine?.[m] ?? 0) + Math.min(now.stock[m], fading(m, performance.now()));
   const isVitamin = (unit) => MATERIALS[unit.j.m].medicine === "Vitamin";
+  /** Too much in a vial shows, if you look closely. */
+  const antibioticVial = (unit) => {
+    const dose = config.hidden?.doses?.find(({ m }) => m === 2);
+    return dose && now.t >= dose.from && dose.line === 1 && unit ? models.fullVial() : models.vial;
+  };
   const packOf = (m) => (m === 0 ? models.pack : models.vitaminPack);
   function drawMoving() {
     if (!now || hidden) {
@@ -776,7 +845,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     const place = (model, x, y, z, pick, stretch = 1, turn = null) =>
       items.push([model, x, y, z, typeof pick == "number" ? pick : 99 + pickables.push(pick), stretch, turn]);
     for (const { p: unit, pos } of plant.conveyors[1]) {
-      place(isVitamin(unit) ? models.vitaminVial : models.vial, 0.2 + 3.19 * pos, 0.881, 1.31, unit);
+      place(isVitamin(unit) ? models.vitaminVial : antibioticVial(unit), 0.2 + 3.19 * pos, 0.881, 1.31, unit);
     }
     for (const { p: unit, pos } of plant.conveyors[0]) {
       const { x, y, z } =
@@ -792,7 +861,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
           ? models.empty
           : isVitamin(unit)
             ? models.vitaminVial
-            : models.vial,
+            : antibioticVial(unit),
         -1.62 + 1.55 * (stations[1].state === "Running" ? stations[1].progress : 1),
         0.881,
         1.31,
@@ -852,6 +921,15 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
         }
       }
     }
+    for (const { clue, day } of oddities) {
+      const days = plant.t / 86400 - day;
+      if (days >= 0) {
+        for (const [model, x, y, z, stretch, turn] of models.clues()[clue](days)) {
+          place(model, x, y, z, { clue }, stretch, turn);
+        }
+      }
+    }
+    placeRoute(place);
     if (plan) {
       placeSettings(place);
     } else {
@@ -880,10 +958,20 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
             : 0;
         const working = spot !== "panel" || stations[line].state === "Running";
         const limb = (model, offset, y, angle, open = 0) =>
-          place(model, x + side * offset * cos, y + hop, z - side * offset * sin, line + 1, 1, [turn, angle, open]);
+          place(model, x + side * offset * cos, y + hop, z - side * offset * sin, line + 1, 1, [
+            turn,
+            angle,
+            open,
+          ]);
         limb(models.legs[line], 0.09, 0.39, swing);
         const arm = gesture?.arms?.[side === 1 ? 1 : 0];
-        limb(models.arms[line], 0.23, 0.7, arm ?? ((working && raised + reach + scrub) || -swing), arm ? side * gesture.open : 0);
+        limb(
+          models.arms[line],
+          0.23,
+          0.7,
+          arm ?? ((working && raised + reach + scrub) || -swing),
+          arm ? side * gesture.open : 0,
+        );
       }
     });
     shownStates.forEach((state, line) => {
@@ -949,7 +1037,11 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     /** Trays of a product: [pallet, place on it from below, product]. */
     const traysOf = (m, first, pallets) => {
       const each = 4 * trayLayers(built, m);
-      return places(m, plant.stock[m], pallets * each).map((k) => [first + Math.floor(k / each), k % each, m]);
+      return places(m, plant.stock[m], pallets * each).map((k) => [
+        first + Math.floor(k / each),
+        k % each,
+        m,
+      ]);
     };
     const trays = mixed ? [...traysOf(1, 0, 2), ...traysOf(7, 2, 1)] : traysOf(1, 0, 3);
     for (const [k, m] of cases) {
@@ -1130,7 +1222,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     }
     hint.hidden = !hit;
     if (hit) {
-      hint.textContent = nameOf(hit, now.stock);
+      hint.textContent = nameOf(hit, blind ? null : now.stock);
       const { offsetWidth: width, offsetHeight: height } = hint;
       const right = mouse.x + 14 + width < stage.clientWidth - 4;
       const above = mouse.y - height - 10 > 4;
@@ -1160,7 +1252,15 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     lookCost = performance.now() - clock;
     const thing = hit >= 100 ? pickables[hit - 100] : hit;
     const key = plan && settingAt(hit);
-    setHover(key ? (thing.setting ? thing : { setting: key, name: nameOfSetting(key) }) : hit > 0 && !plan ? thing : null);
+    setHover(
+      key
+        ? thing.setting
+          ? thing
+          : { setting: key, name: nameOfSetting(key) }
+        : hit > 0 && !plan
+          ? thing
+          : null,
+    );
   }
   function lookSoon() {
     if (mouse && !lookRequest) {
@@ -1179,7 +1279,13 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     const store = pickedStore(thing);
     const key =
       thing?.setting ??
-      (thing >= 1 && thing <= 4 ? "crew:" + (thing - 1) : store == null ? null : store % 6 < 3 ? "store:" + (store % 6) : "van:" + store);
+      (thing >= 1 && thing <= 4
+        ? "crew:" + (thing - 1)
+        : store == null
+          ? null
+          : store % 6 < 3
+            ? "store:" + (store % 6)
+            : "van:" + store);
     return settings.some((one) => one.key === key) ? key : null;
   }
   const pointers = new Map();
@@ -1288,6 +1394,11 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace } = 
     /** Shows these planning data as things that can be set, with one of them open; null ends it. */
     setUp,
     pin,
+    /** Odd things on the floor, from a certain day on: [{ clue, day }]. */
+    litter(list) {
+      oddities = list;
+      drawMoving();
+    },
     /** Where the label of a setting is on the stage: { left, top, bottom }, or null. */
     spotOf(key) {
       const chip = settingChips.get(key);

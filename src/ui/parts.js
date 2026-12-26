@@ -1,5 +1,5 @@
 import { formatNumber, euros, round6, salesAt } from "../engine/util.js";
-import { REBUILD, placePrice } from "../engine/goals.js";
+import { FAST_LOT, REBUILD, placePrice } from "../engine/goals.js";
 import { MATERIALS } from "../engine/catalog.js";
 import { ICONS } from "./icons.js";
 import { button, options } from "./dom.js";
@@ -164,6 +164,10 @@ export const roomNote = (m, { scene, site }) =>
   scene && !site && MATERIALS[m].level < 3
     ? note(`Enlarging it costs ${money(REBUILD)} and ${euros(placePrice(m))} per ${["pack", "vial", "gram"][MATERIALS[m].level]}.`)
     : "";
+
+/** What the high-speed version costs, "" where the bill of the dock counts or there is no goal. */
+export const speedNote = ({ scene, site }) =>
+  scene && !site ? note(`Each lot started at high speed costs ${money(FAST_LOT)}. Large lots need it less often.`) : "";
 
 export const note = (text) => '<p class="small" style="margin-top:9px">' + text + "</p>";
 

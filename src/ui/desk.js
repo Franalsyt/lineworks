@@ -49,6 +49,7 @@ import {
   table,
   tableRow,
   roomNote,
+  speedNote,
 } from "./parts.js";
 import { downHours, siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
@@ -441,6 +442,7 @@ export function materialTab() {
         [versionText(0), versionText(1)],
         "bom",
       ) +
+      speedNote(state.draft) +
       validityFields(versionPath);
     recipe += pair(
       numberField("Minimum lot", versionPath + ".min", "", 1, 1, 999999),

@@ -265,6 +265,7 @@ export function goalDialog(reached = false, saved = 0) {
               ? statRow("Cost of this plan", `${money(now.cost)} of ${money(now.budget)}`)
               : statRow("Margin of this plan", `${signedMoney(now.margin)} of ${money(now.marginGoal)}`)) +
           (now?.rooms ? statRow("Of it, larger stores", money(now.rooms)) : "") +
+          (now?.fast ? statRow("Of it, high-speed lots", money(now.fast)) : "") +
           (best.margin != null
             ? statRow("Your best plan", `${percent(best.service)} with ${signedMoney(best.margin)}`)
             : best.cost == null
@@ -280,7 +281,7 @@ export function goalDialog(reached = false, saved = 0) {
           "Rules, lots, suppliers, versions, hours and people are yours to decide. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given. " +
           (state.config.site
             ? "The cost is the whole bill of the 28 days."
-            : "The cost is what you buy, €28 for each paid hour of a person, and what larger stores cost."),
+            : "The cost is what you buy, €28 for each paid hour of a person, and what larger stores and high-speed lots cost."),
       ) +
       dialogActions(
         !state.config.world && state.config.site?.pickup.missed.length
@@ -330,6 +331,11 @@ export function scenarioDialog() {
     note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
       trophies(won) +
       (isCrooked() ? note("Best deals are shown as well. Stars are for honest people.") : "") +
+      button(
+        "enquete",
+        `<div>Investigation<small>Another way to play: something is wrong on the floor, and no record shows it</small></div>${ICONS.Search}`,
+        "listitem",
+      ) +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
@@ -350,7 +356,8 @@ export function welcomeDialog() {
     "Welcome to Lineworks",
     "<p>You plan a medicine plant for 28 days. It purifies the broth of a fermentation, fills the medicine into vials and packs them for hospitals. Ship orders on time, without buying or storing too much.</p>" +
       "<p>Start with a plant in trouble: its empty vials come five days late, and only 42% of the packs are on time. One good decision repairs most of it.</p>" +
-      `<div class="actions first">${button("help", "How it works", "link")}${button("watchPlant", ICONS.Play + " Just watch", "secondary")}${button("scene:2", "Save the plant", "primary")}</div>`,
+      `<div class="actions first">${button("help", "How it works", "link")}${button("watchPlant", ICONS.Play + " Just watch", "secondary")}${button("scene:2", "Save the plant", "primary")}</div>` +
+      `<p class="small">Or be the detective: ${button("enquete", "investigate a plant whose records are wrong", "link")}</p>`,
     "welcome",
   );
 }
