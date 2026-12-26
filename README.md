@@ -24,7 +24,7 @@ npm run build
 npm test
 ```
 
-The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page.test.js`, after `npm run build`; it needs Chrome). A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them. Games from number 5000 on have the dock and its trucks: `GAME=5007 node --test test/random-4.test.js`. Games from number 7000 on also have late customer orders, suppliers that stop, breakdowns and buffers: `GAME=7003 node --test test/random-6.test.js`.
+The tests also play random games (`test/random-*.test.js`) and use the built page in a real browser (`test/page-*.test.js`, after `npm run build`; it needs Chrome). On GitHub the files are dealt out over three machines, so keep each file short: one file never runs on two of them. A failing random game names its number: `GAME=1024 node --test test/random-1.test.js` plays it again, and `GAMES=100` plays more of them. Games from number 5000 on have the dock and its trucks: `GAME=5007 node --test test/random-4.test.js`. Games from number 7000 on also have late customer orders, suppliers that stop, breakdowns and buffers: `GAME=7003 node --test test/random-6.test.js`.
 
 `npm run build` writes `dist/Lineworks.html`. Commit it together with your source change.
 
