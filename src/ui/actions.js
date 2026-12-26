@@ -66,6 +66,7 @@ import {
   welcomeDialog,
 } from "./dialogs.js";
 import {
+  playFair,
   decide,
   keepSession,
   refreshAll,
@@ -98,7 +99,9 @@ import {
 import { saleDialog } from "./sale.js";
 import { wikiAction } from "./wiki.js";
 import { rippleAction } from "./ripple.js";
-import { askBet } from "./chaos.js";
+import { askBet, toggleBets } from "./chaos.js";
+import { checkSturdy } from "./stars.js";
+import { dealDialog, isCrooked } from "./tycoon.js";
 import { setupAction } from "./setup.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
@@ -816,8 +819,24 @@ export function handleAction(command) {
     scenarioDialog();
     return;
   }
+  if (action === "sturdy") {
+    checkSturdy();
+    return;
+  }
+  if (action === "fairPlay") {
+    playFair();
+    return;
+  }
+  if (action === "bets") {
+    toggleBets();
+    return;
+  }
   if (action === "goal") {
-    goalDialog();
+    if (isCrooked() && first !== "honest") {
+      dealDialog();
+    } else {
+      goalDialog();
+    }
     return;
   }
   if (action === "reset") {

@@ -24,6 +24,7 @@ import {
   clock,
   duration,
   money,
+  oneDecimal,
   percent,
   quantity,
   shortTime,
@@ -66,6 +67,8 @@ import {
   tableRow,
 } from "./parts.js";
 import { celebrate, goalsWon } from "./feel.js";
+import { bentList, bestOf, starCount, starList, starRow, standingNow } from "./stars.js";
+import { dealStatus, isCrooked } from "./tycoon.js";
 import { METRICS, SERVICE_GOALS, changeOf } from "./metrics.js";
 import { elementName, lateText, madeSoFar } from "./progress.js";
 import { missingIfReleased, missingNow } from "./missing.js";
@@ -143,10 +146,27 @@ export function confirmDialog(title, message, action, label, extra = "") {
   dialogEl.querySelector('.actions [data-action="close"]').focus();
 }
 
+/** "7.1 points to go": how far the run is from its target, "" once it is there. */
+export function gapText() {
+  const now = standingNow();
+  if (!now || now.isOnTime || now.service == null) {
+    return "";
+  }
+  const gap = oneDecimal(Math.max(0.1, now.goal - now.service));
+  return `${gap} ${gap === "1" ? "point" : "points"} to go`;
+}
+
 export function goalStatus() {
-  return state.run.kpi.service >= SERVICE_GOALS[state.scene] && state.run.kpi.total >= state.baseRun.kpi.total
-    ? "Goal reached · " + percent(state.run.kpi.service)
-    : "Target · " + SERVICE_GOALS[state.scene] + "% on time";
+  if (isCrooked()) {
+    return dealStatus();
+  }
+  const now = standingNow();
+  if (now.bent.length || !now.keepsSales) {
+    return "Does not count for the stars";
+  }
+  return now.isWon
+    ? starRow(bestOf(state.scene).stars) + " Goal reached · " + percent(now.service)
+    : `${gapText() || percent(now.service)} · target ${now.goal}%`;
 }
 
 /** Closed early by the player, seen from the clock position. */
@@ -169,7 +189,7 @@ function countUp(element, from, to) {
   step();
 }
 
-function goalReachedDialog() {
+function goalReachedDialog(saved) {
   const [before, now] = [state.baseRun.kpi, state.run.kpi];
   const rows = METRICS.map((metric) => {
     const [, title, key, format, unit] = metric;
@@ -194,9 +214,8 @@ function goalReachedDialog() {
   openDialog(
     "Goal reached",
     `<p class="success">${ICONS.Trophy}<span><b id="goalCount">${percent(now.service)}</b> on time. The target was ${SERVICE_GOALS[state.scene]}%.</span></p>` +
-      (state.config.world
-        ? note("That is one future. Is the plan better, or was it lucky? Compare plays it in 20.")
-        : "") +
+      (saved ? `<p class="good"><b>${money(saved)} cheaper than your best plan here.</b></p>` : "") +
+      starList() +
       table(["", "Before", "Now"], rows) +
       (next
         ? dialogActions(
@@ -212,16 +231,16 @@ function goalReachedDialog() {
 }
 
 /** The brief of the scenario, or what was gained once a run reaches its goal. */
-export function goalDialog(reached = false) {
+export function goalDialog(reached = false, saved = 0) {
   if (reached) {
-    goalReachedDialog();
+    goalReachedDialog(saved);
     return;
   }
   const briefs = [
     "Explore all planning rules with four weeks of customer demand.",
-    "An extra 425 packs are due on day 9. Try different lot sizes or a faster production version.",
+    "An extra 425 packs are due on day 9, and packing is too slow for them. Look at its production version and its hours. One of them alone is not enough.",
     "The regular vial supplier is five days late. Find a new source or change your buffer.",
-    "Packing has five hours per day. Filling is down on days 9–11. Explore weekend shifts or change the recipe.",
+    "Packing has five hours per day. Filling is down on days 9–11. Explore longer hours, weekends or the high-speed version. Which one is cheapest?",
     "Vitamin packs use the same empty vials and the same three lines as the antibiotic packs. Decide who waits when packing hours run short. Compare shows each product on its own.",
     "Five people cannot run every line at once, and each change of medicine needs the only cleaning unit. Hand packing is slower but needs fewer people. Use the board in Schedule to decide what goes first.",
     "Every batch of bulk waits in its tank for a test, and one in five fails. One vial in forty is rejected. Keep the filler supplied: change the batch size, the sequence or the tank capacity.",
@@ -229,8 +248,10 @@ export function goalDialog(reached = false) {
     "Customers order a few days ahead, and the supplier of empty vials stops for days without a word. Check the month plan, then find a rule that works in more than one future. Is it really better, or was it lucky?",
     "The month of the last scenario, now with three customers. The hospital group fines every late pack, the clinics pay the best price and wait, the wholesaler is in between. When packs run short, who gets them first? Watch the margin, and check whether the order of customers matters more than having enough vials.",
   ];
+  const now = standingNow();
+  const best = bestOf(state.scene);
   openDialog(
-    (state.run.kpi.service >= SERVICE_GOALS[state.scene] ? "Goal reached · " : "") +
+    (now?.isWon ? "Goal reached · " : "") +
       SCENARIO_NAMES[state.scene],
     "<p>" +
       briefs[state.scene] +
@@ -238,12 +259,19 @@ export function goalDialog(reached = false) {
       pane(
         statRow("Service goal", SERVICE_GOALS[state.scene] + "%") +
           statRow("Current service", percent(state.run.kpi.service)) +
+          (now ? statRow("Cost of this plan", `${money(now.cost)} of ${money(now.budget)}`) : "") +
+          (best.cost == null ? "" : statRow("Your best plan", `${percent(best.service)} for ${money(best.cost)}`)) +
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
+      (now ? bentList() + starList() : "") +
       note(
-        state.config.world
-          ? "The goal counts in the future this scenario starts with. You can edit other settings freely."
-          : "Keep all original sales orders. You can edit other settings freely.",
+        (state.config.world
+          ? "The goal counts in the future this scenario starts with. "
+          : "") +
+          "Rules, lots, suppliers, versions, hours and people are yours to decide. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given. " +
+          (state.config.site
+            ? "The cost is the whole bill of the 28 days."
+            : "The cost is what you buy, and €28 for each paid hour of a person."),
       ) +
       dialogActions(
         !state.config.world && state.config.site?.pickup.missed.length
@@ -268,10 +296,20 @@ export function endDialog() {
   );
 }
 
+/** The stars of a scenario, and in the hidden mode its best deal. */
+function wonChip(scene) {
+  const { stars, cost, pocket } = bestOf(scene);
+  if (isCrooked() && pocket != null) {
+    return `<span class="wonchip">${chip("Best deal " + signedMoney(pocket), "gold")}</span>`;
+  }
+  return `<span class="wonchip">${chip(stars ? starRow(stars) : "Goal reached", "gold")}${cost == null ? "" : `<small>best ${money(cost)}</small>`}</span>`;
+}
+
 /** One trophy per scenario with a goal, filled for the ones reached. */
 function trophies(won) {
   const all = SCENARIO_NAMES.length - 1;
-  return `<div class="trophies"><b>${won.length} of ${all}</b> goals reached<span>${SCENARIO_NAMES.slice(1)
+  const stars = sum(SCENARIO_NAMES, (_, scene) => (scene ? starCount(bestOf(scene).stars) : 0));
+  return `<div class="trophies"><b>${won.length} of ${all}</b> goals reached · ${stars} of ${3 * all} stars<span>${SCENARIO_NAMES.slice(1)
     .map((name, k) => `<i class="${won.includes(k + 1) ? "won" : ""}" title="${name}">${ICONS.Trophy}</i>`)
     .join("")}</span></div>`;
 }
@@ -282,10 +320,11 @@ export function scenarioDialog() {
     "Choose a scenario",
     note("Each scenario starts with its own baseline. You are asked before changes are lost.") +
       trophies(won) +
+      (isCrooked() ? note("Best deals are shown as well. Stars are for honest people.") : "") +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${scene === state.scene ? ICONS.Check : won.includes(scene) ? chip("Goal reached", "gold") : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${won.includes(scene) || (isCrooked() && bestOf(scene).pocket != null) ? wonChip(scene) + (scene === state.scene ? ICONS.Check : "") : scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +
@@ -301,8 +340,8 @@ export function welcomeDialog() {
   openDialog(
     "Welcome to Lineworks",
     "<p>You plan a medicine plant for 28 days. It purifies the broth of a fermentation, fills the medicine into vials and packs them for hospitals. Ship orders on time, without buying or storing too much.</p>" +
-      "<p>The plan is already calculated. Play shows it happening.</p>" +
-      `<div class="actions first">${button("help", "How it works", "link")}${button("demo", "Try a first experiment", "secondary")}${button("watchPlant", ICONS.Play + " Watch the plant", "primary")}</div>`,
+      "<p>Start with a plant in trouble: its empty vials come five days late, and only 42% of the packs are on time. One good decision repairs most of it.</p>" +
+      `<div class="actions first">${button("help", "How it works", "link")}${button("watchPlant", ICONS.Play + " Just watch", "secondary")}${button("scene:2", "Save the plant", "primary")}</div>`,
     "welcome",
   );
 }
