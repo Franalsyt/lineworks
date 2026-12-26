@@ -76,10 +76,10 @@ const some = (qty, text, none) => (qty ? text : none);
 const cell = (value, at = "") => ({ value: String(value), at });
 const fourDigits = (index) => String(10 * (index + 1)).padStart(4, "0"); // 0010, 0020
 /** An operation and its phase: 0010 / 0011. The phase carries the times, so it is what gets confirmed. */
-const operation = (index) => fourDigits(index) + " / " + fourDigits(index).slice(0, 3) + "1";
+export const operation = (index) => fourDigits(index) + " / " + fourDigits(index).slice(0, 3) + "1";
 const alternative = (v) => "0" + (v + 1);
 /** The group a recipe is filed under: one per material, one recipe per version. */
-const recipeGroup = (m) => String(50000001 + m);
+export const recipeGroup = (m) => String(50000001 + m);
 const supplier = (v) => (v ? "2000002 · Supplier B" : "2000001 · Supplier A");
 
 function materialViews(config, m, inForce) {
@@ -174,10 +174,11 @@ function materialViews(config, m, inForce) {
       "Purchasing",
       bought && line("Purchasing group", unitText(BUYER), "MARC-EKGRP"),
       bought && line("Source list", "Required", "MARC-KORDB"),
+      bought && line("Batch management", "Yes", "MARC-XCHPF"),
     ],
+    ["Work scheduling", !bought && line("Batch management", "Yes", "MARC-XCHPF")],
     [
       "Quality",
-      byBatch && line("Batch management", "Yes", "MARC-XCHPF"),
       byBatch && line("Inspection type", "04 · Receipt from production", "QMAT-ART"),
       byBatch && line("Test takes", formatNumber(config.quality.hours) + " h", "", "quality.hours"),
     ],

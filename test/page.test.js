@@ -1571,6 +1571,69 @@ test("the stock/requirements list leads from all materials to one, and from a ro
   }
 });
 
+test("a batch leads to the customers, back to the supplier and to its record", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.clock(7, 45000);
+    await app.press("ledger:1");
+    await app.press("log:4");
+    const list = await app.page.innerText("#batches");
+    assert.match(list, /0000000023\s+SF210-D08-1\s+960 vials\s+564 vials\s+Unrestricted/);
+    assert.match(list, /0000000014\s+SF210-D04-1\s+924 vials\s+—\s+Used up/);
+    await app.press("lot:0000000014");
+    const batch = await app.dialog();
+    assert.match(batch, /Used in production\s+924 vials/);
+    assert.match(batch, /calls back 2 batches of packs, 289 packs in all/);
+    assert.match(batch, /only 154 of these packs hold something of it/);
+    assert.match(batch, /It went into[\s\S]+0000000018\s+FG100-D05-1\s+804 vials\s+154 packs/);
+    assert.match(batch, /It left for[\s\S]+SO-3\s+due D05\s+99\s+D05 · 17:00/);
+    assert.match(batch, /It is made of[\s\S]+Empty vial[\s\S]+0000000016\s+PO-19\s+522 vials/);
+    await app.healthy("a batch at " + width);
+    await app.press("history:0000000014");
+    const record = await app.dialog();
+    assert.match(record, /Batch record 0000000014[\s\S]+Complete/);
+    assert.match(record, /Recipe group, recipe\s+50000002 · 1/);
+    assert.match(record, /Empty vial\s+924 vials\s+924 vials\s+0000000005\s+Opening stock\s+402 vials/);
+    assert.match(record, /0010 \/ 0011 · FILL01[\s\S]+5\.6 h\s+5\.6 h/);
+    assert.match(record, /No room for Antibiotic vial\s+4 h/);
+    await app.healthy("a batch record at " + width);
+    // From the supplier's batch, its document and its order lead back to it.
+    await app.press("lot:0000000014");
+    await app.press("lot:0000000016");
+    assert.match(await app.dialog(), /Purchase order\s+45\d+[\s\S]+Antibiotic vial[\s\S]+Antibiotic pack/);
+    await app.press("order:PO-19");
+    assert.match(await app.dialog(), /Batch\s+0000000016/);
+    await app.close();
+  }
+});
+
+test("a bulk batch in its test leads to where it went, and its record waits for the test", async (t) => {
+  const app = await open(t, 1440);
+  await app.scene(6);
+  await app.clock(6, 45000);
+  await app.press("view:1");
+  await app.page
+    .locator("#report .sheet", { hasText: "Bulk batches at" })
+    .getByText("Where it went")
+    .first()
+    .click();
+  assert.match(await app.dialog(), /^Batch 00000000\d\d[\s\S]+Antibiotic bulk/);
+  await app.close();
+  await app.press("view:2");
+  await app.press("ledger:2");
+  await app.press("log:4");
+  const row = app.page.locator("#batches tr", { hasText: "Quality inspection" }).first();
+  await row.locator("button").first().click();
+  assert.match(
+    await app.dialog(),
+    /In quality inspection\s+\d+ g[\s\S]+No finished pack holds anything of it yet/,
+  );
+  await app.page.locator('dialog [data-action^="history:"]').click();
+  assert.match(await app.dialog(), /Open[\s\S]*Its test is not decided[\s\S]+Test\s+Filling\s+D03/);
+  await app.healthy("a record in its test");
+});
+
 test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
   const app = await open(t);
   await app.close();

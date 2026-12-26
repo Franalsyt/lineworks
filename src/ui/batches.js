@@ -1,13 +1,12 @@
-// Bulk batches on the screens: where each one stands, what the player can do, where it went.
-import { MATERIALS, MATERIAL_NAMES } from "../engine/catalog.js";
-import { traceBatch } from "../engine/trace.js";
-import { formatNumber, dayCode } from "../engine/util.js";
+// Bulk batches on the screens: where each one stands, and what the player can do.
+import { MATERIALS } from "../engine/catalog.js";
+import { formatNumber } from "../engine/util.js";
+import { batchOf } from "./batchrecord.js";
 import { button, chip } from "./dom.js";
-import { dialogActions, lotsLeft, openDialog } from "./dialogs.js";
+import { lotsLeft } from "./dialogs.js";
 import { timestamp } from "./format.js";
 import { note, pane, sheet, statRow, table, tableRow } from "./parts.js";
 import { decide } from "./run.js";
-import { saleLink } from "./sale.js";
 import { state } from "./state.js";
 
 const TEXT = {
@@ -62,6 +61,9 @@ function actions(batch) {
   return list.join("");
 }
 
+/** Leads to the where-used list of the batch. */
+const whereLink = ({ m, id }) => button("lot:" + batchOf(m, id).no, "Where it went", "link");
+
 const stateChip = (batch) => {
   const [text, tone] = TEXT[batchState(batch).name];
   return chip(text + (isHeld(batch) && batchState(batch).name === "Filling" ? ", then hold" : ""), tone);
@@ -91,7 +93,7 @@ export function batchSheet() {
               formatNumber(state.run.orders[batch.id - 1].q),
               stateChip(batch) + `<small class="until">${until(batch, batchState(batch)) || ""}</small>`,
               actions(batch),
-              button("trace:" + batch.no, "Where it went", "link"),
+              whereLink(batch),
             ]),
           ),
         "No batch has been started yet.",
@@ -100,87 +102,26 @@ export function batchSheet() {
   );
 }
 
+/** The states of a bulk batch with their times, as lines of a pane; "" if the order fills no tank. */
+export const batchLog = ({ batch }) =>
+  (batch?.log ?? [])
+    .filter(({ t }) => t <= state.time)
+    .map(({ t, state: name }) => statRow(TEXT[name][0], timestamp(t)))
+    .join("");
+
 /** For the order dialog. */
 export function batchPane(order) {
   const { batch } = order;
   if (!batch || !batchState(batch)) {
     return "";
   }
-  return (
-    pane(
-      batch.log
-        .filter(({ t }) => t <= state.time)
-        .map(({ t, state: name }) => statRow(TEXT[name][0], timestamp(t)))
-        .join(""),
-    ) +
-    '<div class="actions">' +
-    button("trace:" + batch.no, "Where it went", "link") +
-    actions(batch) +
-    "</div>"
-  );
-}
-
-/** With a dock: how much of what left for a customer has arrived. */
-function whereabouts({ q, road, arrive }) {
-  const until = timestamp(arrive).slice(0, -3);
-  return road
-    ? (road < q ? formatNumber(road) + " of them " : "") + "on the road until " + until
-    : "arrived " + until;
-}
-
-function traceDialog(no) {
-  const batch = state.run.batches.find((one) => one.no === no);
-  const trace = traceBatch(state.run, batch.id, state.time);
-  const orders = (list, unit) =>
-    list.length
-      ? pane(
-          list
-            .map(({ no: other, q }) =>
-              statRow(button("order:" + other, other, "link"), formatNumber(q) + " " + unit),
-            )
-            .join(""),
-        )
-      : note("None yet.");
-  openDialog(
-    "Batch " + no,
-    `<p>${MATERIAL_NAMES[batch.m]} · ${formatNumber(state.run.orders[batch.id - 1].q)} g · ${TEXT[batchState(batch).name][0].toLowerCase()} · seen at ${timestamp(state.time)}</p>` +
-      "<h3>Customer orders</h3>" +
-      (trace.sales.length
-        ? pane(
-            trace.sales
-              .map((sale) =>
-                statRow(
-                  `<b>${saleLink(sale.id)}</b> · due ${dayCode(sale.d)}`,
-                  `${formatNumber(sale.q)} packs · ${sale.arrive == null ? "left " + timestamp(sale.t).slice(0, -3) : whereabouts(sale)}`,
-                ),
-              )
-              .join(""),
-          )
-        : note("No pack with this bulk has left the plant yet.")) +
-      (trace.inStock
-        ? note(formatNumber(trace.inStock) + " packs with this bulk are still in the plant.")
-        : "") +
-      (trace.returned
-        ? note(formatNumber(trace.returned) + " packs with this bulk were sent back by customers.")
-        : "") +
-      "<h3>Packed in</h3>" +
-      orders(trace.packs, "packs") +
-      "<h3>Filled in</h3>" +
-      orders(trace.vials, "vials") +
-      (trace.rejected
-        ? note(formatNumber(trace.rejected) + " more vials were rejected at inspection.")
-        : "") +
-      note("A pack counts when at least one of its vials holds bulk of this batch.") +
-      dialogActions(""),
-  );
+  return pane(batchLog(order)) + '<div class="actions">' + whereLink(batch) + actions(batch) + "</div>";
 }
 
 /** True if the action belonged to a batch or to closing a job. */
 export function batchAction(action, first, rest) {
   if (action === "batch") {
     decide({ type: "batch", order: rest[0], action: first }, `Batch ${rest[0]} ${DONE[first]}`);
-  } else if (action === "trace") {
-    traceDialog(first);
   } else if (action === "closeOrder") {
     decide({ type: "close", order: first }, first + " closed at what it has made");
   } else {

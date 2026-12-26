@@ -42,7 +42,9 @@ const CODES = {
   IW31: "Creates a maintenance order.",
   KE30: "Runs a profitability report: sales less costs.",
   MB21: "Creates a reservation.",
-  MB56: "Batch where-used list: where the content of a batch went.",
+  MB56: "Batch where-used list: where the content of a batch went, and what it is made of.",
+  MSC3N: "Shows a batch: its material, its dates and its status.",
+  COEBR: "The batch record: all that was planned and done to make one batch.",
   MC81: "Sales and operations planning: creates a plan for the coming months.",
   MD01: "Runs MRP for a plant, the classic planning run.",
   MD01N: "MRP Live, the planning run of S/4HANA. Older systems run MRP with MD01.",
@@ -398,6 +400,17 @@ const WORDS = [
     "batches|batch",
     "A quantity made together, with its own number, so it can be tested and traced.",
   ],
+  [
+    "Batch where-used list",
+    "batch where-used list|where-used list",
+    "Follows a batch forward to all batches and customers it went to, and back to what it is made of.",
+  ],
+  [
+    "Batch record",
+    "batch record",
+    "All data about the making of one batch. In a medicine plant a person checks and signs it before the batch may be sold.",
+  ],
+  ["Recall", "recall", "Calling goods back from customers because something in them may be wrong."],
   // The process of this plant.
   [
     "Fermentation",

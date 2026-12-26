@@ -14,6 +14,7 @@ import {
   unitText,
 } from "../engine/organisation.js";
 import { dayCode, euros } from "../engine/util.js";
+import { batchLink, batchOf } from "./batchrecord.js";
 import { dialogActions, openDialog } from "./dialogs.js";
 import { button } from "./dom.js";
 import { oneDecimal, shortTime, quantity } from "./format.js";
@@ -106,6 +107,12 @@ function costPart(doc) {
   );
 }
 
+/** The batches that a document is about, [{ batch, q }]: those it moves, or the one of its order. */
+function batchesOf({ type, m, order, lots }) {
+  const list = lots ?? (["mo", "po", "st", "il"].includes(type) ? [{ lot: order }] : []);
+  return list.map(({ lot, q }) => ({ batch: batchOf(m, lot), q })).filter(({ batch }) => batch);
+}
+
 /** For the Data flow view. */
 export function documentSheet() {
   const listed = now().list.filter((doc) => !doc.gone); // what SAP would still show
@@ -171,6 +178,7 @@ export function documentDialog(no) {
     (list.length > 12 ? note(`${list.length - 12} more.`) : "");
   const isDemand = ["so", "dl", "bl"].includes(doc.type) || doc.movement === "601";
   const isChecked = doc.items?.[0]?.confirmed != null; // what is reserved by hand is not
+  const batches = batchesOf(doc);
   openDialog(
     `${type.name} ${doc.no}`,
     pane(
@@ -190,6 +198,7 @@ export function documentDialog(no) {
         (doc.center ? statRow("Cost center", centerText(doc.center)) : "") +
         (doc.q == null ? "" : statRow("Quantity", amount(doc))) +
         (doc.movement ? statRow("Movement type", doc.movement + " · " + MOVEMENT_NAMES[doc.movement]) : "") +
+        (batches.length === 1 ? statRow("Batch", batchLink(batches[0].batch)) : "") +
         (doc.scrap ? statRow("Scrap", quantity(doc.m, doc.scrap)) : "") +
         (doc.work
           ? statRow("Setup", oneDecimal(doc.setup) + " h") +
@@ -198,6 +207,13 @@ export function documentDialog(no) {
           : "") +
         (doc.amount == null ? "" : statRow("Amount", euros(doc.amount))),
     ) +
+      (batches.length > 1
+        ? "<h3>Batches</h3>" +
+          amountTable(
+            ["Batch", "Quantity"],
+            batches.map(({ batch, q }) => tableRow([batchLink(batch), amount({ m: doc.m, q })])),
+          )
+        : "") +
       (doc.lines ? entryTable(doc) : "") +
       (doc.type === "mo" ? costPart(doc) : "") +
       (doc.items

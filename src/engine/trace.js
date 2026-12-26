@@ -35,53 +35,65 @@ function lastBuyer(trucks, { m, lot, index, t }) {
 }
 
 /**
- * Where a batch of bulk went, up to `time`: the vials filled from it, the packs that hold one
- * of those vials, and the customer orders those packs were shipped for.
+ * Where a batch went, up to `time`, followed piece by piece: the vials that hold something of it, the packs
+ * with one of those vials, and the customer orders those packs were shipped for.
  *
- * run: a result of runFactory. id: the batch, as the id of its order.
+ * run: a result of runFactory. id: the batch, as the id of the order that made or brought it, or 0 for the
+ * opening stock of material m.
  * Returns { filled, rejected, vials, packs, sales, inStock }:
  *   vials, packs: [{ no, q }], per order, how many units hold something of the batch
  *   sales: [{ id, m, d, q, t }], per customer order, packs shipped and the first shipment. With a site also
  *     road, those of them that have not arrived, and arrive, when the last truck is at the customer
- *   inStock: packs with this bulk that have not left yet
+ *   inStock: packs with something of the batch that have not left yet
  *   returned: with a site, packs that customers sent back and that are in the rack again. They count
  *     as stock, not as sold, until they leave once more.
  */
-export function traceBatch(run, id, time = Infinity) {
+export function traceBatch(run, id, time = Infinity, m = run.orders[id - 1].m) {
   const { units, trucks } = run.des;
-  const batch = run.orders[id - 1];
-  const follow = (material, pieces) => {
-    const found = pieceSet();
+  const found = units.map(() => null); // per material the pieces that hold something of the batch
+  found[m] = pieceSet();
+  found[m].add(id, 0, Infinity);
+  const holds = (input) => found[input.m]?.share(input) > EPS;
+  const made = [[], [], []]; // per level of the recipe: [{ no, q }]
+  let rejected = 0;
+  const follow = (material) => {
     const perOrder = new Map();
-    let rejected = 0;
+    const pieces = pieceSet();
     for (const unit of units[material]) {
-      if (unit.done > time || !unit.inputs.some((input) => pieces(input))) {
+      if (unit.done > time || !(material === m ? unit.j.id === id : unit.inputs.some(holds))) {
         continue;
       }
       if (unit.rejected) {
         rejected += unit.q;
         continue;
       }
-      found.add(unit.j.id, unit.index, unit.index + unit.q);
+      pieces.add(unit.j.id, unit.index, unit.index + unit.q);
       perOrder.set(unit.j.no, round6((perOrder.get(unit.j.no) ?? 0) + unit.q));
     }
-    return { found, rejected, list: [...perOrder].map(([no, q]) => ({ no, q })) };
+    found[material] = pieces;
+    return [...perOrder].map(([no, q]) => ({ no, q }));
   };
-  const { medicine } = MATERIALS[batch.m];
-  const made = (level) =>
-    run.des.units.findIndex((_, m) => MATERIALS[m].level === level && MATERIALS[m].medicine === medicine);
-  const [vial, pack] = [made(1), made(0)];
-  const vials = follow(vial, (input) => input.m === batch.m && input.lot === id);
-  const packs = follow(pack, (input) => input.m === vial && vials.found.share(input) > EPS);
+  for (let level = Math.min(2, MATERIALS[m].level); level >= 0; level--) {
+    units.forEach((_, material) => {
+      if (MATERIALS[material].level === level && (id || material !== m)) {
+        made[level].push(...follow(material));
+      }
+    });
+  }
+  const [packs, vials] = made;
+  if (!id && MATERIALS[m].finished) {
+    packs.push({ no: null, q: run.config.mats[m].stock });
+  }
   const sales = new Map();
   for (const truck of trucks) {
     if (truck.kind !== "Outbound" || truck.t > time) {
       continue;
     }
     for (const item of truck.items) {
-      const qty = item.m === pack ? item.src.reduce((sum, input) => sum + packs.found.share(input), 0) : 0;
+      const pieces = found[item.m];
+      const qty = pieces ? item.src.reduce((sum, input) => sum + pieces.share(input), 0) : 0;
       if (qty > EPS) {
-        const known = sales.get(item.sale) ?? { id: item.sale, m: pack, d: item.d, q: 0, t: truck.t };
+        const known = sales.get(item.sale) ?? { id: item.sale, m: item.m, d: item.d, q: 0, t: truck.t };
         known.q = round6(known.q + qty);
         if (truck.arrive != null) {
           known.arrive = truck.arrive;
@@ -93,8 +105,8 @@ export function traceBatch(run, id, time = Infinity) {
   }
   let returned = 0;
   for (const back of run.des.events) {
-    if (back.why === "Returned" && back.m === pack && back.t <= time) {
-      const qty = packs.found.share(back);
+    if (back.why === "Returned" && found[back.m] && back.t <= time) {
+      const qty = found[back.m].share(back);
       if (qty > EPS) {
         const sale = sales.get(lastBuyer(trucks, back));
         sale.q = round6(sale.q - qty);
@@ -104,12 +116,12 @@ export function traceBatch(run, id, time = Infinity) {
   }
   const total = (list) => round6(list.reduce((sum, { q }) => sum + q, 0));
   return {
-    filled: total(vials.list),
-    rejected: vials.rejected,
-    vials: vials.list,
-    packs: packs.list,
+    filled: total(vials),
+    rejected,
+    vials,
+    packs,
     sales: [...sales.values()].filter(({ q }) => q > EPS),
-    inStock: round6(total(packs.list) - total([...sales.values()])),
+    inStock: round6(total(packs) - total([...sales.values()])),
     ...(run.des.moves && { returned }),
   };
 }
