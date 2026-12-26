@@ -1,5 +1,6 @@
 import { createFloorView } from "./floor/view.js";
 import { applyField, bindEvents } from "./ui/actions.js";
+import { initChaos } from "./ui/chaos.js";
 import { renderDesk, showLine } from "./ui/desk.js";
 import { onFloorPick, toast } from "./ui/dialogs.js";
 import { byId } from "./ui/dom.js";
@@ -26,6 +27,7 @@ renderDesk();
 renderHeader();
 renderTimeline();
 initTips();
+initChaos();
 if (!readable) {
   toast("Your last game could not be read, so this is a new one.");
 }

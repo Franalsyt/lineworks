@@ -71,6 +71,8 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/documents.js`, `src/ui/docs.js` | The run as SAP documents: orders, movements, deliveries, invoices, each with what led to it |
 | `src/engine/accounting.js`, `src/ui/accounting.js` | "Accounting": the journal entries behind those documents, accounts, stock value, order settlement, cost centers and cost estimates |
 | `src/ui/process.js` | "The SAP process, live" at the top of Data flow: the documents of a run as a map from sales order to journal entry, played hour by hour or for one customer order |
+| `src/engine/ripple.js` | The domino effect: what a plan changed against the baseline, in the order in which it began, and a plan with one edit taken back |
+| `src/ui/ripple.js` | Plays that effect as a list and at its places in the plant |
 | `src/floor/setup.js` | "Set up the plant": which thing on the floor stands for which setting, and where |
 | `src/ui/setup.js` | The cards and drags of those things; they write into the draft like the planning desk |
 | `src/ui/dataflow.js` | "Data flow": from input to result at the clock, one customer order followed, and which data is not there |

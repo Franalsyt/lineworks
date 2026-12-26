@@ -97,6 +97,8 @@ import {
 } from "./exports.js";
 import { saleDialog } from "./sale.js";
 import { wikiAction } from "./wiki.js";
+import { rippleAction } from "./ripple.js";
+import { askBet } from "./chaos.js";
 import { setupAction } from "./setup.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
@@ -203,6 +205,9 @@ export function handleAction(command) {
   const index = +first;
   if (action === "close") {
     dialogEl.close();
+    return;
+  }
+  if (rippleAction(action)) {
     return;
   }
   if (setupAction(action, command, applyField)) {
@@ -867,7 +872,9 @@ export function handleAction(command) {
     return;
   }
   if (action === "run") {
-    runMrp();
+    if (!askBet(runMrp)) {
+      runMrp();
+    }
     return;
   }
   if (action === "csv") {
@@ -1089,6 +1096,10 @@ export function bindEvents() {
         event.preventDefault();
         undoDecision();
       }
+      return;
+    }
+    if (event.key === "Escape" && !dialogEl.open && state.ripple) {
+      handleAction("rippleClose");
       return;
     }
     if (event.key === "Escape" && !dialogEl.open && state.setup) {

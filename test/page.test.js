@@ -1867,6 +1867,15 @@ test("the plant can be set up by its things: cards, drags and the desk agree", a
   assert.equal(await valueOf("Antibiotic vial lot"), "As needed");
   await app.page.click("#run");
   await app.page.waitForFunction(() => !/Edits pending/.test(document.body.innerText));
+  await app.page.waitForSelector("#ripple .next"); // the dominoes have fallen, on the floor too
+  assert.ok((await app.page.locator(".pin").count()) >= 3);
+  assert.ok(await app.page.locator(".pin").first().isVisible());
+  assert.equal(await app.page.locator("#ripple .cause").count(), 3);
+  await app.page.waitForFunction(() => !document.querySelector("#ripple").innerText.includes("…")); // one run per edit
+  await app.healthy("the domino effect");
+  await app.press("rippleNext");
+  assert.ok(await app.page.isHidden("#ripple"));
+  assert.equal(await app.page.locator(".pin").count(), 0);
   assert.equal(await valueOf("Pack warehouse"), "400 packs");
   await app.healthy("after a run");
   // Every card in the plants with one and with two medicines, and a plant with fewer lines after one with more.
@@ -1880,14 +1889,61 @@ test("the plant can be set up by its things: cards, drags and the desk agree", a
     for (const name of names) {
       await openIn(fresh, name);
       assert.ok(await fresh.page.isVisible("#setting"), name);
+      const choices = await fresh.page.evaluate(() =>
+        [...document.querySelectorAll('#setting [data-action^="set:"]')].map(({ dataset }) => dataset.action),
+      );
+      for (const choice of choices) {
+        const isChosen = await fresh.page.evaluate((action) => {
+          const find = () =>
+            [...document.querySelectorAll("#setting [data-action]")].find((b) => b.dataset.action === action);
+          find().click();
+          return find()?.classList.contains("selected");
+        }, choice);
+        assert.ok(isChosen, `${name}: ${choice}`);
+      }
       await fresh.healthy(`scenario ${scene}, ${name}`);
     }
     await openIn(fresh, scene ? "Hand packing shifts" : "Filling shifts");
+    await fresh.press("discard");
   }
   await fresh.press("setup");
   assert.equal(await fresh.page.evaluate(`${find}.length`), 0);
   assert.ok(await fresh.page.isHidden("#setting"));
   await fresh.healthy("back to the running plant");
+});
+
+test("the hidden mode comes and goes with its word, and speaks with the numbers of the plan", async (t) => {
+  const app = await open(t);
+  await app.close();
+  const { keyboard } = app.page;
+  await app.page.focus("#fields input");
+  await keyboard.type("chaos");
+  assert.equal(await app.page.evaluate(() => document.getElementById("jury")), null); // not from a field
+  await app.page.evaluate(() => document.activeElement.blur());
+  await keyboard.type("chaos");
+  await app.page.waitForSelector(".verdict");
+  await keyboard.press("Escape");
+  assert.equal(await app.page.locator(".verdict").count(), 0);
+  assert.equal(await app.page.locator(".juror").count(), 3);
+  await app.page.click('#fields [data-action="mats.1.lot:MB"], #fields [data-key="mats.1.lot"][data-value="MB"], #fields button:has-text("MB")');
+  assert.match(await app.page.innerText(".rant"), /^Magda, warehouse\s+A whole month/);
+  await app.page.click("#run");
+  await app.press("bet:magda");
+  await app.page.waitForSelector("#ripple .pays");
+  await app.page.evaluate(() => document.querySelector(".verdict")?.click());
+  assert.match(await app.page.innerText("#ripple .call"), /[01] of 1 bets right/);
+  const blocked = (await app.page.innerText("#metrics")).match(/Blocked time\s+([\d.]+)/)[1];
+  assert.match(await app.page.innerText("#ripple"), new RegExp(`→ ${Math.round(blocked)} h`)); // Magda's own figure
+  assert.equal(await app.page.locator(".bet").count(), 0);
+  await app.healthy("with the three of them");
+  await app.page.reload();
+  await app.page.waitForSelector("#jury"); // they came back
+  await app.close();
+  await app.page.evaluate(() => document.activeElement?.blur());
+  await keyboard.type("chaos");
+  assert.equal(await app.page.locator("#jury").count(), 0);
+  assert.equal(await app.page.evaluate(() => document.body.classList.contains("chaos")), false);
+  await app.healthy("without them");
 });
 
 test("the SAP process can be stepped, played and followed for one order", async (t) => {

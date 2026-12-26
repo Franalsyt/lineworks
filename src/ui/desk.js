@@ -51,6 +51,8 @@ import {
 } from "./parts.js";
 import { downHours, siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
+import { heckle } from "./chaos.js";
+import { checkRipple } from "./ripple.js";
 import { showSetup } from "./setup.js";
 import { hideToast } from "./dialogs.js";
 import { lineStatus, refreshLive } from "./playback.js";
@@ -1151,6 +1153,8 @@ export function renderPending() {
     : "";
   byId("run").classList.toggle("ready", edited);
   showSetup(); // the plant shows the same edits
+  checkRipple();
+  heckle();
   if (!byId("run").innerHTML) {
     byId("run").innerHTML = ICONS.RefreshCw + " Plan production";
     byId("run").title = "Run MRP and play the 28 days from day 1";
