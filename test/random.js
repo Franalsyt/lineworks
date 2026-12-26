@@ -15,7 +15,7 @@ import { DAY, HOUR, checkRun, dice, past } from "./checks.js";
 
 /** Refusals the player gets to read. Any other error is a fault in the program. */
 const REFUSALS =
-  /^(Over 2,500|This run exceeds|Order |Batch |A batch of|Choose a day|The quantity|The production version|The supplier)|cannot|Run MRP from day 1|^(No second truck|Extra storage|Rent between|There is no technician)|packs are stored|already being repaired|never needs/;
+  /^(Over 2,500|This run exceeds|Order |Batch |A batch of|Choose a day|The quantity|The production version|The supplier)|cannot|Plan production from day 1|^(No second truck|Extra storage|Rent between|There is no technician)|packs are stored|already being repaired|never needs/;
 export const SITE_GAMES = 5000;
 export const WORLD_GAMES = 7000;
 const BOUGHT = [3, 4, 5, 9, 10];

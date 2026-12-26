@@ -224,7 +224,7 @@ export function monthAction(action) {
     first = null;
     dialogEl.close();
     renderDesk(true);
-    toast("Month 1 is in your edits. Run MRP to use it.");
+    toast("Month 1 is in your edits. Plan production to use it.");
   } else {
     return false;
   }

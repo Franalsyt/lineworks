@@ -308,7 +308,7 @@ test("the world is fixed once the plant runs", () => {
   const replan = (edit) => () =>
     play(opening, { decisions: [{ t: DAY, type: "replan", config: change(opening, edit) }] });
   const text =
-    /^Error: Customers, suppliers and breakdowns are fixed once the plant runs\. Run MRP from day 1 to change them\.$/;
+    /^Error: Customers, suppliers and breakdowns are fixed once the plant runs\. Plan production from day 1 to change them\.$/;
   assert.throws(
     replan(({ world }) => (world.seed = 2)),
     text,

@@ -869,7 +869,7 @@ export function createPlanner(config, { numbered = false } = {}) {
   /** Takes over new planning data. Refuses to rewrite what has already happened. */
   function adopt(next, firstDay) {
     const refuse = (what) => {
-      throw Error(what + " Run MRP from day 1 to change it.");
+      throw Error(what + " Plan production from day 1 to change it.");
     };
     next.mats.forEach((mat, material) => {
       const before = mats[material];
@@ -892,7 +892,7 @@ export function createPlanner(config, { numbered = false } = {}) {
     // Before the site: a world also says which trucks stay away.
     if (JSON.stringify(next.world) !== JSON.stringify(config.world)) {
       throw Error(
-        "Customers, suppliers and breakdowns are fixed once the plant runs. Run MRP from day 1 to change them.",
+        "Customers, suppliers and breakdowns are fixed once the plant runs. Plan production from day 1 to change them.",
       );
     }
     if (fixedSite(next.site) !== fixedSite(site)) {

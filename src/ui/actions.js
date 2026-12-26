@@ -9,6 +9,7 @@ import { checkText } from "./promise.js";
 import { documentDialog } from "./docs.js";
 import { accountDialog } from "./accounting.js";
 import { masterChange, refreshMaster } from "./master.js";
+import { processAction, processFollow } from "./process.js";
 import { toggleSound } from "./feel.js";
 import { ICONS } from "./icons.js";
 import { button, byId, dialogEl, query } from "./dom.js";
@@ -535,6 +536,9 @@ export function handleAction(command) {
     renderReport();
     return;
   }
+  if (processAction(action, first)) {
+    return;
+  }
   if (action.startsWith("trace")) {
     const trace = state.trace;
     if (action === "traceFigure") {
@@ -746,7 +750,7 @@ export function handleAction(command) {
     state.orderFilter = proposal.m;
     state.tab = 1;
     renderDesk();
-    toast("Receipt added to draft. Run MRP to apply.");
+    toast("Receipt added to draft. Plan production to apply.");
     return;
   }
   if (action === "addOp" || action === "delOp") {
@@ -947,6 +951,10 @@ export function bindEvents() {
     if (field.hasAttribute("data-doctype")) {
       state.docType = field.value;
       renderReport();
+      return;
+    }
+    if (field.hasAttribute("data-process")) {
+      processFollow(field.value);
       return;
     }
     if (field.hasAttribute("data-flow")) {

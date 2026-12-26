@@ -250,3 +250,18 @@ test("a batch that fails and is scrapped leaves quality stock with 553", () => {
   assert.ok(list.some(({ movement }) => movement === "553"));
   assert.ok(list.every(({ movement }) => movement !== "551"));
 });
+
+test("a document keeps its number while the clock goes on", () => {
+  for (const { run, scene } of plants) {
+    const last = new Map(documents(run, END).map((doc) => [doc.no, doc]));
+    for (const day of [1.3, 4.5, 11.6, 20.4]) {
+      for (const { no, type, m, order, ref } of documents(run, day * 86400)) {
+        const isDeleted = run.orders[order - 1]?.dropped <= END; // leaves a gap, as in SAP
+        if (type !== "fi" && (last.has(no) || !isDeleted)) {
+          const now = last.get(no);
+          assert.deepEqual([now?.type, now?.m, now?.order, now?.ref], [type, m, order, ref], `scene ${scene}, day ${day}, ${no}`);
+        }
+      }
+    }
+  }
+});

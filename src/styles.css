@@ -522,3 +522,15 @@ dialog[open]{animation:arrive .24s cubic-bezier(.3,1.35,.5,1)}
 @keyframes wake{40%{scale:1.035;translate:0 -3px}}
 @keyframes shout{0%{opacity:0;scale:.6}12%{opacity:1;scale:1.06}20%{scale:1}70%{opacity:1;translate:0 -16px}100%{opacity:0;translate:0 -30px}}
 @media(prefers-reduced-motion:reduce){.metric.fresh,.metric.fresh .delta,.toast.show,dialog[open],#run.ready,.success svg{animation:none}.shout{animation:none}.listitem:hover svg,nav button:hover svg{scale:none}}
+
+/* The SAP process, live */
+.process-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:2px 20px 12px}.process-bar .primary{min-width:116px;min-height:40px}.process-bar select{width:auto;flex:0 1 260px}.process-clock{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--strong)}
+.process-told{margin:0 20px 10px!important;min-height:60px;padding:9px 13px;border-radius:9px;background:#f0f7f4;font-size:.86rem;line-height:1.45}.process-told button{display:inline}
+.process-map{padding:0 12px}.lane-band{position:absolute;left:0;right:0;border-radius:11px;background:#f6f9f8;padding:2px 11px;font-size:.7rem;font-weight:640;color:var(--faint);letter-spacing:.02em}
+.process-map .trace{width:112px;height:56px}.process-map .gnode{position:relative;padding:4px 9px;overflow:visible}.process-map .gnode small{position:absolute;right:8px;bottom:5px;font-size:.66rem}.process-map .gnode b{font-size:1.02rem;margin-top:3px}
+.process-map .gnode.idle :is(b,span){color:#93a6a3}.process-map .gnode.new{border-color:#2eaf90;background:#effaf5;animation:landed .5s .4s ease-out}.process-map .gnode em{position:absolute;right:-6px;top:-9px;padding:1px 7px;border-radius:99px;background:var(--green);color:#fff;font-size:.7rem;font-style:normal;font-weight:660;animation:pop .35s .45s cubic-bezier(.3,1.7,.5,1) backwards}
+#travel{position:absolute;inset:0;pointer-events:none}#travel i{position:absolute;left:-6px;top:-6px;width:12px;height:12px;border-radius:3px;background:#f29a3f;border:2px solid #fff;box-shadow:0 1px 4px #163b4155}
+.process-detail{display:grid;grid-template-columns:minmax(210px,1fr) minmax(0,2fr);gap:14px 26px;margin:14px 20px 0;padding:14px 16px;border:1px solid var(--b);border-radius:12px}.process-detail p{color:#536768;margin:5px 0 10px;font-size:.87rem}.process-detail .row{justify-content:space-between;gap:10px;font-size:.84rem;padding:3px 0}.process-detail td{padding:6px 8px;white-space:normal;font-size:.84rem}.process-detail th{padding:5px 8px}.process-detail td small{display:block;font-size:.72rem}.process-detail h3 button{display:inline}.sheet:has(#process)>.small{margin:12px 20px 16px!important}
+@keyframes landed{40%{scale:1.07}}
+@media(max-width:800px){.process-detail{grid-template-columns:minmax(0,1fr);margin:12px 12px 0}.process-bar,.process-map{padding-left:12px;padding-right:12px}.process-told{margin:0 12px 10px!important}}
+@media(prefers-reduced-motion:reduce){.process-map .gnode.new,.process-map .gnode em{animation:none}}

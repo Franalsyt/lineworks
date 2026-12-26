@@ -224,10 +224,21 @@ export function documents(run, time) {
   // ---- What MRP proposed, and what became of it ----
   const proposal = new Map(); // order id → planned order or requisition
   const firm = new Map(); // order id → process order or purchase order
-  const exists = run.orders.filter(
-    (order) => order.made <= time && !(order.dropped != null && order.dropped <= time) && !order.invalid,
-  );
-  for (const order of exists) {
+  const isDropped = ({ dropped }) => dropped != null && dropped <= time;
+  const wasMade = run.orders.filter((order) => order.made <= time && !order.invalid);
+  const exists = wasMade.filter((order) => !isDropped(order));
+  for (const order of wasMade) {
+    if (isDropped(order)) {
+      // It is gone, but its numbers are used up: SAP does not give them to another document.
+      const base = { m: order.m, q: 0, order: order.id, isVoid: true };
+      if (order.ops || order.kind === "Purchase req.") {
+        make(order.ops ? "pl" : "pr", { ...base, t: order.made });
+      }
+      if (order.placed != null && order.placed <= order.dropped) {
+        make(order.ops ? "mo" : order.kind === "Stock transfer" ? "st" : "po", { ...base, t: order.placed });
+      }
+      continue;
+    }
     const { id, m, d, no, ops, kind, placed, made, fixed, finishAt, version = 0 } = order;
     const isFirm = placed != null && placed <= time;
     const base = { m, q: quantityAt(order, time), d, ref: no, order: id };
@@ -516,8 +527,25 @@ export function documents(run, time) {
 
   // ---- What it means in money ----
   const booked = moves.map(({ t, q, posting }) => ({ t, q, doc: posting.doc })).sort((a, b) => a.t - b.t);
-  for (const { from, ...entry } of journal(run, time, list, booked)) {
+  for (const { from, ...entry } of journal(run, time, list.filter(({ isVoid }) => !isVoid), booked)) {
     make("fi", entry, from);
   }
-  return list.sort((a, b) => a.t - b.t);
+  return numbered(list.sort((a, b) => a.t - b.t));
+}
+
+/** Numbers follow the order in which documents are created, so a later one never changes those before it. Leaves out the void ones. */
+function numbered(list) {
+  const count = {};
+  const names = new Map();
+  for (const { type, no } of list) {
+    count[type] = (count[type] ?? 0) + 1;
+    names.set(no, String(DOC_TYPES[type].range + count[type]));
+  }
+  const rename = (no) => names.get(no);
+  for (const doc of list) {
+    doc.no = rename(doc.no);
+    doc.from = doc.from.map(rename);
+    doc.to = doc.to.map(rename);
+  }
+  return list.filter(({ isVoid }) => !isVoid);
 }
