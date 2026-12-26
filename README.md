@@ -101,7 +101,7 @@ With a dock there are three more decisions: book a second truck for a day, rent 
 
 ## Goals and stars
 
-Each scenario after the Sandbox has three stars: the target for packs on time, the same within a budget, and the target on average in 20 other months. These are other futures where the scenario has them, and elsewhere months in which every customer order is up to 20% smaller or larger. Stars can come from different plans. The list of scenarios shows the cheapest plan that was on time.
+Each scenario after the Sandbox has three stars: the target for packs on time, the same within a budget, and the target on average in 20 other months. These are other futures where the scenario has them, and elsewhere months in which every customer order is up to 20% smaller or larger. Stars can come from different plans. The list of scenarios shows the cheapest plan that was on time. "Who comes first" asks for a margin of €30,000 instead of the budget, and for the same margin on average in the 20 other futures; its list entry shows the best margin.
 
 A star is for a plan. Rules, lots, sources, versions, hours and people are free. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given: change them and the run works as before, but it does not count until they are put back, which one button does. In the scenarios without a dock the cost is purchases plus €28 for each paid hour of a person, what larger stores cost and €100 for each lot started at high speed; with a dock it is the whole bill. Enlarging a store there costs €1,000, and €10 per pack, €1.50 per vial or €3 per gram of bulk; a smaller store gives nothing back.
 
