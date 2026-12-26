@@ -1,7 +1,9 @@
-import { formatNumber, round6, salesAt } from "../engine/util.js";
+import { formatNumber, euros, round6, salesAt } from "../engine/util.js";
+import { REBUILD, placePrice } from "../engine/goals.js";
+import { MATERIALS } from "../engine/catalog.js";
 import { ICONS } from "./icons.js";
 import { button, options } from "./dom.js";
-import { DAY_LABELS } from "./format.js";
+import { DAY_LABELS, money } from "./format.js";
 import { readPath, state } from "./state.js";
 
 export const HINTS = {
@@ -156,6 +158,12 @@ export function demandSummary(order, limit = 2) {
 }
 
 export const DIVIDER = '<div class="divider"></div>';
+
+/** What more room in the store of a material costs, "" where it is rented or there is no goal. */
+export const roomNote = (m, { scene, site }) =>
+  scene && !site && MATERIALS[m].level < 3
+    ? note(`Enlarging it costs ${money(REBUILD)} and ${euros(placePrice(m))} per ${["pack", "vial", "gram"][MATERIALS[m].level]}.`)
+    : "";
 
 export const note = (text) => '<p class="small" style="margin-top:9px">' + text + "</p>";
 

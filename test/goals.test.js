@@ -149,3 +149,17 @@ test("the crooked tycoon: a favour has a price, and too many bring the inspector
   assert.ok(greedy.isRaided && !greedy.isDone);
   assert.equal(crookedDeal(play(plan(2, ({ mats }) => (mats[4].allocation = "B")))).isDone, false, "honest");
 });
+
+test("a larger store has a price, and does not win both stars by itself in the tight scenarios", () => {
+  const larger = (scene, m, more) => play(plan(scene, ({ limits }) => (limits[m] += more)));
+  assert.equal(play(plan(6)).rooms, 0);
+  assert.equal(larger(6, 0, -80).rooms, 0, "a smaller one gives nothing back");
+  assert.equal(larger(1, 0, 100).rooms, 2000);
+  assert.equal(larger(6, 1, 60).rooms, 1090);
+  assert.equal(larger(6, 2, 80).rooms, 1240);
+  for (const [scene, m, more] of [[4, 0, 40], [4, 0, 100], [6, 0, 20], [6, 1, 60], [6, 2, 80], [6, 8, 120]]) {
+    const now = larger(scene, m, more);
+    assert.ok(now.isWon && !now.isInBudget, `scenario ${scene}, store ${m}: ${now.service}% for ${now.cost}`);
+  }
+  assert.ok(larger(1, 0, 100).isInBudget, "in Rush order it is a fair choice");
+});

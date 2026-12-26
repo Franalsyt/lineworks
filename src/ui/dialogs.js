@@ -260,6 +260,7 @@ export function goalDialog(reached = false, saved = 0) {
         statRow("Service goal", SERVICE_GOALS[state.scene] + "%") +
           statRow("Current service", percent(state.run.kpi.service)) +
           (now ? statRow("Cost of this plan", `${money(now.cost)} of ${money(now.budget)}`) : "") +
+          (now?.rooms ? statRow("Of it, larger stores", money(now.rooms)) : "") +
           (best.cost == null ? "" : statRow("Your best plan", `${percent(best.service)} for ${money(best.cost)}`)) +
           statRow("Sales volume", formatNumber(state.run.kpi.total) + " packs"),
       ) +
@@ -271,7 +272,7 @@ export function goalDialog(reached = false, saved = 0) {
           "Rules, lots, suppliers, versions, hours and people are yours to decide. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given. " +
           (state.config.site
             ? "The cost is the whole bill of the 28 days."
-            : "The cost is what you buy, and €28 for each paid hour of a person."),
+            : "The cost is what you buy, €28 for each paid hour of a person, and what larger stores cost."),
       ) +
       dialogActions(
         !state.config.world && state.config.site?.pickup.missed.length

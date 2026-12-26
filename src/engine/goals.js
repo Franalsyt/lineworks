@@ -15,7 +15,23 @@ export const BUDGETS = [0, 36500, 32000, 32000, 33500, 36000, 38000, 65000, 6200
 const WAGE = 28; // per person and hour, as in the scenarios with a dock
 const PEOPLE = [1, 2, 2, 1]; // per line, where the scenario has no crew of its own
 
-/** What a plan costs: the whole bill where there is a dock, else purchases and paid hours. */
+/** What it costs to enlarge a store where there is no dock: once to rebuild it, and per place, by level. */
+export const REBUILD = 1000;
+const PLACE = [10, 1.5, 3]; // a pack, a vial, a gram of bulk
+export const placePrice = (m) => PLACE[MATERIALS[m].level];
+
+/** Larger stores than the scenario has. They are fixed once the plant runs. A smaller one gives nothing back. */
+export function roomCost({ scene, site, limits }) {
+  if (site) {
+    return 0; // there, stores are given and more places are rented
+  }
+  return sum(scenarioOf(scene).limits, (given, m) => {
+    const more = given == null ? 0 : limits[m] - given;
+    return more > 0 ? REBUILD + more * placePrice(m) : 0;
+  });
+}
+
+/** What a plan costs: the whole bill where there is a dock, else purchases, paid hours and larger stores. */
 export function planCost({ kpi, config, capacity }) {
   if (config.site) {
     return kpi.siteCost;
@@ -24,7 +40,7 @@ export function planCost({ kpi, config, capacity }) {
   const hours = plant
     ? plant.crew * sum(capacity[0], (_, day) => Math.max(...capacity.map((days) => days[day])))
     : sum(capacity, (days, line) => PEOPLE[line] * sum(days, (open) => open));
-  return kpi.cost + hours * WAGE;
+  return kpi.cost + hours * WAGE + roomCost(config);
 }
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -181,7 +197,7 @@ function keepsSales({ opening }) {
 
 /**
  * How a played game stands against the goal of its scenario:
- * { goal, service, cost, budget, isOnTime, isInBudget, bent, keepsSales, isWon }. null in the Sandbox.
+ * { goal, service, cost, rooms, budget, isOnTime, isInBudget, bent, keepsSales, isWon }. null in the Sandbox.
  * isOnTime is the figure alone; isWon says that it counts.
  */
 export function standing(game, run) {
@@ -198,6 +214,7 @@ export function standing(game, run) {
     goal: SERVICE_GOALS[scene],
     service,
     cost,
+    rooms: roomCost(run.config), // the part of the cost for larger stores
     budget: BUDGETS[scene],
     isOnTime,
     isInBudget: cost <= BUDGETS[scene],
