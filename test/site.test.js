@@ -69,7 +69,7 @@ test("a replan may change the forklifts and technicians, and nothing else about 
   for (const [name, change] of Object.entries(fixed)) {
     assert.throws(
       () => replan(change),
-      /^Error: Trucks, dock, power and prices are fixed once the plant runs\. Run MRP from day 1 to change it\.$/,
+      /^Error: Trucks, dock, power and prices are fixed once the plant runs\. Plan production from day 1 to change it\.$/,
       name,
     );
   }
@@ -639,7 +639,7 @@ test("an order cannot be cut below what is picked, nor added once the truck has 
   const add = ({ orders }) => orders.push({ type: 0, m: 0, d: 0, q: 30, locked: true });
   assert.throws(
     () => replan(at(1, 10), ({ orders }) => (orders[0].q = 30)),
-    /^Error: Sales order SO-1 has already been picked: 40 packs\. Run MRP from day 1 to change it\.$/,
+    /^Error: Sales order SO-1 has already been picked: 40 packs\. Plan production from day 1 to change it\.$/,
   );
   const more = replan(at(1, 16), add);
   assert.deepEqual([more.sales[1].q, more.sales[1].finished], [30, 0]);

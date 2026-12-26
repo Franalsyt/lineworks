@@ -7,6 +7,7 @@ import { customerName } from "./customers.js";
 import { accountingSheet } from "./accounting.js";
 import { documentSheet } from "./docs.js";
 import { masterSheet } from "./master.js";
+import { processSheet } from "./process.js";
 import { organisationSheet } from "./organisation.js";
 import { NODES, figures, layout, links } from "./lineage.js";
 import { button, iconButton } from "./dom.js";
@@ -313,6 +314,7 @@ const DATA = [
 export function flowView() {
   return (
     pageHeading("Data flow", "Where the data comes from, what it turns into, and what is not there.") +
+    processSheet() +
     '<div id="trace">' +
     traceSheet() +
     "</div>" +

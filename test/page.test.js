@@ -1832,6 +1832,49 @@ test("a new purchase price changes the cost estimate, not the price in the books
   await app.healthy("after the price update");
 });
 
+test("the SAP process can be stepped, played and followed for one order", async (t) => {
+  const app = await open(t);
+  await app.close(); // the welcome
+  await app.press("view:4");
+  const count = (id) =>
+    app.page.evaluate(
+      (name) => Number(document.querySelector(`[data-action="processAt:${name}"] b`).innerText.replace(",", "")),
+      id,
+    );
+  const clock = () => app.page.innerText(".process-clock");
+  await app.press("processStart");
+  assert.equal(await clock(), "D01 · 00:00");
+  assert.equal(await count("gi"), 0);
+  await app.press("processStep");
+  assert.notEqual(await clock(), "D01 · 00:00");
+  assert.match(await app.page.innerText(".process-told"), /\d{7,}/);
+  // Playing goes on by itself, and a press stops it.
+  await app.press("processPlay");
+  await app.page.waitForFunction(() => /D02/.test(document.querySelector(".process-clock").innerText));
+  await app.press("processPlay");
+  const stopped = await clock();
+  await app.page.waitForTimeout(1000);
+  assert.equal(await clock(), stopped);
+  assert.ok((await count("gi")) > 0);
+  await app.healthy("after playing");
+  // Leaving the view stops it too.
+  await app.press("processPlay");
+  await app.press("view:1");
+  await app.page.waitForTimeout(900);
+  await app.press("view:4");
+  assert.match(await app.page.innerText('[data-action="processPlay"]'), /Play/);
+  // One order: only its own documents, and in the end it is delivered.
+  await app.page.selectOption("select[data-process]", "SO-1");
+  assert.equal(await count("so"), 1);
+  for (let k = 0; k < 40 && !(await count("pgi")); k++) {
+    await app.press("processStep");
+  }
+  assert.equal(await count("pgi"), 1);
+  await app.press("processAt:mo");
+  assert.match(await app.page.innerText(".process-detail"), /AUFK-AUFNR|No document yet/);
+  await app.healthy("one order followed");
+});
+
 test("SAP documents are listed by kind, and each leads to the one before", async (t) => {
   const app = await open(t);
   await app.close(); // the welcome

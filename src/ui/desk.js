@@ -238,7 +238,7 @@ export function bufferBar() {
             (morning.flow <= morning.red + morning.yellow
               ? `At or below ${formatNumber(morning.red + morning.yellow)}, so the plan orders.`
               : `Above ${formatNumber(morning.red + morning.yellow)}, so nothing is ordered.`)
-        : `The plan orders at ${formatNumber(red + yellow)} or less, up to ${formatNumber(top)}. Run MRP to use it.`,
+        : `The plan orders at ${formatNumber(red + yellow)} or less, up to ${formatNumber(top)}. Plan production to use it.`,
     ) +
     (limit != null && top > limit
       ? `<p class="blocked-text">Up to ${formatNumber(top)} ${unit}, the store holds ${formatNumber(limit)}. Some will wait in the yard.</p>`
@@ -712,7 +712,7 @@ function customerFields() {
             (mine(c) ? note(`${mine(c)} orders entered by hand.`) : ""),
         )
         .join(DIVIDER) +
-      note("Prices and fees need Run MRP from day 1. Missing pack: not delivered by the end of D28."),
+      note("Prices and fees need a new plan from day 1. Missing pack: not delivered by the end of D28."),
   );
 }
 
@@ -736,7 +736,7 @@ function siteFields() {
         number("Forklifts", "forklifts", "units", 1, 1, 4),
         number("Technicians", "repair.teams", "people", 1, 0, 4),
       ) +
-        note("These two can change with Replan. Everything below needs Run MRP from day 1.") +
+        note("These two can change with Replan. Everything below needs a new plan from day 1.") +
         `<h3>${LINE_NAMES[line]}</h3>` +
         pair(
           number("Repair after", "repair.after." + line, "h running", 1, 0, 999, 5),
@@ -786,7 +786,7 @@ function siteFields() {
         note(
           "Connection: for each kW of the power limit. " +
             (customers ? "" : "Missing pack: not delivered by the end of D28. ") +
-            "Prices change the bill, not what the plant does. They need Run MRP from day 1.",
+            "Prices change the bill, not what the plant does. They need a new plan from day 1.",
         ),
     )
   );
@@ -1081,7 +1081,7 @@ export function releaseTab() {
     choice("Confirmations", "confirm") +
     (sameData(state.draft.manual, state.config.manual)
       ? ""
-      : note("Run MRP or replan to apply this change.")) +
+      : note("Plan production or replan to apply this change.")) +
     DIVIDER +
     '<h3>Open at <span id="releaseClock">' +
     clock(state.time) +
@@ -1150,7 +1150,7 @@ export function renderPending() {
     : "";
   byId("run").classList.toggle("ready", edited);
   if (!byId("run").innerHTML) {
-    byId("run").innerHTML = ICONS.RefreshCw + " Run MRP";
-    byId("run").title = "Plan and run the 28 days from day 1";
+    byId("run").innerHTML = ICONS.RefreshCw + " Plan production";
+    byId("run").title = "Run MRP and play the 28 days from day 1";
   }
 }

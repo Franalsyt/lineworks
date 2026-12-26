@@ -230,7 +230,7 @@ export function importAction(action, first) {
         toast(
           done +
             " rows added to your edits. " +
-            (kind === "stock" ? "Run MRP from day 1" : "Run MRP or replan") +
+            (kind === "stock" ? "Plan production from day 1" : "Plan production or replan") +
             " to use them.",
         );
       }

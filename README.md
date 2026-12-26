@@ -70,6 +70,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/masterdata.js`, `src/ui/master.js` | "Master data": every record in the views of SAP, with table and field, and a way to the setting behind each value |
 | `src/engine/documents.js`, `src/ui/docs.js` | The run as SAP documents: orders, movements, deliveries, invoices, each with what led to it |
 | `src/engine/accounting.js`, `src/ui/accounting.js` | "Accounting": the journal entries behind those documents, accounts, stock value, order settlement, cost centers and cost estimates |
+| `src/ui/process.js` | "The SAP process, live" at the top of Data flow: the documents of a run as a map from sales order to journal entry, played hour by hour or for one customer order |
 | `src/ui/dataflow.js` | "Data flow": from input to result at the clock, one customer order followed, and which data is not there |
 | `src/ui/wiki.js` | "SAP functions": what each function does, its SAP name, and a button that goes to its place in the game |
 | `src/ui/policies.js`, `src/ui/review.js`, `src/ui/months.js` | "Which plan is better?", "Plan against result" with "Why were packs late?", and "Month plan" |

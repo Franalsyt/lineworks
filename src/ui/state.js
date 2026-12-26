@@ -42,6 +42,7 @@ export const state = {
   books: 0, // the report of the accounting shown there, see accounting.js
   master: { kind: "material", id: null }, // the record of master data shown there, see master.js
   trace: { figure: "service", steps: 8, open: [], node: null, replay: false }, // see dataflow.js
+  process: { station: "so", sale: "" }, // the step and the customer order shown there, see process.js
   editing: null,
   scene: 0,
   policies: [], // plans kept for "Which plan is better?": planning data only, two at most
