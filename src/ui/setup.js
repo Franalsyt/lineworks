@@ -6,7 +6,7 @@ import { lotLadder, usualLimits, usualSize } from "../floor/setup.js";
 import { button, byId, iconButton, keepFocus } from "./dom.js";
 import { renderDesk } from "./desk.js";
 import { sound } from "./feel.js";
-import { checkboxField, note, numberField, roomNote } from "./parts.js";
+import { checkboxField, note, numberField, roomNote, speedNote } from "./parts.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 import { state } from "./state.js";
 
@@ -114,7 +114,9 @@ const KINDS = {
             `mats.${m}.version`,
             version,
             [ARTS.standard, ARTS.fast].map((picture, k) => [k, versionText(k), facts(k), picture]),
-          ) + (anyVersion ? note("The plan chooses the version of this material itself.") : "")
+          ) +
+          speedNote(state.draft) +
+          (anyVersion ? note("The plan chooses the version of this material itself.") : "")
         );
       }),
     step: (line, way, apply) => madeBy(line).forEach((m) => apply(`mats.${m}.version`, way > 0 ? 1 : 0)),

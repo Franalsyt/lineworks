@@ -12,6 +12,12 @@ export const SERVICE_GOALS = [0, 94, 90, 90, 95, 90, 90, 90, 90, 90];
 /** What the plan may cost, in euros: see planCost(). Around-the-clock work does not fit in. */
 export const BUDGETS = [0, 36500, 32000, 32000, 33500, 36000, 38000, 65000, 62000, 62000];
 
+/**
+ * What a plan has to earn, in euros, where customers have prices. There it takes the place of the budget for the
+ * second star, and the third star asks for it on average too. Two vial suppliers alone do not reach it.
+ */
+export const MARGIN_GOALS = { 9: 30000 };
+
 const WAGE = 28; // per person and hour, as in the scenarios with a dock
 const PEOPLE = [1, 2, 2, 1]; // per line, where the scenario has no crew of its own
 
@@ -31,8 +37,16 @@ export function roomCost({ scene, site, limits }) {
   });
 }
 
-/** What a plan costs: the whole bill where there is a dock, else purchases, paid hours and larger stores. */
-export function planCost({ kpi, config, capacity }) {
+/** What a lot at high speed costs where there is no dock. Per lot, so that larger lots pay less for the speed. */
+export const FAST_LOT = 100;
+
+/** Started lots of the high-speed version, whoever chose it: the plan, MRP or a replan. */
+export const fastCost = ({ config, orders }) =>
+  config.site ? 0 : FAST_LOT * orders.filter(({ version, startAt }) => version === 1 && startAt != null).length;
+
+/** What a plan costs: the whole bill where there is a dock, else purchases, paid hours, larger stores and fast lots. */
+export function planCost(run) {
+  const { kpi, config, capacity } = run;
   if (config.site) {
     return kpi.siteCost;
   }
@@ -40,7 +54,7 @@ export function planCost({ kpi, config, capacity }) {
   const hours = plant
     ? plant.crew * sum(capacity[0], (_, day) => Math.max(...capacity.map((days) => days[day])))
     : sum(capacity, (days, line) => PEOPLE[line] * sum(days, (open) => open));
-  return kpi.cost + hours * WAGE + roomCost(config);
+  return kpi.cost + hours * WAGE + roomCost(config) + fastCost(run);
 }
 
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
@@ -197,8 +211,9 @@ function keepsSales({ opening }) {
 
 /**
  * How a played game stands against the goal of its scenario:
- * { goal, service, cost, rooms, budget, isOnTime, isInBudget, bent, keepsSales, isWon }. null in the Sandbox.
- * isOnTime is the figure alone; isWon says that it counts.
+ * { goal, service, cost, rooms, fast, budget, margin, marginGoal, isOnTime, isInBudget, isPaying, bent,
+ * keepsSales, isWon }. null in the Sandbox. isOnTime is the figure alone; isWon says that it counts. isPaying is the second
+ * star: the margin where the scenario has a goal for it (else marginGoal is null), the budget elsewhere.
  */
 export function standing(game, run) {
   const { scene } = game.opening;
@@ -210,14 +225,21 @@ export function standing(game, run) {
   const bent = bentRules(game);
   const sales = keepsSales(game);
   const isOnTime = service != null && service >= SERVICE_GOALS[scene];
+  const isInBudget = cost <= BUDGETS[scene];
+  const margin = run.kpi.margin ?? null;
+  const marginGoal = MARGIN_GOALS[scene] ?? null;
   return {
     goal: SERVICE_GOALS[scene],
     service,
     cost,
     rooms: roomCost(run.config), // the part of the cost for larger stores
+    fast: fastCost(run), // and for lots at high speed
     budget: BUDGETS[scene],
+    margin,
+    marginGoal,
     isOnTime,
-    isInBudget: cost <= BUDGETS[scene],
+    isInBudget,
+    isPaying: marginGoal == null ? isInBudget : margin >= marginGoal,
     bent,
     keepsSales: sales,
     isWon: isOnTime && sales && !bent.length && !run.issues.length,
@@ -244,9 +266,14 @@ export function otherMonths({ opening, decisions = [] }) {
   });
 }
 
-/** The third star: on average the same plan reaches the goal in the other months too. */
-export const holdsUp = (services, goal) =>
-  services.length > 1 && sum(services, (service) => service) / services.length >= goal;
+/** The margin of a scorecard as the screens show it: sales less the bill. Compare also takes off the stock used up. */
+export const billMargin = ({ margin, lines }) => margin + lines.used;
+
+const reaches = (values, goal) => values.length > 1 && sum(values, (value) => value) / values.length >= goal;
+
+/** The third star: on average the same plan reaches the goal in the other months too, and the margin if it has one. */
+export const holdsUp = (services, goal, margins = [], marginGoal = null) =>
+  reaches(services, goal) && (marginGoal == null || reaches(margins, marginGoal));
 
 /**
  * The hidden mode: the same game, but bent rules have a price instead of being refused. `pocket` is what is
