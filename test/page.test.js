@@ -1666,6 +1666,36 @@ test("a product made to order plans each customer order and keeps its stock apar
   }
 });
 
+test("a plant assembled to order keeps the forecast in a planning segment that cannot be released", async (t) => {
+  for (const width of [1440, 390]) {
+    const app = await open(t, width);
+    await app.close();
+    await app.press("view:2");
+    await app.press("ledger:0");
+    await app.press("view:0");
+    await app.press("tab:0");
+    await app.press("pick:mats.0.strategy:50");
+    assert.match(await app.page.innerText("body"), /The forecast orders the parts only: it is never packed/);
+    await app.press("run");
+    await app.close();
+    await app.press("view:2");
+    await app.press("ledger:0");
+    assert.match(
+      await app.page.innerText(".elements"),
+      /Planning segment: the forecast that orders the parts[\s\S]+IndReq[\s\S]+PldOrd \d+\s+FG100-D09-1/,
+    );
+    await app.press("order:FG100-D09-1");
+    const dialog = await app.dialog();
+    assert.match(dialog, /Status\s+Planning segment/);
+    assert.match(dialog, /Never: it only plans parts[\s\S]+It can never become a process order/);
+    assert.doesNotMatch(dialog, /Fix receipt|Release now/);
+    await app.close();
+    await app.healthy("assembled to order at " + width);
+    const wide = await app.page.evaluate(() => document.documentElement.scrollWidth);
+    assert.ok(wide <= width);
+  }
+});
+
 test("a new purchase price changes the cost estimate, not the price in the books", async (t) => {
   const app = await open(t);
   await app.close();

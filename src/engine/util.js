@@ -96,5 +96,11 @@ export function dice(seed, key) {
   return numbersFrom(Math.imul(seed, 2654435761) ^ start);
 }
 
-/** Make-to-order, SAP's planning strategy 20: each customer order is planned and supplied on its own. */
-export const isToOrder = (mat) => mat.strategy === "20" && mat.mrp === "PD";
+/**
+ * A product whose customer orders are each planned and supplied on their own: make-to-order, SAP's planning
+ * strategy 20, and planning without final assembly, strategy 50.
+ */
+export const isToOrder = (mat) => ["20", "50"].includes(mat.strategy) && mat.mrp === "PD";
+
+/** Strategy 50: the forecast already orders the parts, and only the last step waits for the customer. */
+export const isPlannedAhead = (mat) => mat.strategy === "50" && mat.mrp === "PD";

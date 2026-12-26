@@ -5,7 +5,7 @@ import { money, percent, signedMoney } from "./format.js";
 
 const bought = (run) =>
   run.plan.filter((order) => !order.ops && !order.invalid && order.kind !== "Quality release");
-const jobs = (run) => run.plan.filter((order) => order.ops);
+const jobs = (run) => run.plan.filter((order) => order.ops && !order.planning);
 const packs = (n) => formatNumber(Math.round(n)) + " packs";
 const orders = (n) => formatNumber(n) + (n === 1 ? " order" : " orders");
 const entered = (config, type) => sum(config.orders, (line) => (line.type === type ? line.q : 0));

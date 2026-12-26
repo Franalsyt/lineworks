@@ -118,7 +118,8 @@ function summary(cards, board, today, nothing, site) {
 export function boardsAt(run, manual, time) {
   const boards = BOARD_NAMES.map(() => []);
   for (const order of run.orders) {
-    const tone = order.kind === "Quality release" ? null : cardTone(order, manual, time);
+    // What only plans parts is no card: no line will ever do it.
+    const tone = order.kind === "Quality release" || order.planning ? null : cardTone(order, manual, time);
     if (tone) {
       const line = order.ops && order.ops[Math.min(order.ops.length - 1, order.step ?? 0)].line;
       boards[order.ops ? 1 + Math.min(line, 2) : 0].push({

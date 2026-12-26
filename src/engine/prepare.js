@@ -99,6 +99,9 @@ export function orderStatus(order, time) {
   if (order.invalid) {
     return "Invalid";
   }
+  if (order.planning) {
+    return "Planning segment"; // strategy 50: it orders the parts, and is never released
+  }
   if (order.finishAt != null && order.finishAt <= time) {
     return "Received";
   }

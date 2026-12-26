@@ -1,12 +1,13 @@
-// Make-to-order (planning strategy 20): each customer order is planned alone and gets only its own packs.
+// Planning by customer order: make-to-order (strategy 20), and planning without final assembly (strategy 50),
+// where the forecast also orders the parts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { batchesAt } from "../src/engine/batches.js";
 import { documents } from "../src/engine/documents.js";
-import { prepareConfig } from "../src/engine/prepare.js";
+import { orderStatus, prepareConfig } from "../src/engine/prepare.js";
 import { createScenario } from "../src/engine/scenarios.js";
 import { runFactory } from "../src/engine/simulate.js";
-import { stockList } from "../src/engine/stocklist.js";
+import { PLANNING, stockList } from "../src/engine/stocklist.js";
 import { sum } from "../src/engine/util.js";
 import { packGames, unpackGames } from "../src/ui/savefile.js";
 import { stockByLocation } from "../src/ui/stock.js";
@@ -15,9 +16,9 @@ const DAY = 86400;
 const PACKS = [0, 6];
 const isPack = (m) => PACKS.includes(m);
 
-function config(k, change = () => {}) {
+function config(k, change = () => {}, strategy = "20") {
   const own = prepareConfig(createScenario(k));
-  PACKS.filter((m) => own.mats[m]).forEach((m) => (own.mats[m].strategy = "20"));
+  PACKS.filter((m) => own.mats[m]).forEach((m) => (own.mats[m].strategy = strategy));
   change(own);
   return own;
 }
@@ -127,4 +128,75 @@ test("a game made to order can be saved and comes back the same", () => {
   const orders = ({ opening, decisions }) =>
     runFactory(opening, { decisions }).orders.map(({ no, q, sale }) => [no, q, sale]);
   assert.deepEqual(orders(back), orders(game));
+});
+
+const ahead = (k, change) => config(k, change, "50");
+/** Forecast on two late days that no customer order asks for. */
+const extra = (own) =>
+  own.orders.push({ type: 1, m: 0, d: 20, q: 150, id: "IR-A" }, { type: 1, m: 0, d: 24, q: 90, id: "IR-B" });
+
+test("strategy 50: the forecast left over orders the parts and is never made", () => {
+  const plain = runFactory(config(0, extra));
+  const run = runFactory(ahead(0, extra));
+  const at = DAY;
+  const planning = run.orders.filter(
+    ({ planning, made, dropped }) => planning && made <= at && !(dropped <= at),
+  );
+  assert.ok(planning.length >= 2);
+  assert.ok(planning.every(({ m, placed, finish }) => isPack(m) && placed == null && finish == null));
+  assert.ok(planning.every((order) => orderStatus(order, at) === "Planning segment"));
+  // The parts of those packs are planned, which make-to-order does not do.
+  const vials = (one) => sum(one.versions[0].lines, ({ m, q }) => (m === 1 ? q : 0));
+  assert.ok(vials(run) > vials(plain) + 1000, `${vials(run)} and ${vials(plain)}`);
+  assert.ok(onlyOwn(run) > 2000);
+  // Once its day has passed, a forecast asks for nothing any more.
+  assert.ok(run.orders.every(({ planning, d, dropped }) => !planning || dropped != null || d >= 27));
+  assert.throws(
+    () => runFactory(ahead(0, extra), { decisions: [{ t: 3600, type: "place", orders: [planning[0].no] }] }),
+    /only plans parts/,
+  );
+});
+
+test("strategy 50 serves customers who order late better than make-to-order", () => {
+  const [late, early] = [runFactory(config(8)), runFactory(ahead(8))];
+  assert.ok(early.kpi.service > late.kpi.service + 3, `${early.kpi.service}% and ${late.kpi.service}%`);
+  assert.ok(onlyOwn(early) > 500);
+});
+
+test("strategy 50 keeps the forecast in a part of its own on the list and in the documents", () => {
+  const run = runFactory(ahead(0, extra));
+  const time = 2 * DAY + 3600;
+  const docs = documents(run, time);
+  const stock = sum(stockByLocation(run, 0, time), ({ unrestricted }) => unrestricted);
+  const { rows } = stockList(run, 0, time, { docs, stock, picked: new Map() });
+  const own = rows.filter(({ sale }) => sale === PLANNING);
+  assert.deepEqual([...new Set(own.map(({ type }) => type))].sort(), ["forecast", "planned", "stock"]);
+  assert.equal(
+    sum(own, ({ q }) => q),
+    0,
+    "the planned orders cover the forecast, no more",
+  );
+  assert.ok(own.every(({ message }) => !message));
+  assert.ok(rows.filter(({ sale }) => sale !== PLANNING).every(({ order }) => !order?.planning));
+  const planned = docs.filter(
+    ({ type, status }) => type === "pl" && status === "Planning segment: parts only",
+  );
+  assert.ok(planned.length >= 2);
+  assert.ok(docs.every(({ type, order }) => type !== "mo" || !run.orders[order - 1].planning));
+});
+
+test("strategy 50 can be saved, and a replan drops what customer orders have taken over", () => {
+  const opening = ahead(0, extra);
+  const taken = ahead(0, (own) => {
+    extra(own);
+    own.orders.push({ type: 0, m: 0, d: 20, q: 150, id: "SO-X", locked: true });
+  });
+  const t = 3 * DAY + 3600;
+  const game = { opening, decisions: [{ t, type: "replan", config: taken }] };
+  const saved = JSON.stringify(packGames({ game, base: game, checkpoints: [], imports: [] }));
+  assert.equal(unpackGames(JSON.parse(saved)).game.opening.mats[0].strategy, "50");
+  const run = runFactory(opening, { decisions: game.decisions });
+  const forDay = (day) => run.orders.filter(({ m, d, made }) => m === 0 && d === day && made >= t);
+  assert.ok(forDay(20).some(({ sale }) => sale === "SO-X"));
+  assert.ok(forDay(20).every(({ planning }) => !planning));
 });

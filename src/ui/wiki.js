@@ -236,6 +236,18 @@ export const AREAS = [
         go: ["choose:0"],
         at: ['[data-action="pick:mats.0.strategy:20"]', pick("mats.0.mrp")],
       },
+      {
+        id: "ahead",
+        name: "Assemble to order",
+        sap: "Planning strategy 50, planning without final assembly",
+        code: "MM02, view MRP 3",
+        text: "The forecast orders the parts, and the last step waits for the customer order. The forecast orders sit in a planning segment and can never be released.",
+        play: "In Plan the month, set both packs to 20 and then to 50, running MRP each time: with 50 more packs are on time.",
+        course: "planning",
+        needs: "world",
+        go: ["choose:0"],
+        at: ['[data-action="pick:mats.0.strategy:50"]', pick("mats.0.mrp")],
+      },
     ],
   ],
   [

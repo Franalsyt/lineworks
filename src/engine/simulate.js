@@ -453,7 +453,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))
       ) {
         const demand = sum(jobs, (job) =>
-          job.step === 0
+          // A day of the planning segment that is over asks for no parts any more.
+          job.step === 0 && !(job.planning && job.d < today)
             ? sum(job.bom, (item) =>
                 item.m === material
                   ? item.q * planner.allowance(job) * (1 - ((job.issued || 0) - (job.rejected || 0)) / job.q)
@@ -1427,6 +1428,13 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         morningReplan();
         releaseJobs();
         received = true;
+        // Strategy 50: a forecast day that passed is no need any more. As SAP's nightly MRP would, plan again,
+        // so that the parts made for it are netted and nothing more is made for it.
+        if (planner.jobs.some((job) => job.planning && job.d < today)) {
+          planner.at(now, today, received);
+          replan({ why: "Forecast day over" });
+          updateQueue();
+        }
       }
       for (let line = 0; line < LINES.length; line++) {
         const machine = machines[line];

@@ -301,15 +301,17 @@ export function receiptsTable(receipts, showMaterial) {
       .map((receipt) => {
         const status = receipt.invalid
           ? chip("Invalid", "bad")
-          : receipt.placed == null
-            ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
-            : receipt.finish == null
-              ? receipt.isOver
-                ? chip(daysText(state.day - receipt.d) + " late", "bad")
-                : chip("Open")
-              : receipt.finish > receipt.d
-                ? chip(daysText(receipt.finish - receipt.d) + " late", "bad")
-                : chip("On time", "ok");
+          : receipt.planning
+            ? chip("Parts only")
+            : receipt.placed == null
+              ? chip(receipt.ops ? "Not released" : "Not placed", "warn")
+              : receipt.finish == null
+                ? receipt.isOver
+                  ? chip(daysText(state.day - receipt.d) + " late", "bad")
+                  : chip("Open")
+                : receipt.finish > receipt.d
+                  ? chip(daysText(receipt.finish - receipt.d) + " late", "bad")
+                  : chip("On time", "ok");
         return tableRow(
           [
             button(

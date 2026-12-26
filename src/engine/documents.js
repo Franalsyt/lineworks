@@ -206,7 +206,13 @@ export function documents(run, time) {
     const isDone = finishAt != null && finishAt <= time;
     if (ops) {
       // Converting a planned order deletes it: the process order only keeps its number.
-      const status = isFirm ? "Deleted at conversion" : fixed ? "Firmed" : "Open";
+      const status = order.planning
+        ? "Planning segment: parts only"
+        : isFirm
+          ? "Deleted at conversion"
+          : fixed
+            ? "Firmed"
+            : "Open";
       const planned = make("pl", { ...base, t: made, status, version, ...(isFirm && { gone: true }) });
       proposal.set(id, planned);
       if (isFirm) {
