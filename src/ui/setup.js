@@ -6,7 +6,7 @@ import { lotLadder, usualLimits, usualSize } from "../floor/setup.js";
 import { button, byId, iconButton, keepFocus } from "./dom.js";
 import { renderDesk } from "./desk.js";
 import { sound } from "./feel.js";
-import { checkboxField, note, numberField } from "./parts.js";
+import { checkboxField, note, numberField, roomNote } from "./parts.js";
 import { renderTimeline, stopPlayback } from "./playback.js";
 import { state } from "./state.js";
 
@@ -169,6 +169,7 @@ const KINDS = {
         return (
           `<div class="roombar" role="img" aria-label="${formatNumber(ss)} of ${formatNumber(limit)} ${UNITS[m]} are safety stock"><i style="width:${share}%"></i></div>` +
           numberField("Room", `limits.${m}`, UNITS[m], 1, 1, 99999, "", jump) +
+          roomNote(m, state.draft) +
           (buffer && mrp === "DD" ? "" : byLevel(state.draft.mats[m]) ? "" : numberField("Safety stock", `mats.${m}.ss`, UNITS[m], 1, 0, 99999, "", 10))
         );
       }),

@@ -48,6 +48,7 @@ import {
   statRow,
   table,
   tableRow,
+  roomNote,
 } from "./parts.js";
 import { downHours, siteDecision, storeLabel } from "./dock.js";
 import { stockPlot } from "./plots.js";
@@ -75,7 +76,7 @@ const capacityField = (material) =>
     99999,
     "",
     CAPACITY_STEPS[MATERIALS[material].level],
-  );
+  ) + roomNote(material, state.draft);
 
 /** Cap and liquid of each medicine in the pictures below. */
 const TINTS = { Antibiotic: ["#f0862e", "#ffc27a"], Vitamin: ["#e0c100", "#fbee8c"] };
