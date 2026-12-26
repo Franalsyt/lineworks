@@ -36,6 +36,8 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
 | `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
 | `src/engine/review.js` | What became of a plan: opening plan against good packs, one cause for every late pack, and the short record of a run |
+| `src/engine/goals.js`, `src/ui/stars.js` | The goal of a scenario: what a planner may decide and what is given, the budget, the 20 other months, and the three stars kept in this browser |
+| `src/ui/tycoon.js` | The crooked tycoon, a hidden mode in which what is given can be changed for a bribe |
 | `src/engine/study.js` | Compares plans over many futures: which plans may be compared, the ranges, the verdicts and the sentences |
 | `src/engine/chain.js` | All orders that work for one customer order, by step of the recipe |
 | `src/engine/nearby.js` | Plays the choices of "Second truck or more storage" from 20 almost equal starts, because one run can name the wrong one |
@@ -94,6 +96,14 @@ A run is its opening data plus a list of timed decisions: place, move, reject or
 Order numbers read `PK420-D09-1`: material, due day, rank on that day. They do not depend on other orders. A proposal that moves to another day gets a new number; an order that is placed, released or fixed keeps its own.
 
 With a dock there are three more decisions: book a second truck for a day, rent places in a store, and plan a service of a line. The number of forklifts and technicians changes with a replan. Everything else about the dock, the power and the prices is set on the Lines tab and needs a run from day 1.
+
+## Goals and stars
+
+Each scenario after the Sandbox has three stars: the target for packs on time, the same within a budget, and the target on average in 20 other months. These are other futures where the scenario has them, and elsewhere months in which every customer order is up to 20% smaller or larger. Stars can come from different plans. The list of scenarios shows the cheapest plan that was on time.
+
+A star is for a plan. Rules, lots, sources, versions, hours and people are free. Sales, opening stock, recipes, suppliers' terms and the trouble of the scenario are given: change them and the run works as before, but it does not count until they are put back, which one button does. In the scenarios without a dock the cost is purchases plus €28 for each paid hour of a person; with a dock it is the whole bill. Stores can be enlarged for free in the scenarios without a dock.
+
+There are two hidden modes. Type `chaos` outside a field and three people judge your plan. Type `tycoon` (or `verreux`) and what is given can be changed for a bribe: each favour adds suspicion, at 100 the inspector comes, and what is left of the budget is yours. Neither changes the run. The bet on who pays for a plan is also open to everybody, below the domino effect.
 
 ## Status
 

@@ -1,4 +1,5 @@
 // A hidden mode. Type the word outside a field and three people take over: they stare, they judge, they remember.
+// The bet on who pays for a plan can also be had without them, from the domino effect.
 // It changes nothing in the plan, and every number they throw at the player comes from the run or the draft.
 import { editsBetween } from "../engine/ripple.js";
 import { formatNumber } from "../engine/util.js";
@@ -20,14 +21,15 @@ import {
   whoPays,
 } from "./jury.js";
 import { lateReason, makerOf } from "./late.js";
-import { closeRipple, isRippleWaiting, onRipple } from "./ripple.js";
+import { toast } from "./dialogs.js";
+import { closeRipple, isRippleWaiting, onRipple, redrawRipple } from "./ripple.js";
 import { sameData, state } from "./state.js";
 
 const WORD = "chaos";
 const KEPT = "lineworks.chaos";
 
 /**
- * What is kept in this browser: on, worst: { scene: late packs }, lessons: { setting and value: { who, cost } }
+ * What is kept in this browser: on, bets, worst: { scene: late packs }, lessons: { setting and value: { who, cost } }
  * and calls: [bets won, bets made].
  */
 function memory() {
@@ -37,12 +39,13 @@ function memory() {
     const { calls } = kept;
     return {
       on: kept.on === true,
+      bets: kept.bets === true,
       worst: own(kept.worst),
       lessons: own(kept.lessons),
       calls: Array.isArray(calls) && calls.every(Number.isInteger) ? calls : [0, 0],
     };
   } catch {
-    return { on: false, worst: {}, lessons: {}, calls: [0, 0] };
+    return { on: false, bets: false, worst: {}, lessons: {}, calls: [0, 0] };
   }
 }
 function remember(change) {
@@ -54,6 +57,7 @@ function remember(change) {
 }
 
 let isOn = false;
+let hasBets = false; // the bet without the three around
 let seenRun = null; // the run their faces are about
 let before = null; // the settings as they were when somebody last spoke about them
 let bubbleTimer;
@@ -202,14 +206,14 @@ function waitForPlayer() {
 
 /** Asks who will pay for the edits, then goes on. False if there is nothing to bet on. */
 export function askBet(go) {
-  if (!isOn || state.view || dialogEl.open || sameData(state.draft, state.config)) {
+  if (!(isOn || hasBets) || state.view || dialogEl.open || sameData(state.draft, state.config)) {
     return false;
   }
   closeRipple();
   bet = null;
   const anger = angerOf(factsOf(state.run));
   const box = document.createElement("dialog");
-  box.className = "bet";
+  box.className = isOn ? "bet" : "bet open";
   box.innerHTML =
     "<h2>Who pays for this?</h2><p>Compared with the baseline, who will be worse off?</p><div>" +
     PEOPLE.map((who) => button("bet:" + who, `<span class="head">${face(who, anger[who])}</span><b>${NAMES[who].split(",")[0]}</b><small>${{ bruno: "More changeovers or hours", magda: "More hours blocked", voss: "More late packs" }[who]}</small>`)).join("") +
@@ -328,11 +332,11 @@ function speakUp() {
 
 /** After a run. `before` is what the three knew until then. The dominoes come first, if they are shown. */
 export function judge(before) {
+  blame = "";
   if (!isOn) {
     return;
   }
   known = before;
-  blame = "";
   clearTimeout(answerTimer);
   setTimeout(() => {
     if (isOn && !state.ripple && !state.view && !isRippleWaiting()) {
@@ -342,7 +346,7 @@ export function judge(before) {
 }
 
 /** Who comes first in the plant after a run: with the three around, always the dominoes. */
-export const wantsDominoes = () => isOn || !!state.setup;
+export const wantsDominoes = () => isOn || hasBets || !!state.setup;
 
 /** Called whenever the draft may have changed. */
 export function heckle() {
@@ -391,6 +395,28 @@ function noticeAbsence() {
   }
 }
 
+const betButton = () =>
+  isOn || !state.scene
+    ? ""
+    : button("bets", hasBets ? "Stop betting" : "Bet on who pays next time", "link wide", "Before each plan, say who will be worse off");
+
+function listenToDominoes() {
+  onRipple.done = isOn ? speakUp : hasBets ? settle : null;
+  onRipple.footer = () => blame + betButton();
+}
+
+/** The bet for everybody: it is asked before each plan, and settled under the domino effect. */
+export function toggleBets() {
+  hasBets = !hasBets;
+  bet = null;
+  remember({ bets: hasBets });
+  listenToDominoes();
+  toast(hasBets ? "Before the next plan, you say who will pay for it." : "No more bets.");
+  if (state.ripple) {
+    redrawRipple();
+  }
+}
+
 function turn(on, isLoud = true) {
   isOn = on;
   remember({ on });
@@ -401,8 +427,7 @@ function turn(on, isLoud = true) {
   clearTimeout(answerTimer);
   bet = null;
   blame = "";
-  onRipple.done = on ? speakUp : null;
-  onRipple.footer = () => blame;
+  listenToDominoes();
   document.querySelector(".bet")?.remove();
   endVerdict();
   byId("jury")?.remove();
@@ -451,6 +476,8 @@ export function initChaos() {
     },
     true,
   );
+  hasBets = memory().bets;
+  listenToDominoes();
   if (memory().on) {
     turn(true, false);
   }

@@ -8,6 +8,7 @@ import { bindFeel } from "./ui/feel.js";
 import { renderHeader } from "./ui/header.js";
 import { renderTimeline } from "./ui/playback.js";
 import { dragSetting, initSetup, placeSetup, showSetup } from "./ui/setup.js";
+import { initTycoon } from "./ui/tycoon.js";
 import { initTips } from "./ui/tips.js";
 import { loadSession, manualNow, recompute, setAside, startFresh, state } from "./ui/state.js";
 
@@ -28,6 +29,7 @@ renderHeader();
 renderTimeline();
 initTips();
 initChaos();
+initTycoon();
 if (!readable) {
   toast("Your last game could not be read, so this is a new one.");
 }

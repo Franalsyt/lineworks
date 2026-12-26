@@ -208,7 +208,7 @@ export function refusePlans([base, ...plans]) {
 export function playCard(config, scorecard, decisions = []) {
   try {
     const run = runFactory(config, { decisions });
-    return { card: { made: run.kpi.packed, ...scorecard(run) } };
+    return { card: { made: run.kpi.packed, ...(config.site ? scorecard(run) : { service: run.kpi.service }) } };
   } catch (error) {
     return { error: error.message };
   }

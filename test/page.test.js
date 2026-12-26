@@ -2132,3 +2132,102 @@ test("plant and storage locations show where each material lies", async (t) => {
   assert.match(await app.page.innerText("#report"), /BB01 · Vial buffer/);
   await app.healthy("the storage locations");
 });
+
+/** Types a value into a field of the desk. */
+const fill = (app, key, value) =>
+  app.page.evaluate(
+    ([name, text]) => {
+      const field = document.querySelector(`#fields [data-key="${name}"]`);
+      field.value = text;
+      field.dispatchEvent(new Event("change", { bubbles: true }));
+    },
+    [key, String(value)],
+  );
+
+test("a new player saves a plant, and wins three stars for it", async (t) => {
+  const app = await open(t);
+  await app.press("scene:2");
+  assert.match(await app.dialog(), /Late supplier[\s\S]*Within the budget/);
+  await app.close();
+  await app.press("materials");
+  await app.press("choose:4");
+  await fill(app, "mats.4.allocation", "B");
+  await app.press("run");
+  assert.match(await app.dialog(), /Goal reached/);
+  assert.equal(await app.page.locator(".starlist .won").count(), 2);
+  await app.press("sturdy");
+  await app.page.waitForSelector("#sturdy .good", { timeout: 60000 });
+  assert.equal(await app.page.locator(".starlist .won").count(), 3);
+  await app.close();
+  await app.page.reload();
+  await app.page.waitForSelector("#seek");
+  await app.press("scenarios");
+  assert.match(await app.dialog(), /3 of 27 stars/);
+  assert.match(await app.dialog(), /best €31,171/);
+  await app.healthy("after three stars");
+});
+
+test("a result says what is missing, and the bet is open to everybody", async (t) => {
+  const app = await open(t);
+  await app.scene(1);
+  await app.press("tab:2");
+  await app.press("line:2");
+  await fill(app, "shifts.2.hours", 10);
+  await app.press("run");
+  const toast = await app.page.innerText("#toast");
+  assert.match(toast, /92\.5% on time, up 8\.7 points\. 1\.5 points to go\. Largest delay: 127 packs due D10\./);
+  assert.match(toast, /See late orders\s+Domino effect/);
+  await app.page.waitForFunction(() => {
+    const box = (find) => document.querySelector(find).getBoundingClientRect();
+    return box("#toast.show").bottom <= box('#notice [data-action="goal"]').top; // the target stays in sight
+  });
+  await app.press("ripple");
+  await app.page.waitForSelector('#ripple [data-action="bets"]', { timeout: 20000 });
+  await app.press("bets");
+  await fill(app, "shifts.2.hours", 9);
+  await app.press("run");
+  await app.press("bet:magda");
+  await app.page.waitForSelector("#ripple .call", { timeout: 20000 });
+  assert.equal(await app.page.locator("#jury").count(), 0);
+  assert.match(await app.page.innerText("#ripple"), /You called it\. 1 of 1 bets right/);
+  await app.healthy("after a bet");
+});
+
+for (const width of [1440, 390]) {
+  test(`goods from nothing win no star, but a crooked tycoon gets away with some at ${width}`, async (t) => {
+    const app = await open(t, width);
+    await app.scene(3);
+    await app.press("materials");
+    await app.press("choose:0");
+    await fill(app, "mats.0.stock", 9999);
+    await app.press("run");
+    assert.equal(await app.dialog(), "");
+    assert.match(await app.page.innerText("#toast"), /It does not count/);
+    await app.press("goal");
+    assert.match(await app.dialog(), /opening stock, 9,927 packs more/);
+    await app.close();
+    await app.page.evaluate(() => document.activeElement?.blur());
+    await app.page.keyboard.type("tycoon");
+    assert.match(await app.dialog(), /You know the right people/);
+    await app.close();
+    await app.press("goal");
+    assert.match(await app.dialog(), /Raided/);
+    await app.close();
+    await fill(app, "mats.0.stock", 600);
+    await app.press("tab:2");
+    await app.press("line:2");
+    await fill(app, "shifts.2.hours", 9);
+    await app.press("run");
+    assert.match(await app.dialog(), /The deal is done[\s\S]*Your best deal here/);
+    assert.deepEqual(await cutOff(app.page, DIALOG_BOXES), []);
+    await app.press("fairPlay");
+    assert.match(await app.page.innerText("#notice"), width > 800 ? /Nothing bent yet/ : /./);
+    await app.close();
+    await app.press("tab:0");
+    assert.equal(await app.page.inputValue('#fields [data-key="mats.0.stock"]'), "72");
+    await app.page.evaluate(() => document.activeElement?.blur());
+    await app.page.keyboard.type("verreux");
+    assert.match(await app.dialog(), /Honest again/);
+    await app.healthy("honest again");
+  });
+}

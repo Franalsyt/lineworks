@@ -78,4 +78,4 @@ export const COMPARE_MEASURES = [
   ["Margin", "margin", money],
 ];
 
-export const SERVICE_GOALS = [0, 95, 90, 90, 95, 90, 90, 90, 90, 90];
+export { SERVICE_GOALS } from "../engine/goals.js";

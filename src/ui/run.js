@@ -2,14 +2,17 @@ import { judge, wantsDominoes } from "./chaos.js";
 import { openRipple, rippleAfterDialog } from "./ripple.js";
 import { factsOf } from "./jury.js";
 import { decisionsUntil, prepareConfig } from "../engine/prepare.js";
-import { clone } from "../engine/util.js";
-import { createScenario } from "../engine/scenarios.js";
+import { clone, dayCode, formatNumber } from "../engine/util.js";
+import { asGiven } from "../engine/goals.js";
 import { dialogEl } from "./dom.js";
-import { timestamp } from "./format.js";
+import { money, timestamp } from "./format.js";
 import { checkHours } from "./savefile.js";
 import { adoptGame, currentGame, runGame, sameData, saveSession, state, matchBaseline } from "./state.js";
 import { beforeLast, lastMoved } from "./board.js";
-import { SERVICE_GOALS, resultText } from "./metrics.js";
+import { resultText } from "./metrics.js";
+import { bestOf, recordRun, standingNow } from "./stars.js";
+import { closeDeal, isCrooked } from "./tycoon.js";
+import { lateReason, makerOf } from "./late.js";
 import { reactToRun } from "./feel.js";
 import { renderHeader, showChange } from "./header.js";
 import { renderDesk } from "./desk.js";
@@ -18,6 +21,7 @@ import { renderReport } from "./reports.js";
 import {
   confirmDialog,
   dialogActions,
+  gapText,
   goalDialog,
   hideToast,
   issuesDialog,
@@ -98,17 +102,32 @@ function eraseCheck(count, message, action) {
   return false;
 }
 
-/** True if the run on the screen meets the goal with all the sales the scenario came with, or in its world. */
-function meetsGoal() {
-  const { service, total } = state.run.kpi;
-  if (!state.scene || !(service >= SERVICE_GOALS[state.scene])) {
-    return false;
+/** Keeps what this run won. isWon: it has earned the window for it, by a goal, a star or a new best price. */
+function win(met) {
+  const hadStars = bestOf(state.scene).stars;
+  const { isNew, saved } = recordRun();
+  return { isWon: !!standingNow()?.isWon && (!met || (isNew && !!hadStars) || saved > 0), saved };
+}
+
+/** What a result leaves to do: the distance to the target, and what held up the largest late order. */
+function nextStep(withCause = true) {
+  const now = standingNow();
+  if (!now) {
+    return "";
   }
-  const { world, orders } = createScenario(state.scene);
-  if (world) {
-    return sameData(state.opening.world, world);
+  if (now.isWon) {
+    return now.isInBudget ? "" : ` On time, but ${money(now.cost - now.budget)} over the budget.`;
   }
-  return total >= orders.filter(({ type }) => type === 0).reduce((qty, order) => qty + order.q, 0);
+  if (now.isOnTime) {
+    return isCrooked() ? "" : " It does not count: you changed what the plant was given.";
+  }
+  const { run } = state;
+  const worst = run.sales.reduce((most, sale) => (sale.late > (most?.late ?? 0) ? sale : most), null);
+  const cause =
+    withCause && worst
+      ? ` Largest delay: ${formatNumber(worst.late)} packs due ${dayCode(worst.d)}. ${lateReason(worst, makerOf(worst, run), run)}.`
+      : "";
+  return ` ${gapText()}.${cause}`;
 }
 
 /** Runs the 28 days again from the start with the edited data. */
@@ -125,6 +144,7 @@ export function runMrp(replay = false, confirmed = false) {
     const run = same ? state.run : runGame(game);
     const { kpi } = state.run;
     const known = factsOf(state.run);
+    const met = !!standingNow()?.isWon;
     adoptGame(game, run);
     matchBaseline(); // the edits may have drawn another future
     showChange(kpi);
@@ -151,15 +171,18 @@ export function runMrp(replay = false, confirmed = false) {
       }
       message = "No filler blockage with these settings. " + message;
     }
-    const isWon = meetsGoal() && !same && !run.issues.length;
-    if (!isWon) {
-      reactToRun(kpi, run.kpi); // a goal has its own answer
+    const { isWon, saved } = win(met);
+    const isDeal = isCrooked() && !run.issues.length && !same && closeDeal();
+    if (!isWon && !isDeal) {
+      reactToRun(kpi, run.kpi); // a goal and a deal have their own answers
     }
     if (run.issues.length) {
       toast(message);
       issuesDialog();
+    } else if (isDeal) {
+      showPlant();
     } else if (isWon) {
-      goalDialog(true);
+      goalDialog(true, saved);
       if (wantsDominoes()) {
         rippleAfterDialog();
       }
@@ -167,12 +190,25 @@ export function runMrp(replay = false, confirmed = false) {
       showPlant();
       openRipple();
     } else {
-      toast(message);
+      if (same || isByHand) {
+        toast(message);
+      } else {
+        toast(message + nextStep(), {
+          ...(run.kpi.late && !standingNow()?.isWon && { late: "See late orders" }),
+          ...(run !== state.baseRun && { ripple: "Domino effect" }),
+        });
+      }
       showPlant();
     }
   } catch (error) {
     openDialog("Check the plan", "<p>" + error.message + "</p>" + dialogActions(""));
   }
+}
+
+/** Puts back what is given in the scenario, keeps the plan, and runs it. */
+export function playFair() {
+  state.draft = asGiven(state.draft);
+  runMrp();
 }
 
 /** Decisions made together carry the same group number, so that they are undone together. */
@@ -207,18 +243,19 @@ export function decide(decision, message, confirmed = false) {
     const edited = !sameData(state.config, state.draft);
     const { kpi } = state.run;
     const known = factsOf(state.run);
-    const met = meetsGoal();
+    const met = !!standingNow()?.isWon;
     adoptGame(game, runGame(game), edited && decision.type !== "replan");
     showChange(kpi);
     refreshAll();
     judge(known);
-    if (!met && meetsGoal() && !state.run.issues.length) {
-      goalDialog(true);
+    const { isWon, saved } = win(met);
+    if (isWon) {
+      goalDialog(true, saved);
       return;
     }
     reactToRun(kpi, state.run.kpi);
     const later = lastMoved().list.filter((entry) => entry.later).length;
-    toast(message + ". " + resultText(kpi, state.run.kpi), {
+    toast(message + ". " + resultText(kpi, state.run.kpi) + nextStep(false), {
       undo: "Undo",
       ...(later && { promises: `See ${later} later ${later === 1 ? "promise" : "promises"}` }),
     });

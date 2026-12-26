@@ -112,6 +112,8 @@ function draw() {
   );
 }
 
+export const redrawRipple = () => draw();
+
 /** One run per edit, with a pause between them, so that the page stays awake. */
 function takeBack(k = 0) {
   const { ripple } = state;
