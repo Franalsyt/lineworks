@@ -39,6 +39,10 @@ const SPOTS = {
   garden: [EDGE, 0.03, 1.1],
   drums: [-3.2, 0.03, 3.5],
   pyramid: [3.7, 0, 4],
+  suitcase: [EDGE - 0.1, 0.03, 2.35],
+  house: [6.5, 0.03, 4.25],
+  glasses: [1.15, 0.03, 2.45],
+  goldfish: [-7.35, 0.03, 1.75],
 };
 const above = ([x, y, z], dx, dy, dz) => [x + dx, y + dy, z + dz];
 /** Where a short text about each of them goes: over it. */
@@ -51,6 +55,10 @@ export const CLUE_SPOTS = {
   garden: above(SPOTS.garden, 0, 0.77, -1.5),
   drums: above(SPOTS.drums, 1.25, 1.17, 0),
   pyramid: above(SPOTS.pyramid, 0, 1.6, 0),
+  suitcase: above(SPOTS.suitcase, 0, 0.8, 0),
+  house: above(SPOTS.house, 0, 1.45, 0),
+  glasses: above(SPOTS.glasses, 0, 0.95, 0),
+  goldfish: above(SPOTS.goldfish, 0, 0.95, 0),
 };
 
 export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
@@ -185,6 +193,52 @@ export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
       );
     }
   });
+  const suitcase = part(() => {
+    box(0, 0.27, 0, 0.72, 0.48, 0.24, 0xa86f45, 0.03);
+    box(0, 0.27, 0, 0.735, 0.03, 0.25, 0x7d4f30);
+    for (const x of [-0.2, 0.2]) {
+      box(x, 0.27, 0, 0.05, 0.5, 0.26, 0x7d4f30);
+    }
+    box(0, 0.55, 0, 0.2, 0.04, 0.05, 0x7d4f30);
+    box(-0.05, 0.36, 0.122, 0.16, 0.12, 0.01, YELLOW, 0, 0, 0, 0.2);
+    box(0.08, 0.16, 0.122, 0.13, 0.1, 0.01, GREEN, 0, 0, 0, -0.15);
+    box(-0.29, 0.15, 0.122, 0.1, 0.1, 0.01, RED, 0, 0, 0, 0.1);
+  });
+  const house = part(() => {
+    box(0, 0.45, 0, 1.15, 0.9, 0.85, CARD);
+    box(0, 1.02, 0.24, 1.3, 0.05, 0.64, BOARD_BLUE, 0, 0.62);
+    box(0, 1.02, -0.24, 1.3, 0.05, 0.64, BOARD_BLUE, 0, -0.62);
+    box(-0.24, 0.32, 0.43, 0.36, 0.62, 0.02, INK);
+    box(-0.32, 0.34, 0.445, 0.19, 0.58, 0.02, RED);
+    box(0.28, 0.52, 0.43, 0.28, 0.26, 0.02, 0xffe08a);
+    box(0.28, 0.52, 0.442, 0.03, 0.26, 0.01, WOOD);
+    box(0.28, 0.52, 0.442, 0.28, 0.03, 0.01, WOOD);
+    box(0.75, 0.28, 0.4, 0.05, 0.54, 0.05, WOOD);
+    box(0.75, 0.6, 0.4, 0.2, 0.15, 0.24, ORANGE);
+  });
+  const glasses = part(() => {
+    box(0, 0.44, 0, 0.95, 0.05, 0.4, WOOD);
+    for (const x of [-0.42, 0.42]) {
+      box(x, 0.21, 0.15, 0.05, 0.42, 0.05, WOOD);
+      box(x, 0.21, -0.15, 0.05, 0.42, 0.05, WOOD);
+    }
+    for (let k = 0; k < 7; k++) {
+      const [x, high] = [-0.36 + 0.12 * k, 0.05 + 0.022 * k];
+      cylinder(x, 0.57, -0.05, 0.048, 0.2, VIAL_GLASS, 0, 0, 0.048, 10);
+      cylinder(x, 0.475 + high / 2, -0.05, 0.05, high, 0x58a9dd, 0, 0, 0.05, 10);
+    }
+    box(0.05, 0.475, 0.12, 0.34, 0.015, 0.03, STEEL, 0, 0.3);
+    ball(0.22, 0.48, 0.07, 0.04, STEEL, 0.015, 0.03);
+  });
+  const fish = part(() => {
+    // The fish is on the outside of the water, because nothing here can be looked through.
+    ball(0, 0.2, 0, 0.2, 0xb8dff0, 0.19, 0.2);
+    cylinder(0, 0.4, 0, 0.08, 0.12, VIAL_GLASS);
+    cylinder(0, 0.46, 0, 0.1, 0.03, WHITE);
+    ball(0.06, 0.2, 0.165, 0.075, ORANGE, 0.05, 0.05);
+    ball(-0.03, 0.21, 0.175, 0.045, RED, 0.05, 0.03);
+    ball(0.165, 0.2, -0.04, 0.05, ORANGE, 0.05, 0.075);
+  });
   const [WIDE, LEVELS] = [3, 3];
   /** Places of a pyramid from the bottom up: 9, 4 and 1. */
   const pyramid = [];
@@ -246,6 +300,13 @@ export function buildClues({ part, box, cylinder, ball, rod, carton, drum }) {
         1,
         [0.25 * Math.sin(k * 3), 0, 0],
       ]),
+    suitcase: () => [[suitcase, ...SPOTS.suitcase, 1, [0.3, 0, 0]]],
+    house: () => [[house, ...SPOTS.house, 1, [0.12, 0, 0]]],
+    glasses: () => [[glasses, ...SPOTS.glasses]],
+    goldfish: () => [
+      [stool, ...SPOTS.goldfish],
+      [fish, ...above(SPOTS.goldfish, 0, 0.42, 0)],
+    ],
     pyramid: (days) => {
       const built = upTo(pyramid.length, 2 * days, 3);
       const [x, y, z] = pyramid[built.length - 1];

@@ -125,6 +125,7 @@ const NAMED = {
     "Bruno polished the filler until midnight. In the morning there was a line through your name on the birthday list.",
   tomek:
     "Tomek signed the warning with a very round signature. The jokes have stopped. You had not noticed how many there were.",
+  noor: "Noor nodded, as if this had happened before.",
   magda: "Magda handed you the keys of the warehouse, one by one. “Then you count it.”",
 };
 const TRUSTED = {
@@ -133,6 +134,7 @@ const TRUSTED = {
     "Bruno read the change aloud to the filler. It hummed. From now on he comes to you before you have to ask.",
   tomek:
     "Tomek waited all day for the bad part of the report. There was none. “My friend,” said Tomek, and this time it sounded different.",
+  noor: "Noor read it to the end, and then read it again. “It says what happened, and not who,” said Noor. “That is new here.”",
   magda:
     "Magda put the new rule on the warehouse door herself, a little crooked, and offered you a chair. There had been no chair before.",
 };

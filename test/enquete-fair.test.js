@@ -1,7 +1,7 @@
 // Is the investigation fair? Whoever reads the records finds the gap, and whoever goes by the odd things does not.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { CAUSES } from "../src/enquete/causes.js";
+import { CAUSES, THINGS } from "../src/enquete/causes.js";
 import { finding } from "../src/enquete/checks.js";
 import { LEVELS, makeCase } from "../src/enquete/draw.js";
 import { detective } from "./enquete-bots.js";
@@ -37,7 +37,7 @@ test("no odd thing says what is wrong", () => {
   for (const { clue, place, how } of CAUSES.filter((one) => one.clue)) {
     meanings.set(clue, (meanings.get(clue) ?? new Set()).add(place + how));
   }
-  assert.equal(meanings.size, 8);
+  assert.equal(meanings.size, Object.keys(THINGS).length);
   assert.ok(
     [...meanings.values()].every(({ size }) => size > 1),
     "each of them can mean different things",
