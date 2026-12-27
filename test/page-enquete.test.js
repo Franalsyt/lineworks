@@ -3,16 +3,23 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CAUSES } from "../src/enquete/causes.js";
 import { makeCase } from "../src/enquete/draw.js";
+import { MEASURES, PAGES, freshSaga } from "../src/enquete/adler.js";
+import { proofOf } from "../src/enquete/checks.js";
 import { cutOff, open } from "./page.js";
 
 const SEED = 7;
 const BOXES = "#enquete .enqbody, #enquete .enqbar, #enquete table";
 
-async function begin(t, width) {
+async function begin(t, width, { seed = SEED, level = "detective", saga = null } = {}) {
   const app = await open(t, width);
   await app.page.evaluate(
-    (seed) => localStorage.setItem("lineworks.enquete", JSON.stringify({ seed, level: "detective" })),
-    SEED,
+    ([seed, level, saga]) => {
+      localStorage.setItem("lineworks.enquete", JSON.stringify({ v: 2, seed, level }));
+      if (saga) {
+        localStorage.setItem("lineworks.enquete.file", JSON.stringify(saga));
+      }
+    },
+    [seed, level, saga],
   );
   await app.close();
   await app.press("scenarios");
@@ -54,7 +61,9 @@ test("a case is played to its end, and says nothing before", async (t) => {
 
   // The system's figures over the plant are all beliefs, until a check says more.
   const pins = (kind) => page.locator(`#enquete .boardchip.pin${kind}`).count();
-  assert.equal(await pins(""), 0, "nothing marked before the player did anything");
+  const { opening } = await makeCase(SEED, undefined, "detective");
+  // Nothing is marked before the player did anything, but for what the board has filled in.
+  assert.equal(await pins(""), opening.kind === "suspect" ? 1 : 0);
   await press("pins");
   assert.equal(await pins(".ghost"), await pins(""));
   assert.ok((await pins("")) >= 14);
@@ -90,7 +99,17 @@ test("a case is played to its end, and says nothing before", async (t) => {
     () => document.querySelectorAll("#enquete .boardchip.pin:not(.ghost)").length === 2,
   );
   const kept = await page.evaluate(() => localStorage.getItem("lineworks.enquete"));
-  assert.deepEqual(Object.keys(JSON.parse(kept)), ["seed", "level", "checks", "seen", "guess", "done"]);
+  assert.deepEqual(Object.keys(JSON.parse(kept)), [
+    "v",
+    "seed",
+    "level",
+    "checks",
+    "seen",
+    "guess",
+    "done",
+    "report",
+    "mood",
+  ]);
   assert.ok(!CAUSES.some(({ key }) => kept.includes(`"${key}"`)));
 
   await press("tab:accuse");
@@ -136,4 +155,72 @@ test("the case file fits a phone", async (t) => {
     assert.deepEqual(await cutOff(page, BOXES), [], deed);
   }
   assert.deepEqual(errors, []);
+});
+
+test("a solved case goes into the report, and the story goes on to its end", async (t) => {
+  const [seed, level] = [11, "planner"];
+  const theCase = await makeCase(seed, undefined, level);
+  const { answer } = theCase;
+  const fit = Object.keys(MEASURES).find((key) => MEASURES[key][1] === answer.how);
+  const reports = Array.from({ length: 5 }, () => ({
+    way: "system",
+    who: "ilse",
+    how: "slow",
+    isFit: true,
+    place: "Filling",
+  }));
+  const saga = { ...freshSaga(), reports, said: Object.fromEntries(PAGES.map(({ who }, k) => [k, who])) };
+  const app = await begin(t, 390, { seed, level, saga });
+  const { page, press } = app;
+  const body = () => page.evaluate(() => document.querySelector(".enqbody").innerText);
+  assert.match(await page.evaluate(() => document.querySelector(".enqsaga").textContent), /5\/6/);
+  await press("tab:case");
+  assert.match(await body(), /On your desk/);
+
+  // The last change took an evening, and whoever was not named talks.
+  await press("tab:check");
+  await press("pick:" + answer.place);
+  await press("do:" + proofOf(answer));
+  await press("pick:line:0");
+  assert.match(await body(), /Ask Ilse \(free\)/);
+  await press("tab:accuse");
+  await page.selectOption("[data-guess=place]", answer.place);
+  await page.locator(`input[name=how][value="${answer.how}"]`).check();
+  await page.locator(`input[name=dry][value="${answer.dry.lines[0] ?? "none"}"]`).check();
+  await page.locator(`input[name=next][value="${answer.next}"]`).check();
+  await press("accuse");
+  assert.match(await body(), /4 of 4 right/);
+  assert.ok(!(await body()).includes(answer.cause.lesson), "the lesson would say which change is right");
+  await page.locator('input[name=way][value="system"]').check();
+  assert.equal(await page.locator('[data-enq="report"]').isDisabled(), true);
+  await page.selectOption("[data-measure]", fit);
+  assert.deepEqual(await cutOff(page, BOXES), []);
+  await press("report");
+  assert.match(await body(), /The change fits/);
+  assert.ok((await body()).includes(answer.cause.lesson));
+
+  // All six names were right, so all are certain. Two questions, and then the end.
+  await press("tab:file");
+  assert.equal(await page.locator(".posting.sure").count(), 6);
+  assert.deepEqual(await cutOff(page, BOXES), []);
+  await page.locator('input[name=saga-who][value="many"]').check();
+  await page.locator('input[name=saga-why][value="fear"]').check();
+  await press("close-file");
+  await press("login:close");
+  assert.match(await body(), /1 of 6 endings/);
+  const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("lineworks.enquete.file")));
+  assert.deepEqual([kept.end, kept.last, kept.reports.length], ["table", "close", 6]);
+
+  // It is still there after a reload.
+  await app.page.reload();
+  await page.waitForSelector("#seek");
+  await app.close();
+  await app.act("scenarios");
+  await app.act("enquete");
+  await page.waitForSelector("#enquete:not(.busy) .truth", { timeout: 60000 });
+  assert.match(await body(), /The change fits/);
+  await press("tab:file");
+  assert.match(await body(), /1 of 6 endings/);
+  assert.deepEqual(await cutOff(page, BOXES), []);
+  assert.deepEqual(app.errors, []);
 });

@@ -36,7 +36,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
 | `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
 | `src/engine/hidden.js` | What the floor does and no record shows: losses, doses and speeds, and what they did to the customers |
-| `src/enquete/` | The investigation: its cases (`causes.js`, **spoilers**), the draw, the checks and its own screen |
+| `src/enquete/` | The investigation: its cases (`causes.js` and `adler.js`, **spoilers**), the draw, the checks and its own screen |
 | `src/engine/review.js` | What became of a plan: opening plan against good packs, one cause for every late pack, and the short record of a run |
 | `src/engine/goals.js`, `src/ui/stars.js` | The goal of a scenario: what a planner may decide and what is given, the budget, the 20 other months, and the three stars kept in this browser |
 | `src/ui/tycoon.js` | The crooked tycoon, a hidden mode in which what is given can be changed for a bribe |
@@ -111,7 +111,11 @@ There are two hidden modes. Type `chaos` outside a field and three people judge 
 
 Choose a scenario > Investigation. A hospital writes that packs are missing, and the records say that all is well. One thing on the floor is not as the system believes. Look at the plant, read the records, use your three checks, then say where it begins, what happens there, which line had to wait first and which customer order is late next. Only then the game shows the truth and the way it took.
 
-Every case has a number and is drawn from it: the cause, its size, its first day, and three odd things that do no harm. The month is played with and without the cause, and a case is only kept if a customer feels it, if it can be followed from line to line, and if putting the records right still helps. So the cases are kinder than real life. If you want to play, do not open `src/enquete/causes.js`.
+Every case has a number and is drawn from it: the cause, its size, its first day, and three odd things that do no harm. The month is played with and without the cause, and a case is only kept if a customer feels it, if it can be followed from line to line, and if putting the records right still helps. So the cases are kinder than real life. If you want to play, do not open `src/enquete/causes.js` or `src/enquete/adler.js`.
+
+Cases differ in more than their cause. Each is played in one of five months with other customer orders, so what is normal has to be read from the plan again. Somebody else may complain, and some evenings are special: a culprit is named already, a note names a place, a store was counted, or there is less time. What somebody claims is drawn apart from the cause, and the text says how often such a claim is right.
+
+A story runs through six solved cases. After each one the player writes the report: name the person, change how the work is done, or correct the figure and say nothing. The change must fit what happened and needs a proof. The report decides how many checks the next evening has and who still talks, and it brings an old posting of the planner before you to light. Who typed it can be worked out. There are six endings, and one of them is well hidden.
 
 ## Status
 

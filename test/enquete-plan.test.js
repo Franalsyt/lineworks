@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { CAUSES } from "../src/enquete/causes.js";
 import { honestRun, tryCase } from "../src/enquete/draw.js";
 import { beliefs, story } from "../src/enquete/checks.js";
+import { MONTHS } from "../src/enquete/months.js";
 import { backwards, planPanel, planPins } from "../src/enquete/plan.js";
 import { press } from "../src/enquete/panels.js";
 
@@ -19,26 +20,31 @@ const ONE_EACH = CAUSES.map(({ key }) => {
 const htmlOf = (theCase, week = 0) => planPanel(theCase, { week, done: false }, press);
 
 test("the example goes from the customer back to the bulk", () => {
-  const { sale, steps } = backwards(honestRun());
-  const [packs, vials, bulk] = steps;
-  assert.equal(packs.q, sale.q);
-  assert.equal(vials.q, packs.q * 6);
-  assert.ok(bulk.q >= vials.q / 2 && bulk.q < vials.q * 0.53, "half a gram each, and a little for rejects");
-  assert.ok(bulk.d < vials.d && vials.d < packs.d && packs.d === sale.d);
+  for (const month of Object.keys(MONTHS)) {
+    const { kpi } = honestRun(month);
+    assert.ok(kpi.late <= 10, "a month is on time as long as nothing is hidden");
+    const { sale, steps } = backwards(honestRun(month));
+    const [packs, vials, bulk] = steps;
+    assert.equal(packs.q, sale.q);
+    assert.equal(vials.q, packs.q * 6);
+    assert.ok(bulk.q >= vials.q / 2 && bulk.q < vials.q * 0.53, "half a gram each, and a little for rejects");
+    assert.ok(bulk.d < vials.d && vials.d < packs.d && packs.d === sale.d);
+  }
 });
 
 test("the plan is the same whatever goes wrong", () => {
-  const wanted = JSON.stringify(honestRun().versions[0]);
-  const texts = new Set();
+  const texts = new Map();
   for (const found of ONE_EACH) {
     assert.ok(
-      JSON.stringify(found.run.versions[0]) === wanted,
+      JSON.stringify(found.run.versions[0]) === JSON.stringify(honestRun(found.month).versions[0]),
       "the system plans the same on the first morning",
     );
-    texts.add([0, 1, 2, 3].map((week) => htmlOf(found, week)).join(""));
+    const text = [0, 1, 2, 3].map((week) => htmlOf(found, week)).join("");
+    assert.equal(texts.get(found.month) ?? text, text, "and the player reads the same");
+    texts.set(found.month, text);
+    assert.doesNotMatch(text, /undefined|NaN|Infinity|\[object/);
   }
-  assert.equal(texts.size, 1, "and the player reads the same");
-  assert.doesNotMatch([...texts][0], /undefined|NaN|Infinity|\[object/);
+  assert.ok(texts.size > 1);
 });
 
 test("the plan in the plant goes from the first store to the customer", () => {

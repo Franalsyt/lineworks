@@ -1,10 +1,11 @@
 // Players for the tests of the investigation. They get what a player sees, and nothing of the answer.
 import { LINE_NAMES } from "../src/engine/catalog.js";
-import { countedBy, recipesOf } from "../src/engine/hidden.js";
+import { countedBy, halfHourOf, recipesOf } from "../src/engine/hidden.js";
 import { finding } from "../src/enquete/checks.js";
 import { levelOf } from "../src/enquete/draw.js";
 
 const LINES = LINE_NAMES.map((_, line) => line);
+const EVENING = 18 * 3600;
 const TRACES = [
   [/simply gone/, "gone"],
   [/tracks lead/, "place"],
@@ -14,7 +15,7 @@ const TRACES = [
 /**
  * Looks for what cannot be true in the records. A line waits for a material that the books say is there: count it. The
  * customer waits for packs that the books say are there: count them. Neither? Then a line made less in its busy hours
- * than its standard: take the time.
+ * than its standard: take the time. A difference that is too small for what is missing at the customer is no reason.
  */
 export function detective(theCase) {
   const { run, now, today, first, level } = theCase;
@@ -24,6 +25,7 @@ export function detective(theCase) {
   for (const line of LINES) {
     const recipes = recipesOf(config, line);
     const waited = new Map();
+    const quiet = new Map(); // weaker hints
     for (let d = 0; d <= today; d++) {
       for (const [key, hours] of Object.entries(run.snap[d].lines[line].idleCause)) {
         const m = Number(key);
@@ -32,12 +34,30 @@ export function detective(theCase) {
         );
         // Seen with the slider: what the system believed all through that day, in hours of work for the line.
         const believed = need
-          ? Math.min(...[7, 12, 18].map((hour) => run.des.bookedAt(m, d * 86400 + hour * 3600))) / need
+          ? Math.min(...[6, 7, 9, 12, 15, 18].map((hour) => run.des.bookedAt(m, d * 86400 + hour * 3600))) /
+            need
           : 0;
         waited.set(m, (waited.get(m) ?? 0) + Math.min(hours, believed));
+        // It waited, and in the evening the books had some of it after all. That can be a delivery.
+        if (run.des.bookedAt(m, d * 86400 + EVENING) > need) {
+          quiet.set(m, (quiet.get(m) ?? 0) + hours);
+        }
       }
     }
-    waited.forEach((hours, m) => hours > 0.5 && add("count:" + m, hours));
+    // A line that stands still without a word, while the store after it is empty and the books say that there is
+    // enough to work with: somebody who watches the plant sees that as well.
+    for (let d = 0; d <= today; d++) {
+      const { cap, used, starved, blocked } = run.snap[d].lines[line];
+      const noon = d * 86400 + 12 * 3600;
+      for (const { made, op, bom } of recipes) {
+        const isEmpty = made && run.des.bookedAt(made, noon) < op.rate / 4;
+        const isFull = bom.every(({ m, q }) => run.des.bookedAt(m, noon) > 4 * q * op.rate);
+        const silent = isEmpty && isFull ? Math.max(0, cap - used - starved - blocked) : 0;
+        bom.forEach(({ m }) => quiet.set(m, (quiet.get(m) ?? 0) + silent));
+      }
+    }
+    quiet.forEach((hours, m) => hours > 4 && add("count:" + m, 0.13 + hours / 1e4));
+    waited.forEach((hours, m) => hours > 0.45 && add("count:" + m, hours));
     const work = run.snap.slice(0, today + 1).map(({ lines }) => lines[line]);
     const [busy, done] = ["used", "done"].map((key) => work.reduce((all, one) => all + one[key], 0));
     const share = done / (busy * Math.max(...recipes.map(({ op }) => op.rate)));
@@ -57,6 +77,9 @@ export function detective(theCase) {
       return false;
     }
     const [a, b] = (text.match(/\d[\d,.]*\d|\d/g) ?? []).map((one) => Number(one.replaceAll(",", "")));
+    if (kind === "count" && Math.abs(a - b) <= halfHourOf(config, Number(key))) {
+      return false;
+    }
     return kind === "time" || kind === "weigh"
       ? Math.abs(a - b) > 0.1 * Math.max(a, b) || kind === "weigh"
       : Math.abs(a - b) > 0.08 * Math.max(a, b) && key != null;
