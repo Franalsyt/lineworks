@@ -345,6 +345,11 @@ function drawPanel(isNew = false) {
   body.innerHTML = panel(theCase, file);
   if (isNew) {
     body.scrollTop = 0;
+    // On a phone the whole screen scrolls. Whoever pressed a button far below would miss the new text above.
+    const above = part("enqfile").getBoundingClientRect().top - part("enqbar").getBoundingClientRect().bottom;
+    if (above < 0) {
+      root.scrollTop += above;
+    }
   }
   if (again) {
     const next = body.querySelector(again);
@@ -491,6 +496,7 @@ async function openCase(next) {
   theCase = null;
   file = next;
   root.classList.add("busy");
+  root.scrollTop = 0;
   view?.pin(null);
   view?.show(false);
   part("enqtabs").innerHTML = "";

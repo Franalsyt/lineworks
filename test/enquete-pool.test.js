@@ -22,7 +22,7 @@ test("the page draws the same case with workers and without them", async (t) => 
   const letters = [];
   for (const hasWorkers of [true, false]) {
     const app = await open(t);
-    await app.page.evaluate(
+    await app.page.addInitScript(
       ([seed, level, hasWorkers]) => {
         localStorage.setItem("lineworks.enquete", JSON.stringify({ v: 2, seed, level }));
         window.made = 0;
@@ -39,6 +39,8 @@ test("the page draws the same case with workers and without them", async (t) => 
       },
       [seed, level, hasWorkers],
     );
+    await app.page.reload(); // the page begins to draw soon after it opens
+    await app.page.waitForSelector("#seek");
     await app.close();
     await app.press("scenarios");
     await app.press("enquete");

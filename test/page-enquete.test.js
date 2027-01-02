@@ -21,6 +21,8 @@ async function begin(t, width, { seed = SEED, level = "detective", saga = null }
     },
     [seed, level, saga],
   );
+  await app.page.reload(); // the page chooses its first case soon after it opens
+  await app.page.waitForSelector("#seek");
   await app.close();
   await app.press("scenarios");
   await app.press("enquete");
@@ -206,6 +208,8 @@ test("a solved case goes into the report, and the story goes on to its end", asy
   await page.locator('input[name=saga-who][value="many"]').check();
   await page.locator('input[name=saga-why][value="fear"]').check();
   await press("close-file");
+  const top = await page.evaluate(() => document.querySelector(".ending").getBoundingClientRect().top);
+  assert.ok(top > 0 && top < 450, "the button stood far below, and the ending opens in view: " + top);
   await press("login:close");
   assert.match(await body(), /1 of 6 endings/);
   const kept = await page.evaluate(() => JSON.parse(localStorage.getItem("lineworks.enquete.file")));

@@ -66,7 +66,7 @@ ${
 }
 
 const mine = ({ place, who }, k) =>
-  `<div class="posting mine"><dl><dt>User</dt><dd>JADLER</dd><dt>Posted</dt><dd>${["Monday, 23:12", "Thursday, 23:40", "Tuesday, 23:58", "Wednesday, 00:21", "Friday, 01:07", "Sunday, 02:30"][k]}</dd><dt>At</dt><dd>Your desk</dd><dt>What</dt><dd>${place}, corrected</dd><dt>Comment</dt><dd>“”</dd></dl><p class="writer">Typed by <b>you</b>. ${nameOf(who)} said thank you, and then nothing more.</p></div>`;
+  `<div class="posting mine"><dl><dt>User</dt><dd>JADLER</dd><dt>Posted</dt><dd>${["Monday, 23:12", "Thursday, 23:40", "Tuesday, 23:58", "Wednesday, 00:21", "Friday, 01:07", "Sunday, 02:30"][k]}</dd><dt>At</dt><dd>Your desk</dd><dt>What</dt><dd>${place}, corrected</dd><dt>Comment</dt><dd>None</dd></dl><p class="writer">Typed by <b>you</b>. ${nameOf(who)} said thank you, and then nothing more.</p></div>`;
 
 const roster = `<h3>The roster on the wall, last year</h3><table><tbody>${ROSTER.map(([who, days, hours]) => `<tr><td>${who}</td><td>${days}</td><td>${hours}</td></tr>`).join("")}</tbody></table><p class="small">Outside these hours the plant is locked for the crew. Two people are often in at the same time, so the hour is only half of it. Listen to how they talk.</p>`;
 
@@ -107,12 +107,12 @@ export function sagaPanel(saga, press) {
         found
           ? `The planner before you left ${found === 1 ? "a posting" : "postings"} in the system. Each case you solve brings one more to light, ${CASES} in all. Work out who typed each of them. Three right names at once are confirmed, never fewer.`
           : "The computer on your desk greets you as J. Adler, the planner before you. Solve a case and hand in the report, and old postings under that name come to light."
-      }</p>${sure.length >= 3 ? `<div class="place"><p>${sure.length === CASES ? "Every posting has a name now, and none of them is Adler." : "Three names are certain. It is one login, and it is not one person."}</p></div>` : ""}${lastQuestions(saga, press)}`;
+      }</p>${sure.length >= 3 ? `<div class="place"><p>${sure.length === CASES ? "Every posting has a name now, and none of them is Adler." : "Three names are certain. It is one login, and it is not one person."}</p></div>` : ""}${isOver(saga) ? "<p>All postings are here. The last two questions stand at the end of the file, below them.</p>" : ""}`;
   return `${head}${
     found
       ? `<h3>${found} of ${CASES} postings</h3>${PAGES.slice(0, found)
           .map((_, k) => page(saga, k))
           .join("")}${roster}`
       : ""
-  }${quiet.length ? `<h3>And below them</h3>${quiet.map(mine).join("")}` : ""}`;
+  }${quiet.length ? `<h3>And below them</h3>${quiet.map(mine).join("")}` : ""}${end ? "" : lastQuestions(saga, press)}`;
 }
