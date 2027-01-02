@@ -44,7 +44,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/chain.js` | All orders that work for one customer order, by step of the recipe |
 | `src/engine/nearby.js` | Plays the choices of "Second truck or more storage" from 20 almost equal starts, because one run can name the wrong one |
 | `src/engine/months.js` | The month plan: six months checked against lines, people and power without a run |
-| `src/engine/worker.js` | The engine beside the page, so that a study does not freeze it. The build bundles it a second time |
+| `src/worker.js` | The engine beside the page, so that a study or the draw of an investigation does not freeze it. The build bundles it a second time |
 | `src/engine/planning.js` | MRP, order numbers, placing and releasing, replanning |
 | `src/engine/master.js` | The master schedule: weekly proposals and the check against line hours |
 | `src/engine/imports.js` | Reads and checks imported tables |

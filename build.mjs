@@ -39,7 +39,7 @@ const parts = {
     `data:font/woff2;base64,${font}`,
   ),
   // The engine once more, as text: the page starts a worker from it. A closing tag would end it early.
-  "/* build:engine */": (await bundle("src/engine/worker.js")).replaceAll("</script", "<\\/script"),
+  "/* build:engine */": (await bundle("src/worker.js")).replaceAll("</script", "<\\/script"),
   "/* build:script */": await bundle("src/main.js"),
   "<!-- build:notices -->": `<!--\n${await read("THIRD_PARTY_NOTICES")}-->`,
 };

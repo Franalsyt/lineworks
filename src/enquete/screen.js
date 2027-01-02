@@ -24,9 +24,10 @@ import {
 } from "./adler.js";
 import { PEOPLE, whoOf } from "./causes.js";
 import { beliefs, checksAt, noteOf, placeName, proofOf, spotOf, story } from "./checks.js";
-import { LEVELS, checksLeft, eveningOf, levelOf, makeCase } from "./draw.js";
+import { LEVELS, checksLeft, eveningOf, levelOf } from "./draw.js";
 import { lifeOf } from "./life.js";
 import { planPins } from "./plan.js";
+import { drawCase, prepare, rest } from "./pool.js";
 import { QUESTIONS, canReport, panel, press, tabsOf } from "./panels.js";
 
 const KEY = "lineworks.enquete";
@@ -55,6 +56,8 @@ let speed = 600;
 let walk = null; // the errand that the camera follows
 let frame = 0;
 let last = 0;
+let spare = null; // { seed, level } of the next case, which is drawn ahead
+let first = null; // the same for the first case, while the player still reads a list
 let drawing = 0; // counts the cases that were begun, so that an old one does not arrive late
 let onLeave = () => {};
 let comeFrom = null;
@@ -349,8 +352,24 @@ function drawPanel(isNew = false) {
   }
 }
 
+/** Whoever is about to accuse will want another case soon: it is drawn while the player reads. */
+function lookAhead() {
+  if (!spare) {
+    spare = { seed: newSeed(), level: file.level };
+    prepare(spare.seed, spare.level);
+  }
+}
+function another(level) {
+  const seed = spare?.level === level ? spare.seed : newSeed();
+  spare = null;
+  openCase(freshFile(seed, level));
+}
+
 function showTab(tab) {
   file.tab = tab;
+  if (tab === "accuse") {
+    lookAhead();
+  }
   drawPanel(true);
   showPins();
 }
@@ -480,9 +499,8 @@ async function openCase(next) {
   part("enqnumber").textContent = `Case ${file.seed} · ${levelOf(file.level).name}`;
   part("enqbody").innerHTML =
     "<div class='wait' role='status'><h3>Something is going wrong somewhere…</h3><p>A month is being played, with one thing in it that no record shows. This takes a few seconds, and a stubborn month takes a little longer.</p></div>";
-  const breathe = () => new Promise((go) => setTimeout(go, 20));
-  await breathe();
-  const [found] = await Promise.all([makeCase(file.seed, breathe, file.level), startView()]);
+  await new Promise((go) => setTimeout(go, 20)); // the words first
+  const [found] = await Promise.all([drawCase(file.seed, file.level), startView()]);
   if (mine !== drawing) {
     return;
   }
@@ -527,6 +545,18 @@ const startView = () =>
 
 const newSeed = () => 1 + Math.floor(Math.random() * 9999);
 
+/** The player may open the investigation soon: its first case is drawn beside the page already. */
+export function prepareEnquete() {
+  if (!file) {
+    saga ??= keptSaga();
+    first ??= kept() ?? freshFile(newSeed());
+    prepare(first.seed, first.level);
+  }
+}
+
+/** Whether this browser holds a case that the player can go on with. */
+export const hasCase = () => !!read(KEY);
+
 /** Opens the investigation. `leave` is called when the player goes back. */
 export function openEnquete(leave) {
   onLeave = leave;
@@ -539,15 +569,21 @@ export function openEnquete(leave) {
   if (theCase) {
     view?.show(true);
     showFloor();
+  } else if (file) {
+    openCase(file); // the player left while it was being drawn
   } else {
-    saga = keptSaga();
-    openCase(kept() ?? freshFile(newSeed()));
+    saga ??= keptSaga();
+    openCase(first ?? kept() ?? freshFile(newSeed()));
   }
   part("enqleave").focus({ preventScroll: true });
 }
 
 function leave() {
   stop();
+  if (theCase) {
+    spare = null;
+    rest();
+  }
   view?.show(false);
   root.hidden = true;
   for (const other of document.querySelectorAll("body > header, body > main")) {
@@ -602,7 +638,7 @@ const DEEDS = {
   "file-again": () => {
     if (saga.end) {
       saga = freshSaga(saga.ends);
-      openCase(freshFile(newSeed(), file.level));
+      another(file.level);
     }
   },
   pins: () => {
@@ -613,7 +649,7 @@ const DEEDS = {
     }
     showPins();
   },
-  another: (level) => openCase(freshFile(newSeed(), level)),
+  another,
 };
 /** What works while a case is still being drawn. */
 const ALWAYS = ["leave"];

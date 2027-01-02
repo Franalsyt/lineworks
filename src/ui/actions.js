@@ -1,4 +1,4 @@
-import { openEnquete } from "../enquete/screen.js";
+import { hasCase, openEnquete, prepareEnquete } from "../enquete/screen.js";
 import { MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
 import { prepareConfig } from "../engine/prepare.js";
@@ -825,6 +825,7 @@ export function handleAction(command) {
   }
   if (action === "scenarios") {
     scenarioDialog();
+    prepareEnquete();
     return;
   }
   if (action === "sturdy") {
@@ -1189,8 +1190,12 @@ export function bindEvents() {
   for (const type of ["pointerup", "pointercancel"]) {
     document.addEventListener(type, () => (scrub = null));
   }
-  if (isNewPlayer()) {
+  const isNew = isNewPlayer();
+  if (isNew) {
     welcomeDialog();
     keepSession(); // so that the card comes once
+  }
+  if (isNew || hasCase()) {
+    setTimeout(prepareEnquete, 1000); // both are likely to open it, and the plant is built first
   }
 }

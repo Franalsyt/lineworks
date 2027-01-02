@@ -231,9 +231,12 @@ export function eveningOf({ level, opening: { kind, place } }, { more, silent, o
 /** The checks that somebody still has. */
 export const checksLeft = ({ most, isFree }, checks) => most - checks.filter((id) => !isFree(id)).length;
 
-/** Draws until a case is good. Between two draws the page can breathe. */
-export async function makeCase(seed, pause = () => {}, level = "planner") {
-  for (let attempt = 0; attempt < TRIES * CAUSES.length; attempt++) {
+/** So many draws of a seed there are. */
+export const ATTEMPTS = TRIES * CAUSES.length;
+
+/** Draws until a case is good. Between two draws the page can breathe, and stop it. */
+export async function makeCase(seed, pause = () => {}, level = "planner", isOff = () => false) {
+  for (let attempt = 0; attempt < ATTEMPTS && !isOff(); attempt++) {
     const found = tryCase(seed, attempt, null, level);
     if (found) {
       return found;
@@ -241,4 +244,21 @@ export async function makeCase(seed, pause = () => {}, level = "planner") {
     await pause();
   }
   throw Error("No case found.");
+}
+
+/** A case as plain data, to send it from a worker to the page. The two runs are played again there. */
+export function packCase({ run, honest: _, answer, ...rest }) {
+  const { cause, side } = answer;
+  const named = { ...answer, cause: cause.key, side: side && { ...side, cause: side.cause.key } };
+  return { ...rest, answer: named, hidden: run.config.hidden };
+}
+export function unpackCase({ hidden, answer, ...rest }) {
+  const causeOf = (name) => CAUSES.find(({ key }) => key === name);
+  const { cause, side } = answer;
+  return {
+    ...rest,
+    run: runFactory(Object.assign(clone(plantOf(rest.month)), { hidden })),
+    honest: honestRun(rest.month),
+    answer: { ...answer, cause: causeOf(cause), side: side && { ...side, cause: causeOf(side.cause) } },
+  };
 }
