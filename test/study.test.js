@@ -480,7 +480,7 @@ test(
       write: false,
     };
     const script = async (from) => (await build({ ...settings, ...from })).outputFiles[0].text;
-    const engine = await script({ entryPoints: ["src/engine/worker.js"] });
+    const engine = await script({ entryPoints: ["src/worker.js"] });
     const page = await script({ stdin: { contents: PAGE_CODE, resolveDir: root } });
     // The same place in the page as in the game.
     const html = (await readFile(new URL("../src/index.html", import.meta.url), "utf8"))

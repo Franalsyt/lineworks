@@ -94,6 +94,38 @@ export const THINGS = {
       "Pictures for the calendar. December, I think. The boxes are dummies from marketing.",
     ],
   },
+  suitcase: {
+    who: "noor",
+    look: "An old suitcase with a strap, next to hand packing. The stickers on it are from places that no longer exist.",
+    innocent: [
+      "My indoor shoes, and a second pair of indoor shoes. Once you have lost a place, you pack for the next one.",
+      "It is empty. I bring it along so that the board thinks that I might leave.",
+    ],
+  },
+  house: {
+    who: "tomek",
+    look: "A little house of carton, with a roof, a door and a curtain. On the letterbox it says: “No plans, please.”",
+    innocent: [
+      "The box of the new fridge, my friend. The best thing about that fridge. I have only cut the window.",
+      "It is for my daughter’s school. The Middle Ages. All of it from the paper bank, even the knight.",
+    ],
+  },
+  glasses: {
+    who: "bruno",
+    look: "A row of vials on a small table, filled to different heights, and a spoon. Somebody has written notes under them.",
+    innocent: [
+      "Water. Eight vials with a crack, and water. I can play “Happy Birthday”, but only up to “dear”.",
+      "Sabine hums in B flat. I only wanted to know. They are all from the reject bin, you may look.",
+    ],
+  },
+  goldfish: {
+    who: "ilse",
+    look: "A goldfish in a round flask, on a stool beside the columns. It looks at you as if you had to answer something.",
+    innocent: [
+      "He drinks tap water, like all of us. His name is Joker. In the quiz you may use him once.",
+      "He is here for my blood pressure. The doctor said cat or fish, and there is a cat already.",
+    ],
+  },
 };
 
 export const CAUSES = [
@@ -416,6 +448,169 @@ export const CAUSES = [
       "The log says that the line was busy, because it was switched on. Busy hours and good packs are two different figures.",
     sap: "Confirm quantity and time together for every operation. The difference to the standard values is the missing speed.",
   },
+  // Four more things, and what they can mean.
+  {
+    key: "village",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:0",
+    stops: [],
+    how: "gone",
+    clue: "suitcase",
+    guilty: "There is a village without a road. The postman there takes a suitcase. He does not take a form.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(2, 7), 5 * whole(6, 10)];
+      return { day, hidden: { losses: eachDay(day, 0, q) }, size: `${q} packs every working day` };
+    },
+    truth:
+      "Noor filled a suitcase with packs every morning and sent it to a village without a pharmacy. The packs were good, the reason was good, and the hospital waited.",
+    lesson:
+      "A good reason does not make a gap smaller. If there is no way to ask for something, people stop asking, and you only see the empty shelf.",
+    sap: "A donation is a goods issue like any other (movement 201 on a cost center, or a delivery free of charge). Then the packs are no longer promised to somebody else.",
+  },
+  {
+    key: "reserve",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:1",
+    stops: PACKING,
+    how: "place",
+    clue: "suitcase",
+    guilty:
+      "When the line stands still, everybody comes to me. So I keep something for the bad days. The bad days do come.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 8), 20 * whole(10, 20)];
+      return { day, hidden: { losses: eachDay(day, 1, q, true) }, size: `${q} vials every working day` };
+    },
+    truth:
+      "Noor put filled vials aside for the day on which the line would stop. The hidden reserve grew, and because of it the line stopped.",
+    lesson:
+      "People build a secret stock when they do not trust the official one. It protects one person and starves everybody else. Ask what the reserve is afraid of.",
+    sap: "A reserve belongs into the safety stock of the material, where MRP can see it. Vials in another place need a transfer posting (movement 311).",
+  },
+  {
+    key: "home",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:5",
+    stops: PACKING,
+    how: "place",
+    clue: "house",
+    guilty:
+      "Everybody needs a house. In this town you pay a fortune, and here the walls come on a pallet. I am adding a bedroom.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 5), 10 * whole(7, 13)];
+      return { day, hidden: { losses: eachDay(day, 5, q, true) }, size: `${q} cartons every working day` };
+    },
+    truth:
+      "Tomek built his house from new cartons, and added a few every morning. All of them were still in the plant, and none of them could be used.",
+    lesson:
+      "Stock that is there but cannot be used counts double: once in the books, and once as the order that nobody places.",
+    sap: "What cannot be used belongs in blocked stock (movement 344), or it is scrapped (movement 551). MRP then stops counting on it.",
+  },
+  {
+    key: "byear",
+    place: "line:2",
+    stops: [],
+    how: "over",
+    clue: "house",
+    guilty:
+      "I can hear the machine from inside. It sounds like a full day, so I write down a full day. I have good ears.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 2, m: 0, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed packs were made`,
+      };
+    },
+    truth:
+      "Tomek confirmed the packs from inside his house, by ear. The machine made the right noise and too few packs.",
+    lesson:
+      "An estimate becomes a fact on the day somebody types it in. After that nobody can see that it was only a sound.",
+    sap: "Confirm the yield from the counter, and not from the plan. Automatic goods receipt then books only what was really made.",
+  },
+  {
+    key: "tuned",
+    place: "line:1",
+    stops: FROM_FILLING,
+    how: "more",
+    clue: "glasses",
+    guilty:
+      "A vial has a tone. If it is a little flat, it needs a little more. You would not want to send out a flat one.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(3, 10), 1.25 + 0.05 * whole(0, 4)];
+      return {
+        day,
+        hidden: { doses: [2, 8].map((m) => ({ line: 1, m, factor, from: day * DAY })) },
+        size: `${Math.round(100 * (factor - 1))}% too much in every vial`,
+      };
+    },
+    truth:
+      "Bruno tuned the vials by ear, and in his ears they were only right with more in them than the recipe allows.",
+    lesson:
+      "Everybody has a private idea of quality. If it differs from the standard, the difference is paid by the store before the line.",
+    sap: "The target quantity stands in the recipe, and the scale on the line shows the actual one. Post the actual one on the process order (movement 261).",
+  },
+  {
+    key: "sorted",
+    isCarried: true, // before the shift somebody can be seen with it
+    place: "store:4",
+    stops: FROM_FILLING,
+    how: "place",
+    clue: "glasses",
+    guilty:
+      "I knock on them before they come in. The ones that sound nice I put aside, for a special occasion. There are a lot of nice ones.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 5), 50 * whole(10, 16)];
+      return {
+        day,
+        hidden: { losses: eachDay(day, 4, q, true) },
+        size: `${q} empty vials every working day`,
+      };
+    },
+    truth:
+      "Bruno sorted the empty vials by their sound and put the best ones aside. The line ran dry in front of a pile of excellent glass.",
+    lesson:
+      "A check that nobody asked for is also a step in the process. It takes stock and time, and neither the plan nor the system knows it.",
+    sap: "Goods under inspection belong in quality inspection stock. They come back with a usage decision (movement 321), and not on a special occasion.",
+  },
+  {
+    key: "still",
+    place: "line:0",
+    stops: FROM_FILLING,
+    how: "over",
+    clue: "goldfish",
+    guilty:
+      "The scale beeps, and he does not like the beep. So I write down what the batch should give. It is a very reliable batch.",
+    draw: ({ whole }) => {
+      const [day, factor] = [whole(1, 8), 0.5 + 0.05 * whole(0, 5)];
+      return {
+        day,
+        hidden: { claims: [{ line: 0, m: 2, factor, from: day * DAY }] },
+        size: `only ${Math.round(100 * factor)}% of the confirmed bulk was made`,
+      };
+    },
+    truth:
+      "Ilse did not weigh the bulk any more, because the scale disturbed the goldfish. She confirmed what the recipe promised, and the tank held far less.",
+    lesson:
+      "If a measured value always matches the plan exactly, it was probably not measured. Real figures wobble.",
+    sap: "Look for confirmations whose yield is always equal to the order quantity. In a real plant they are a warning, and not a success.",
+  },
+  {
+    key: "bath",
+    place: "store:3",
+    stops: ALL,
+    how: "gone",
+    clue: "goldfish",
+    guilty:
+      "The flask is only for the day. At night he has a tub, and he likes it warm and a little yellow. Fresh, every evening.",
+    draw: ({ whole }) => {
+      const [day, q] = [whole(1, 9), 10 * whole(8, 16)];
+      return { day, hidden: { losses: eachDay(day, 3, q) }, size: `${q} L of broth every working day` };
+    },
+    truth: "Ilse filled the tub of the goldfish with fresh broth every day. He has never looked better.",
+    lesson:
+      "What seems small next to one shift is large over a month. Multiply every habit by the number of days before you call it harmless.",
+    sap: "Every withdrawal needs a goods issue (movement 201 on a cost center). With one, somebody would have asked after the second day.",
+  },
   // Nothing on the floor points to these.
   {
     key: "ear",
@@ -506,6 +701,8 @@ export const PEOPLE = {
     says: [
       "I make bulk. What they do with it down there is between them and God.",
       "Batches come out, batches get tested. Ask the ones who shout.",
+      "My columns do not know what day it is. I envy them.",
+      "If you want to know what happened, you have to look at what did not happen. That was a question once.",
     ],
   },
   bruno: {
@@ -514,6 +711,8 @@ export const PEOPLE = {
     says: [
       "If there is bulk and there is glass, I fill. If not, I polish Sabine. She has never been so shiny.",
       "Everybody looks at the filler. Nobody asks how the filler feels.",
+      "I have been here for nineteen years, and the computer still does not know my birthday.",
+      "The day began well. Then it became a day.",
     ],
   },
   tomek: {
@@ -522,6 +721,8 @@ export const PEOPLE = {
     says: [
       "I pack what comes. When nothing comes, I stand here and look guilty. It is a talent.",
       "It is always packing, isn't it? We are the last ones, so we are the late ones.",
+      "The robot says nothing, and nobody suspects the robot. I learn from it.",
+      "Before you ask: no. After you ask: also no. But nicely.",
     ],
   },
   noor: {
@@ -530,6 +731,8 @@ export const PEOPLE = {
     says: [
       "I get the orders the machine does not like. I would look before the machine, not behind it.",
       "I count every pack I make. I cannot count what never reaches me.",
+      "You are asking. That is more than the last one did.",
+      "A shelf does not lie. It only waits until somebody looks.",
     ],
   },
   magda: {
@@ -538,6 +741,8 @@ export const PEOPLE = {
     says: [
       "My warehouse is in order. If the computer says something else, then the computer should come and look.",
       "Ask filling. When something is missing, ask filling.",
+      "I have three keys and one back. Please choose your question well.",
+      "The forklift was here yesterday. So was I. We can both prove it.",
     ],
   },
 };

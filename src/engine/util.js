@@ -21,7 +21,13 @@ export const clone = (value) => JSON.parse(JSON.stringify(value));
 
 export const round6 = (value) => Math.round(value * 1000000) / 1000000;
 
-export const sum = (list, measure) => list.reduce((total, item, k) => total + measure(item, k), 0);
+export function sum(list, measure) {
+  let total = 0;
+  for (let k = 0; k < list.length; k++) {
+    total += measure(list[k], k); // a plain loop, because the engine does this all the time
+  }
+  return total;
+}
 
 export const times = (count, make = () => 0) => Array.from({ length: count }, (_, k) => make(k));
 

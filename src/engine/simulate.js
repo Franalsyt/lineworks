@@ -811,6 +811,9 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     for (const piece of pieces) {
       const job = jobs.find(({ id }) => id === batch.id);
       moveStock(batch.m, piece.q, "Batch released", planner.label(job), batch.id, piece.index);
+      if (hidden?.claims) {
+        dropClaimed(job, piece.q); // the paper said more than the tank held
+      }
     }
     setBatch(batch, "Released");
     fillReservations();

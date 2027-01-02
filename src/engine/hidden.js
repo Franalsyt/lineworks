@@ -9,7 +9,7 @@
 //
 // Planning goes by what is booked. The lines, the trucks and the 3D plant go by what is there. A run with this has
 // des.bookedAt(m, t) next to des.stockAt(m, t). Without it nothing in the engine changes.
-import { MATERIALS } from "./catalog.js";
+import { LINE_NAMES, MATERIALS } from "./catalog.js";
 import { sum } from "./util.js";
 
 /** Hours a line waited for material, added up to the end of each day. */
@@ -79,6 +79,17 @@ export const recipesOf = (config, line) =>
     const op = first.line === line ? first : alt?.line === line ? alt : null;
     return MATERIALS[made].level > 2 || !op ? [] : [{ made, op, bom }];
   });
+
+/** What half an hour of work is worth in a material: a smaller difference in its store explains no late order. */
+export const halfHourOf = (config, m) =>
+  Math.max(
+    ...LINE_NAMES.flatMap((_, line) =>
+      recipesOf(config, line).flatMap(({ made, op, bom }) => [
+        ...(MATERIALS[m].level === 0 && made === m ? [op.rate / 2] : []),
+        ...bom.flatMap((one) => (one.m === m ? [(one.q * op.rate) / 2] : [])),
+      ]),
+    ),
+  );
 
 /** What goes into one piece on a line, measured: [{ made, m, recipe, real }]. */
 export const measured = (config, line, t) =>

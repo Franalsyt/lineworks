@@ -1,11 +1,12 @@
 // What the system wanted on the first morning, for a player who has to know what normal looks like before looking
 // for what is not. All of it is read from the month in which nothing is hidden. The opening plan is made before
-// anything can happen, so it is the same in every case and cannot point at one.
+// anything can happen, so it depends on the month alone and cannot point at a cause.
 import { MATERIALS, WEEKDAYS } from "../engine/catalog.js";
 import { dayCode, formatNumber, sum } from "../engine/util.js";
 import { amount, storeName } from "./checks.js";
+import { MONTHS } from "./months.js";
 
-const EXAMPLE = "SO-5"; // an order whose steps each have an order of their own in the plan
+const EXAMPLE = "SO-5"; // in every month an order whose steps each have an order of their own in the plan
 const name = (m) => MATERIALS[m].name.toLowerCase();
 const dayName = (d) => `${WEEKDAYS[d % 7]}\u00a0${dayCode(d)}`;
 const linesOf = (honest) => honest.versions[0].lines;
@@ -130,14 +131,15 @@ function arrivals(honest, week) {
 }
 
 /** `press` makes a button, see panels.js. */
-export function planPanel({ honest }, { week, done }, press) {
+export function planPanel({ honest, month }, { week, done }, press) {
   const { kpi, config, sales } = honest;
   const late = sales.filter((sale) => sale.late > 0);
   const weeks = [0, 1, 2, 3].map((k) =>
     press("week:" + k, "Week " + (k + 1), k === week ? "selected" : "", `aria-pressed="${k === week}"`),
   );
-  return `<h3>What the system wanted</h3><p>This is the plan of the first morning, ${dayName(0)}. It was made from the records, the recipes and the customer orders, before anything could go wrong. It is the same in every case, so there is no clue in it. It tells you what normal should look like.</p>
-<h3>The promise</h3><p>${sales.length} customer orders, ${formatNumber(kpi.total)} packs in 28 days. If the floor does what the records say, ${formatNumber(kpi.ontime)} of them are on time.${late.length ? ` Only ${late.map((sale) => `${sale.id} on ${dayCode(sale.d)} is ${formatNumber(Math.round(sale.late))} packs short`).join(" and ")}.` : ""}</p>
+  return `<h3>What the system wanted</h3><p>This is the plan of the first morning, ${dayName(0)}. It was made from the records, the recipes and the customer orders, before anything could go wrong. There is no clue in it. It tells you what normal should look like this time.</p>
+<div class="place"><b>${MONTHS[month].name}</b><p>${MONTHS[month].text}</p></div>
+<h3>The promise</h3><p>${sales.length} customer orders, ${formatNumber(kpi.total)} packs in 28 days. If the floor does what the records say, ${formatNumber(kpi.ontime)} of them are on time.${late.length ? ` Only ${late.map((sale) => `${sale.id} on ${dayCode(sale.d)} is ${amount(sale.m, Math.round(sale.late))} short`).join(" and ")}.` : ""}</p>
 <h3>How the system thinks</h3><p>It starts at the customer and goes back, step by step. This is MRP. One order as an example, and the same order in the plant:</p>${example(honest)}
 <p class="small">Hand packing helps out when Packing has too much to do.</p>
 ${done ? "" : `<div class="final">${press("tab:case", "Now read the letter", "primary")}</div>`}

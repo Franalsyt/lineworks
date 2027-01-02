@@ -2,12 +2,13 @@
 // hardest level a second cause is real as well, but too small for any customer to feel.
 // Nothing here tells the player what was drawn. A draw is only kept if the customers feel it, if it can be followed
 // from line to line, and if putting the records right still helps somebody.
-import { firstDry, hitOrders, lateAfter } from "../engine/hidden.js";
+import { firstDry, halfHourOf, hitOrders, lateAfter } from "../engine/hidden.js";
 import { prepareConfig } from "../engine/prepare.js";
-import { createScenario } from "../engine/scenarios.js";
 import { runFactory } from "../engine/simulate.js";
 import { clone, dice } from "../engine/util.js";
 import { CAUSES, PEOPLE, THINGS, whoOf } from "./causes.js";
+import { monthOf, openingOf } from "./months.js";
+import { openingFor } from "./openings.js";
 
 const DAY = 86400;
 /** `things` are the odd things on the floor. Only the first level promises that one of them has to do with it. */
@@ -37,12 +38,13 @@ export const levelOf = (key) => LEVELS[key] ?? LEVELS.planner;
 const EVENING = 18 * 3600; // the truck has left
 const [EARLIEST, LATEST] = [6, 21]; // days on which a complaint may come
 const LETTER = 15; // late packs that make the hospital write
-const TRIES = 15;
+const TRIES = 8;
+const SIDES = 4; // second gaps tried for one case
 const CHOICES = 4; // customer orders to choose the next victim from
 
 /** The plant of every case: "Batch and quality" with a plan that is on time as long as the floor does what it says. */
-export function plantOf() {
-  const config = createScenario(6);
+export function plantOf(month = "usual") {
+  const config = openingOf(month);
   config.mats[0].ss = 100;
   config.mats[3].stock = 160; // less broth and fewer vials to begin with, so that a loss shows
   config.mats[4].stock = 1500;
@@ -50,9 +52,9 @@ export function plantOf() {
   return prepareConfig(config);
 }
 
-let twin;
+const twins = {};
 /** The same month with nothing hidden. */
-export const honestRun = () => (twin ??= runFactory(plantOf()));
+export const honestRun = (month = "usual") => (twins[month] ??= runFactory(plantOf(month)));
 
 function drawer(seed, key) {
   const next = dice(seed, key);
@@ -62,14 +64,14 @@ function drawer(seed, key) {
 
 /** The same habit, but so small that the stores can take it. */
 const faint = ({ losses, doses, paces, shorts, claims }) => ({
-  losses: losses?.map((one) => ({ ...one, q: Math.max(1, Math.round(one.q * 0.08)) })),
-  doses: doses?.map((one) => ({ ...one, factor: 1 + Math.round((one.factor - 1) * 12) / 100 })),
+  losses: losses?.map((one) => ({ ...one, q: Math.max(1, Math.round(one.q * 0.02)) })),
+  doses: doses?.map((one) => ({ ...one, factor: 1 + Math.max(1, Math.round((one.factor - 1) * 6)) / 100 })),
   paces: paces?.map((one) => ({ ...one, factor: 0.95 })),
   shorts: shorts?.map((one) => ({ ...one, factor: 0.97 })),
   claims: claims?.map((one) => ({ ...one, factor: 0.97 })),
 });
 const KINDS = ["losses", "doses", "paces", "shorts", "claims"];
-const both = (one, other) =>
+const together = (one, other) =>
   Object.fromEntries(KINDS.map((kind) => [kind, [...(one[kind] ?? []), ...(other[kind] ?? [])]]));
 /** The stores and lines that something hidden touches. */
 const touched = (hidden) => [
@@ -94,8 +96,9 @@ export function tryCase(seed, attempt, only = null, level = "planner") {
   const drawn = causes[(first + Math.floor(attempt / TRIES)) % causes.length];
   const cause = CAUSES.find(({ key }) => key === only) ?? drawn; // the tests ask for a certain one
   const { day, hidden, size } = cause.draw({ whole, pick });
-  const honest = honestRun();
-  const play = (hidden) => runFactory(Object.assign(clone(plantOf()), { hidden }));
+  const month = monthOf(seed);
+  const honest = honestRun(month);
+  const play = (hidden) => runFactory(Object.assign(clone(plantOf(month)), { hidden }));
   const run = play(hidden);
   const hit = hitOrders(run, honest);
   // A few late packs are bad luck, and nobody writes a letter about them.
@@ -127,26 +130,32 @@ export function tryCase(seed, attempt, only = null, level = "planner") {
   const who = whoOf(cause);
   // A second gap, on the hardest level: real, somewhere else, by somebody else, and felt by no customer.
   let side = null;
-  if (hasSide) {
+  let shown = run;
+  for (let k = 0; hasSide && !side; k++) {
+    if (k === SIDES) {
+      return null;
+    }
     const places = touched(hidden);
     const other = pick(CAUSES.filter((one) => one.clue && one.clue !== cause.clue && whoOf(one) !== who));
     const drawn = other.draw({ whole, pick });
     const small = faint(drawn.hidden);
-    if (touched(small).some((place) => places.includes(place)) || hitOrders(play(small), honest).length) {
-      return null;
+    if (touched(small).some((place) => places.includes(place))) {
+      continue;
     }
-    side = { cause: other, day: drawn.day, hidden: small };
-  }
-  const all = side ? both(hidden, side.hidden) : hidden;
-  const shown = side ? play(all) : run;
-  if (side) {
     // The case must be the same with it as without it.
-    const [here, there] = [run, shown].map((one) => [
+    const both = play(together(hidden, small));
+    const [here, there] = [run, both].map((one) => [
       hitOrders(one, honest).map(({ id }) => id),
       straight ? null : firstDry(one, honest, cause.stops),
     ]);
-    if (JSON.stringify(here) !== JSON.stringify(there)) {
-      return null;
+    // And it must look as small as it is: whoever counts there should not think that this is it.
+    const [gaps, usual] = [both, run].map((one) =>
+      one.config.mats.map((_, m) => one.des.bookedAt(m, now) - one.des.stockAt(m, now)),
+    );
+    const isSmall = gaps.every((gap, m) => gap - usual[m] <= halfHourOf(both.config, m));
+    if (isSmall && JSON.stringify(here) === JSON.stringify(there)) {
+      side = { cause: other, day: drawn.day, hidden: small };
+      shown = both;
     }
   }
   const clues = [
@@ -171,9 +180,10 @@ export function tryCase(seed, attempt, only = null, level = "planner") {
   for (const [key, person] of Object.entries(PEOPLE)) {
     says[key] ??= pick(person.says);
   }
-  return {
+  const found = {
     seed,
     level,
+    month,
     run: shown,
     honest,
     now,
@@ -199,11 +209,34 @@ export function tryCase(seed, attempt, only = null, level = "planner") {
       hit,
     },
   };
+  return { ...found, opening: openingFor(found) };
 }
 
-/** Draws until a case is good. Between two draws the page can breathe. */
-export async function makeCase(seed, pause = () => {}, level = "planner") {
-  for (let attempt = 0; attempt < TRIES * CAUSES.length; attempt++) {
+/**
+ * What an evening allows: { most, isFree(id), silent }. `mood` is what came of the last reports, see adler.js. The
+ * night guard's count and people who have time or trust you cost no check.
+ */
+export function eveningOf({ level, opening: { kind, place } }, { more, silent, open }) {
+  const most = levelOf(level).checks + more - (kind === "short" ? 1 : 0);
+  const isTalking = (who) => !silent.includes(who) && (kind === "short" || open.includes(who));
+  return {
+    most: Math.max(2, Math.min(5, most)),
+    silent,
+    isFree: (id) =>
+      id.startsWith("ask:")
+        ? isTalking(id.slice(4))
+        : kind === "guard" && id === place.replace("store", "count"),
+  };
+}
+/** The checks that somebody still has. */
+export const checksLeft = ({ most, isFree }, checks) => most - checks.filter((id) => !isFree(id)).length;
+
+/** So many draws of a seed there are. */
+export const ATTEMPTS = TRIES * CAUSES.length;
+
+/** Draws until a case is good. Between two draws the page can breathe, and stop it. */
+export async function makeCase(seed, pause = () => {}, level = "planner", isOff = () => false) {
+  for (let attempt = 0; attempt < ATTEMPTS && !isOff(); attempt++) {
     const found = tryCase(seed, attempt, null, level);
     if (found) {
       return found;
@@ -211,4 +244,21 @@ export async function makeCase(seed, pause = () => {}, level = "planner") {
     await pause();
   }
   throw Error("No case found.");
+}
+
+/** A case as plain data, to send it from a worker to the page. The two runs are played again there. */
+export function packCase({ run, honest: _, answer, ...rest }) {
+  const { cause, side } = answer;
+  const named = { ...answer, cause: cause.key, side: side && { ...side, cause: side.cause.key } };
+  return { ...rest, answer: named, hidden: run.config.hidden };
+}
+export function unpackCase({ hidden, answer, ...rest }) {
+  const causeOf = (name) => CAUSES.find(({ key }) => key === name);
+  const { cause, side } = answer;
+  return {
+    ...rest,
+    run: runFactory(Object.assign(clone(plantOf(rest.month)), { hidden })),
+    honest: honestRun(rest.month),
+    answer: { ...answer, cause: causeOf(cause), side: side && { ...side, cause: causeOf(side.cause) } },
+  };
 }

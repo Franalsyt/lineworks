@@ -3,7 +3,7 @@ import { LINE_NAMES, MATERIALS, WEEKDAYS } from "../engine/catalog.js";
 import { recipesOf } from "../engine/hidden.js";
 import { dayCode, formatNumber } from "../engine/util.js";
 import { ICONS } from "../ui/icons.js";
-import { HOW, PEOPLE } from "./causes.js";
+import { HOW, PEOPLE, whoOf } from "./causes.js";
 import {
   DRY,
   LINES,
@@ -17,9 +17,12 @@ import {
   story,
   verdict,
 } from "./checks.js";
-import { LEVELS, levelOf } from "./draw.js";
+import { isOver } from "./adler.js";
+import { LEVELS, checksLeft, eveningOf } from "./draw.js";
 import { kilos } from "./life.js";
+import { claimText, eveningText, letterPanel } from "./openings.js";
 import { planPanel } from "./plan.js";
+import { outcomePanel, reportPanel, sagaPanel } from "./saga.js";
 
 export const press = (action, content, className = "", more = "") =>
   `<button type="button" data-enq="${action}" class="${className}" ${more}>${content}</button>`;
@@ -41,15 +44,6 @@ const levels = ({ level }, title) =>
     )
     .join("")}</div>`;
 
-const letter = ({
-  first,
-  today,
-}) => `<div class="letter"><small>${weekday(today)} · ${dayCode(today)}, 18:00</small>
-<p>Dear planner,</p>
-${first.map(({ id, m, q, late }) => `<p>I was promised ${formatNumber(q)} ${MATERIALS[m].name.toLowerCase()}s today, order ${id}. ${formatNumber(Math.round(late))} of them are not here. I counted twice, because my patients cannot swallow a promise.</p>`).join("")}
-<p>Your system tells me that everything is fine. How nice for your system. What is going on in your plant?</p>
-<p class="sign">Dr. Voss, hospital pharmacy</p></div>`;
-
 const card = ({ title, text, odd }) =>
   `<div class="found ${odd ? "odd" : ""}"><b>${title}</b><p>${text}</p></div>`;
 
@@ -63,22 +57,26 @@ function notebook(theCase, { checks, seen }) {
 
 function casePanel(theCase, file) {
   const notes = notebook(theCase, file);
-  return `${letter(theCase)}
+  const { most } = eveningOf(theCase, file.mood);
+  const desk = file.desk;
+  return `${desk ? `<div class="place evening"><h3>On your desk</h3><p>${desk}</p></div>` : ""}${letterPanel(theCase, weekday(theCase.today))}${eveningText(theCase)}
 <h3>Your job</h3><p>The plan was good, and the floor did something else. Find out where the gap begins, how it travels to the customer, and who is next.</p>
 <ul class="rules"><li>The plan tells you what the system wanted. ${press("tab:plan", "Look at the plan", "link")}</li>
 <li>Watch the plant. You can go back to D01, but not into the future.</li>
 <li>Click what looks odd. Looking is free. Not everything that is odd does harm.</li>
 <li>The records are free too. They say what people booked, not what is there. The button below the plant puts them on the plant: every figure is a belief, with a question mark, until you check it.</li>
 <li>Look at the small things. Each line has a counter, there is a scale at the gate, and whoever books something by hand scans it. Not every box needs a scan: many hold nothing that was ever in stock.</li>
-<li>The evening is long enough for ${levelOf(theCase.level).checks} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li>${theCase.level === "apprentice" ? "<li>A way to begin: does a line, or a customer, wait for something that the books say is there?</li>" : ""}</ul>
+<li>The evening is long enough for ${most} checks: count, take the time, measure, or ask somebody. The records tell you where they are worth it.</li>${theCase.level === "apprentice" ? "<li>A way to begin: does a line, or a customer, wait for something that the books say is there?</li>" : ""}</ul>
 <h3>Notebook</h3>${notes || "<p class='small'>Still empty. Begin where the hospital is, or begin with what looks odd.</p>"}${notes || file.done ? "" : levels(theCase, "Another level?")}`;
 }
 
 /** A place, or an odd thing on the floor, and what can be done there. */
 function checkPanel(theCase, file) {
   const { picked, checks, done } = file;
-  const most = levelOf(theCase.level).checks;
-  const left = most - checks.length;
+  const evening = eveningOf(theCase, file.mood);
+  const { most, isFree, silent } = evening;
+  const left = checksLeft(evening, checks);
+  const isMute = (id) => silent.includes(id.slice(4));
   let top = "<p>Click a line, a store or anything odd in the plant, or choose a place here.</p>";
   if (picked?.startsWith("clue:")) {
     const { look } = theCase.clues.find(({ clue }) => clue === picked.slice(5));
@@ -88,7 +86,12 @@ function checkPanel(theCase, file) {
       .map(([id, text]) =>
         checks.includes(id)
           ? press("known:" + id, ICONS.Check + text, "secondary known", "disabled")
-          : press("do:" + id, text, "secondary", left && !done ? "" : "disabled"),
+          : press(
+              "do:" + id,
+              isMute(id) ? text.replace("Ask ", "") + " says nothing" : text + (isFree(id) ? " (free)" : ""),
+              "secondary",
+              !done && !isMute(id) && (left > 0 || isFree(id)) ? "" : "disabled",
+            ),
       )
       .join("")}</div>${checksAt(picked)
       .filter(([id]) => checks.includes(id))
@@ -164,7 +167,8 @@ const pick = (name, list, value) =>
   `<div class="pick">${list.map(([key, text]) => `<label class="${key === value ? "selected" : ""}"><input type="radio" name="${name}" value="${key}" ${key === value ? "checked" : ""}><span>${text}</span></label>`).join("")}</div>`;
 export const QUESTIONS = ["place", "how", "dry", "next"];
 
-function accusePanel({ choices, level }, { guess, checks }) {
+function accusePanel(theCase, { guess, checks, mood }) {
+  const { choices } = theCase;
   const placeList = (places) =>
     places
       .map(
@@ -184,8 +188,12 @@ function accusePanel({ choices, level }, { guess, checks }) {
     ]),
     guess.next,
   )}
-<div class="final">${press("accuse", "This is what happened", "primary", open ? "disabled" : "")}<p class="small">${open ? `${open} of 4 still open.` : checks.length < levelOf(level).checks ? "You have checks left. After this there is no way back." : "After this there is no way back."}</p></div>`;
+<div class="final">${press("accuse", "This is what happened", "primary", open ? "disabled" : "")}<p class="small">${open ? `${open} of 4 still open.` : checksLeft(eveningOf(theCase, mood), checks) > 0 ? "You have checks left. After this there is no way back." : "After this there is no way back."}</p></div>`;
 }
+
+/** Whether this case still needs a report for the story: it was solved, and the story is not at its end. */
+export const canReport = (theCase, { done, guess, report, saga }) =>
+  done && !report && !!saga && !saga.end && !isOver(saga) && guess.place === theCase.answer.place;
 
 /** Two lines over the days, with a word at the end of each. */
 function chart({ title, plan, real, note }, marks) {
@@ -207,7 +215,8 @@ function chart({ title, plan, real, note }, marks) {
 <text class="planned" x="${wide - right + 6}" y="${a + 4}">${plan[0]}</text><text class="realized" x="${wide - right + 6}" y="${b + 4}">${real[0]}</text></svg>${note ? `<small>${note}</small>` : ""}</figure>`;
 }
 
-function truthPanel(theCase, { guess, checks }) {
+function truthPanel(theCase, file) {
+  const { guess, checks, report, draft, saga } = file;
   const { answer, choices, clues, today } = theCase;
   const { cause, side, later, laterFound, size, day } = answer;
   const right = verdict(theCase, guess, checks);
@@ -237,6 +246,9 @@ function truthPanel(theCase, { guess, checks }) {
         ? `You had the proof in your notebook: ${right.proof.text}. Read it once more.`
         : `The check that shows it: ${right.proof.text}.`;
   const steps = story(theCase);
+  const claim = claimText(theCase, guess);
+  // The report comes first. What to take home would tell which change is right.
+  const asks = canReport(theCase, file);
   const others = clues.filter(({ clue }) => clue !== cause.clue && clue !== side?.cause.clue);
   return `<div class="truth"><h2>${headline}</h2><p>${count} of 4 right. ${proof}</p>
 <table class="marks"><tbody>${rows.map(([name, ok, said, is]) => `<tr class="${ok ? "right" : "wrong"}"><td>${ok ? ICONS.Check : ICONS.X}</td><th>${name}</th><td>${ok ? is : `<s>${said}</s><b>${is}</b>`}</td></tr>`).join("")}</tbody></table>
@@ -244,10 +256,16 @@ function truthPanel(theCase, { guess, checks }) {
 <h3>How it travelled</h3><ol class="trail">${steps.map(({ day: d, title, text }) => `<li><small>${dayCode(d)}</small><b>${title}</b><span>${text}</span></li>`).join("")}</ol>
 ${chart(gapOf(theCase), [...new Set([day, today])])}
 <h3>What it costs</h3><p>If nobody acts, ${formatNumber(Math.round(later))} packs are late in the rest of the month. If the records are put right tonight, it is ${formatNumber(Math.round(laterFound))}.</p>
+${claim ? `<h3>What they told you</h3><p>${claim}</p>` : ""}
+${
+  asks
+    ? reportPanel(draft, whoOf(cause), right.proof.done, press)
+    : `${report ? outcomePanel(report, press) : ""}${saga && !saga.end && !report && !right.place ? "<h3>Your report</h3><p>It names the wrong place, so nobody finds old records there. J. Adler keeps the secret a little longer. The next case is another chance.</p>" : ""}
 <h3>What to take home</h3><p>${cause.lesson}</p><p><b>In SAP:</b> ${cause.sap}</p>
 <h3>And the odd things?</h3>${cause.clue ? "" : "<p>Nothing on the floor pointed to this one. Only the records and the checks did.</p>"}${side ? `<p>${clues.find(({ clue }) => clue === side.cause.clue).look} That one was a real gap too: ${HOW[side.cause.how].toLowerCase()}, at ${placeName(side.cause.place)}. It was so small that no customer felt it. A difference is not yet the reason.</p>` : ""}${others.map(({ look }) => `<p class="small">${look} It did no harm.</p>`).join("")}
 <p class="small">A case is only drawn if customers feel it and if acting still helps. A real plant is not so polite.</p>
-${levels(theCase, "Another case")}
+${saga && !saga.end && isOver(saga) ? `<div class="place"><p>That was the last posting. The file on J. Adler can be closed.</p>${press("tab:file", "Open the Adler file", "primary")}</div>` : ""}${levels(theCase, "Another case")}`
+}
 <div class="final">${press("leave", "Back to the plant", "secondary")}</div></div>`;
 }
 
@@ -256,15 +274,17 @@ export const tabsOf = (done) =>
 
 export function panel(theCase, file) {
   const { tab, done } = file;
-  return tab === "plan"
-    ? planPanel(theCase, file, press)
-    : tab === "check"
-      ? checkPanel(theCase, file)
-      : tab === "records"
-        ? recordsPanel(theCase, file)
-        : tab === "accuse"
-          ? done
-            ? truthPanel(theCase, file)
-            : accusePanel(theCase, file)
-          : casePanel(theCase, file);
+  return tab === "file"
+    ? sagaPanel(file.saga, press)
+    : tab === "plan"
+      ? planPanel(theCase, file, press)
+      : tab === "check"
+        ? checkPanel(theCase, file)
+        : tab === "records"
+          ? recordsPanel(theCase, file)
+          : tab === "accuse"
+            ? done
+              ? truthPanel(theCase, file)
+              : accusePanel(theCase, file)
+            : casePanel(theCase, file);
 }
