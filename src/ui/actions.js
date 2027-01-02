@@ -1,6 +1,7 @@
 import { openEnquete } from "../enquete/screen.js";
-import { MATERIALS, SCENARIO_NAMES } from "../engine/catalog.js";
+import { MATERIALS } from "../engine/catalog.js";
 import { followDemand, levelWeeks } from "../engine/master.js";
+import { driftMonth } from "../engine/drift.js";
 import { prepareConfig } from "../engine/prepare.js";
 import { createScenario } from "../engine/scenarios.js";
 import { averageUse } from "../engine/planning.js";
@@ -23,6 +24,7 @@ import {
   recompute,
   runGame,
   sameData,
+  sceneName,
   isChallengeSale,
   matchBaseline,
   materialNames,
@@ -103,6 +105,7 @@ import { rippleAction } from "./ripple.js";
 import { askBet, toggleBets } from "./chaos.js";
 import { checkSturdy } from "./stars.js";
 import { dealDialog, isCrooked } from "./tycoon.js";
+import { twinAction, twinDialog } from "./twin.js";
 import { setupAction } from "./setup.js";
 
 /** True, with a message, if the draft can hold no more order lines. */
@@ -121,7 +124,8 @@ let discarded = null; // { draft, config }: the edits thrown away last, and the 
 
 /** True if another scenario would throw away something the player made. Checkpoints stay either way. */
 function hasChanges() {
-  const fresh = { opening: prepareConfig(createScenario(state.scene)), decisions: [] };
+  const { hidden } = state.opening;
+  const fresh = { opening: hidden ? driftMonth(hidden.seed) : prepareConfig(createScenario(state.scene)), decisions: [] };
   return (
     !sameData(state.draft, state.config) ||
     !sameData(state.base, currentGame()) ||
@@ -849,20 +853,20 @@ export function handleAction(command) {
   }
   if (action === "reset") {
     confirmDialog(
-      "Reset " + SCENARIO_NAMES[state.scene] + "?",
+      "Reset " + sceneName() + "?",
       "This restores the starting data and comparison baseline for this scenario.",
-      "sceneNow:" + state.scene,
+      state.opening.hidden ? "driftNow:" + state.opening.hidden.seed : "sceneNow:" + state.scene,
       "Reset",
     );
     return;
   }
   if (action === "scene") {
-    if (index === state.scene) {
+    if (index === state.scene && !state.opening.hidden) {
       dialogEl.close();
       keepSession();
     } else if (hasChanges()) {
       confirmDialog(
-        "Leave " + SCENARIO_NAMES[state.scene] + "?",
+        "Leave " + sceneName() + "?",
         "Your changes will be lost." +
           (sameData(state.draft, state.config) ? "" : " A saved file does not hold edits you have not run."),
         "sceneNow:" + index,
@@ -874,10 +878,26 @@ export function handleAction(command) {
     }
     return;
   }
-  if (action === "sceneNow") {
+  if (action === "drift") {
+    const seed = 1 + Math.floor(Math.random() * 9999);
+    if (hasChanges()) {
+      confirmDialog(
+        "Leave " + sceneName() + "?",
+        "Your changes will be lost.",
+        "driftNow:" + seed,
+        "Leave",
+        button("backup", "Save first", "link"),
+      );
+    } else {
+      handleAction("driftNow:" + seed);
+    }
+    return;
+  }
+  if (action === "sceneNow" || action === "driftNow") {
+    const opening = action === "driftNow" ? driftMonth(index) : undefined;
     dialogEl.close();
     endStudy();
-    startFresh(index);
+    startFresh(index, opening);
     state.day = 0;
     state.time = 7.5 * 3600;
     state.material = 1;
@@ -889,9 +909,14 @@ export function handleAction(command) {
     showView(0);
     forgetPlaces(); // and that of the view just left
     refreshAll(false);
-    if (index) {
+    if (opening) {
+      twinDialog(true);
+    } else if (index) {
       goalDialog();
     }
+    return;
+  }
+  if (twinAction(action, first)) {
     return;
   }
   if (action === "issues") {

@@ -212,12 +212,12 @@ function keepsSales({ opening }) {
 /**
  * How a played game stands against the goal of its scenario:
  * { goal, service, cost, rooms, fast, budget, margin, marginGoal, isOnTime, isInBudget, isPaying, bent,
- * keepsSales, isWon }. null in the Sandbox. isOnTime is the figure alone; isWon says that it counts. isPaying is the second
+ * keepsSales, isWon }. null in the Sandbox and where records drift. isOnTime is the figure alone; isWon says that it counts. isPaying is the second
  * star: the margin where the scenario has a goal for it (else marginGoal is null), the budget elsewhere.
  */
 export function standing(game, run) {
-  const { scene } = game.opening;
-  if (!scene) {
+  const { scene, hidden } = game.opening;
+  if (!scene || hidden) {
     return null;
   }
   const { service } = run.kpi;

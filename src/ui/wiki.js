@@ -3,7 +3,7 @@ import { ICONS } from "./icons.js";
 import { button, byId, dialogEl } from "./dom.js";
 import { confirmDialog, dialogActions, openDialog, toast } from "./dialogs.js";
 import { note } from "./parts.js";
-import { state } from "./state.js";
+import { sceneName, state } from "./state.js";
 
 /** The SAP courses on page 8 of the plan. */
 const LEARNING = "https://learning.sap.com/courses/";
@@ -905,7 +905,7 @@ export function wikiAction(action, id, act, hasChanges) {
       show(entry, act);
     } else if (hasChanges()) {
       confirmDialog(
-        "Leave " + SCENARIO_NAMES[state.scene] + "?",
+        "Leave " + sceneName() + "?",
         `This function is in ${SCENARIO_NAMES[scene]}. Your changes will be lost.`,
         "wikiGo:" + id,
         "Leave",

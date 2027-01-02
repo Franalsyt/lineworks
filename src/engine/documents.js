@@ -51,6 +51,7 @@ const MOVEMENTS = {
   "Back to quarantine": "322",
   Scrapped: "553",
   Returned: "653",
+  "Count difference": "702",
 };
 export const MOVEMENT_NAMES = {
   101: "Goods receipt",
@@ -63,6 +64,7 @@ export const MOVEMENT_NAMES = {
   553: "Scrapping from quality stock",
   601: "Goods issue for a delivery",
   653: "Return from a customer",
+  702: "Inventory difference, loss",
 };
 
 /** The documents that stand for goods in a store, so they name its storage location. */
@@ -333,7 +335,7 @@ export function documents(run, time) {
     const posting = postings.get(key) ?? { movement, lot: own, m, day, why, t, q: 0, lots: new Map() };
     posting.q += amount;
     moves.push({ t, q: amount, posting });
-    const isIssue = movement === "261" || movement === "311";
+    const isIssue = ["261", "311", "702"].includes(movement);
     for (const piece of isIssue ? inputs : [{ lot, q: amount }]) {
       posting.lots.set(piece.lot, (posting.lots.get(piece.lot) ?? 0) + piece.q);
     }

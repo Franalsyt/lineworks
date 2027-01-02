@@ -963,6 +963,7 @@ const DECISION_NAMES = {
   close: "Closed early",
   issue: "Goods issue posted",
   confirm: "Confirmed",
+  count: "Count ordered",
 };
 const BATCH_NAMES = {
   hold: "Batch on hold",
@@ -1051,7 +1052,9 @@ export function releaseTab() {
       const orders = decision.orders ?? (decision.order ? [decision.order] : []);
       const what =
         orders.slice(0, 2).join(", ") + (orders.length > 2 ? " +" + (orders.length - 2) : "") ||
-        (decision.type === "dispatch"
+        (decision.type === "count"
+          ? MATERIAL_NAMES[decision.m]
+          : decision.type === "dispatch"
           ? DISPATCH_RULES[decision.rule]
           : decision.type === "sequence"
             ? LINE_NAMES[decision.line] + " · cleared"

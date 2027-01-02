@@ -35,6 +35,7 @@ The tests also play random games (`test/random-*.test.js`) and use the built pag
 | `src/engine/simulate.js` | Start here. The factory, second by second, and the two ways in: `simulate` (automatic, as the original) and `runFactory` (with the player's decisions) |
 | `src/engine/site.js` | The site around the lines: the dock, customer trucks, deliveries in the yard, the door, forklift moves and why something waits. Repairs and power are in `simulate.js` |
 | `src/engine/world.js` | What happens outside the plan in one game: late customer orders, suppliers that stop, breakdowns and trucks that stay away. Drawn from a number before the run; the only place with chance |
+| `src/engine/drift.js` | "System and floor": a month in which stock leaves a store and nobody books it. The run is the floor, `asBooked()` is the same run as the records tell it. Every screen shows the second, only the 3D plant the first. Window: `src/ui/twin.js` |
 | `src/engine/hidden.js` | What the floor does and no record shows: losses, doses and speeds, and what they did to the customers |
 | `src/enquete/` | The investigation: its cases (`causes.js`, **spoilers**), the draw, the checks and its own screen |
 | `src/engine/review.js` | What became of a plan: opening plan against good packs, one cause for every late pack, and the short record of a run |
