@@ -223,7 +223,9 @@ export function renderTimeline() {
       : "") +
     (issueCount
       ? button("issues", ICONS.CircleAlert + issueCount + " exceptions", "link bad")
-      : state.scene
+      : state.opening.hidden
+        ? button("twin", ICONS.Layers3 + " System and floor", "link")
+        : state.scene
         ? button("goal", ICONS.Trophy + goalStatus(), "link")
         : "");
   keepFocus(byId("notice"), () => (byId("notice").innerHTML = notice));
@@ -271,10 +273,16 @@ export function drawRail() {
     (state.config.site ? " · Dark red repair · Dark blue service · Yellow no power" : "");
 }
 
+/** Where the records drift, the plant shows what is really there, and every other screen what is booked. */
+export function drawFloor() {
+  const { floor } = state.run;
+  state.floorView?.update(floor ?? state.run, floor ? floor.des.at(state.time) : state.now, manualNow());
+}
+
 export function refreshLive(force = false) {
   state.now = state.run.des.at(state.time);
   if (!state.view) {
-    state.floorView?.update(state.run, state.now, manualNow());
+    drawFloor();
   }
   for (const cue of document.querySelectorAll(".intrashift .cue")) {
     cue.style.left = (100 * secondsIntoDay()) / DAY + "%";

@@ -1365,7 +1365,7 @@ export async function createFloorView(firstCanvas, onPick, { onSet, onPlace, bli
     }
     hint.hidden = !hit;
     if (hit) {
-      hint.textContent = nameOf(hit, blind ? null : now.stock);
+      hint.textContent = nameOf(hit, blind || config?.hidden ? null : now.stock);
       const { offsetWidth: width, offsetHeight: height } = hint;
       const right = mouse.x + 14 + width < stage.clientWidth - 4;
       const above = mouse.y - height - 10 > 4;

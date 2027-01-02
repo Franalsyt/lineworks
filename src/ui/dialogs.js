@@ -297,12 +297,13 @@ export function goalDialog(reached = false, saved = 0) {
 /** The clock has played to the end of the plan. */
 export function endDialog() {
   const { service, late } = state.run.kpi;
-  const target = state.scene ? ", target " + SERVICE_GOALS[state.scene] + "%" : "";
+  const { hidden } = state.opening;
+  const target = state.scene && !hidden ? ", target " + SERVICE_GOALS[state.scene] + "%" : "";
   const packs = formatNumber(late) + (late === 1 ? " pack was" : " packs were") + " late.";
   openDialog(
     "Day 28 is done",
     `<p><b>${percent(service)} on time</b>${target}. ${late ? packs : "No pack was late."}</p>` +
-      dialogActions(late ? button("late", "See late orders", "secondary") : "", "watchPlant", "Watch again"),
+      dialogActions(late ? button("late", "See late orders", "secondary") : "", ...(hidden ? ["twin", "What really happened"] : ["watchPlant", "Watch again"])),
   );
 }
 
@@ -325,6 +326,7 @@ function trophies(won) {
 }
 
 export function scenarioDialog() {
+  const isHere = (scene) => scene === state.scene && !state.opening.hidden;
   const won = goalsWon().filter((scene) => scene > 0 && scene < SCENARIO_NAMES.length);
   openDialog(
     "Choose a scenario",
@@ -336,10 +338,15 @@ export function scenarioDialog() {
         `<div>Investigation<small>Another way to play: something is wrong on the floor, and no record shows it</small></div>${ICONS.Search}`,
         "listitem",
       ) +
+      button(
+        "drift",
+        `<div>System and floor<small>Stock leaves a store and nobody books it. Find out which record to trust</small></div>${state.opening.hidden ? ICONS.Check : ICONS.Layers3}`,
+        "listitem",
+      ) +
       SCENARIO_NAMES.map((name, scene) =>
         button(
           "scene:" + scene,
-          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${won.includes(scene) || (isCrooked() && bestOf(scene).pocket != null) ? wonChip(scene) + (scene === state.scene ? ICONS.Check : "") : scene === state.scene ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
+          `<div>${name}<small>${["Free play · 28 days", "425 extra packs due on day 9", "Empty vials arrive five days late", "Shorter shifts and a filler shutdown", "An antibiotic and a vitamin share vials and lines", "Five people, one cleaning unit, four lines", "Bulk waits for its test, and one batch in five fails", "Two trucks do not come, and the queue reaches the lines", "Customers call late, and the vial supplier misses whole weeks", "Three customers with their own prices, late fees and turn"][scene]}</small></div>${won.includes(scene) || (isCrooked() && bestOf(scene).pocket != null) ? wonChip(scene) + (isHere(scene) ? ICONS.Check : "") : isHere(scene) ? ICONS.Check : scene ? chip(SERVICE_GOALS[scene] + "% goal", "ok") : ICONS.Box}`,
           "listitem",
         ),
       ).join("") +

@@ -2,7 +2,7 @@
 // Read-only: nothing here steers the plant. The account numbers are made up; every company has its own.
 import { LINE_NAMES, MATERIALS, materialType } from "./catalog.js";
 import { activityPrices, costs } from "./costs.js";
-import { lineCenter } from "./organisation.js";
+import { OWN_USE, lineCenter } from "./organisation.js";
 import { versionFor } from "./planning.js";
 import { isBought, sum } from "./util.js";
 
@@ -35,6 +35,7 @@ export const ACCOUNTS = {
   531000: { name: "Change in work in process" },
   540000: { name: "Price differences", key: "PRD" },
   550000: { name: "Scrap", key: "GBB-VNG" },
+  560000: { name: "Inventory differences", key: "GBB-INV" },
   610000: { name: "Wages" },
   620000: { name: "Energy" },
   621000: { name: "Power connection" },
@@ -141,7 +142,7 @@ export function hoursShare(config, m) {
 }
 
 /** Which way a movement changes the value of the stock. Moves inside the plant change none. */
-const SIGN = { 101: 1, 262: 1, 653: 1, 201: -1, 261: -1, 553: -1, 601: -1 };
+const SIGN = { 101: 1, 262: 1, 653: 1, 201: -1, 261: -1, 553: -1, 601: -1, 702: -1 };
 const TEXTS = {
   101: ["WE", "Goods receipt"],
   201: ["WA", "Goods issue to a cost center"],
@@ -150,6 +151,7 @@ const TEXTS = {
   553: ["WA", "Scrapping"],
   601: ["WL", "Goods issue for a delivery"],
   653: ["WL", "Return from a customer"],
+  702: ["WI", "Inventory difference"],
 };
 
 /**
@@ -216,6 +218,7 @@ export function journal(run, time, docs, moves) {
       553: () => against(550000, { center: lineCenter(source.ops[0].line) }),
       601: () => against(520000),
       653: () => against(520000),
+      702: () => against(560000, { center: OWN_USE }),
     }[movement]();
   }
 

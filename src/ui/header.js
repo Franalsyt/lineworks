@@ -1,7 +1,6 @@
-import { SCENARIO_NAMES } from "../engine/catalog.js";
 import { ICONS } from "./icons.js";
 import { button, byId, iconButton, keepFocus } from "./dom.js";
-import { state } from "./state.js";
+import { sceneName, state } from "./state.js";
 import { METRICS, changeOf } from "./metrics.js";
 import { rollFigure } from "./feel.js";
 
@@ -49,7 +48,7 @@ export function renderHeader() {
   byId("wiki").innerHTML = ICONS.BookOpen;
   byId("help").innerHTML = ICONS.CircleHelp;
   byId("scene").innerHTML =
-    ICONS[state.scene ? "Flag" : "Box"] + SCENARIO_NAMES[state.scene] + ICONS.ChevronDown;
+    ICONS[state.opening.hidden ? "Layers3" : state.scene ? "Flag" : "Box"] + sceneName() + ICONS.ChevronDown;
   byId("desk").innerHTML = ICONS.SlidersHorizontal + " Planning desk";
   byId("reset").innerHTML = ICONS.RotateCcw;
   const metrics =

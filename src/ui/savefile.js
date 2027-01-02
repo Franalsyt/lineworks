@@ -6,6 +6,7 @@ import {
   MATERIALS,
   SCENARIO_NAMES,
 } from "../engine/catalog.js";
+import { canCount } from "../engine/drift.js";
 import { IMPORT_KINDS } from "../engine/imports.js";
 import { lotProblem, prepareConfig } from "../engine/prepare.js";
 import { sum } from "../engine/util.js";
@@ -171,6 +172,7 @@ const FIELDS = {
   truck: ["d"],
   storage: ["m", "q"],
   service: ["line"],
+  count: ["m"],
 };
 
 /** The engine checks whether a decision fits the plan; this checks its form. */
@@ -194,6 +196,7 @@ function checkDecision(decision) {
         q >= 0 &&
         q <= 400),
   );
+  assertValid(decision.type !== "count" || canCount(decision.m));
   assertValid(decision.type !== "batch" || BATCH_ACTIONS.includes(decision.action));
   assertValid(decision.type !== "dispatch" || Object.hasOwn(DISPATCH_RULES, decision.rule));
 }
@@ -444,11 +447,25 @@ function checkMonth(row) {
 const isAmount = (value) => Number.isFinite(value) && value >= 0;
 
 /** Throws unless planning data has the structure the engine and the screens expect. */
+/** Records that drift, see drift.js. Nothing else that is hidden can be in a file. */
+function checkHidden({ hidden, mats }) {
+  if (hidden === undefined) {
+    return;
+  }
+  has(hidden, "seed countHours losses");
+  assertValid(whole(hidden.seed, 1, 999999) && between(hidden.countHours, 0.25, 8));
+  assertValid(Array.isArray(hidden.losses) && hidden.losses.length <= 200);
+  for (const loss of hidden.losses) {
+    has(loss, "t m q");
+    assertValid(isTime(loss.t) && canCount(loss.m) && mats[loss.m] && between(loss.q, 0, 99999));
+  }
+}
+
 export function checkConfig(config) {
   assertValid(Array.isArray(config.limits) && Array.isArray(config.mats));
   // Without a site only made materials have a store of their own; the others have no limit (null).
   // The world is checked by itself: its times are larger than any other number.
-  checkValues({ ...config, world: undefined, limits: config.limits.filter((limit) => limit !== null) });
+  checkValues({ ...config, world: undefined, hidden: undefined, limits: config.limits.filter((limit) => limit !== null) });
   const count = config.mats.length;
   assertValid(count === (config.scene >= 4 ? 11 : 6));
   const known = (material) => Number.isInteger(material) && material >= 0 && material < count;
@@ -515,6 +532,7 @@ export function checkConfig(config) {
   checkSite(config.site, config);
   checkCustomers(config);
   checkWorld(config);
+  checkHidden(config);
   assertValid([config.manual?.buy, config.manual?.make].every((choice) => typeof choice === "boolean"));
   const { issue, confirm } = config.manual;
   assertValid([issue, confirm].every((choice) => choice === undefined || typeof choice === "boolean"));

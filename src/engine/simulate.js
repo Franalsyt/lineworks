@@ -1,5 +1,6 @@
 import { DISPATCH_RULES, LINE_NAMES, MATERIALS, MATERIAL_NAMES, MEDICINES } from "./catalog.js";
 import { costs, customerBill } from "./costs.js";
+import { canCount } from "./drift.js";
 import { createPlanner, fenceEnd } from "./planning.js";
 import { openIssues } from "./prepare.js";
 import { createSite } from "./site.js";
@@ -48,6 +49,7 @@ export const simulate = (config) => run(config).result;
  *   dispatch { rule }         how a free line chooses its next job, see DISPATCH_RULES
  *   sequence { line, orders: [no] } these jobs first on this line, in this order. A job without
  *     components is skipped until they are there. Work under way is not interrupted.
+ *   count { m }               with config.hidden.countHours: somebody counts this material, see drift.js
  *   close { order }           end a job at what it has made; the rest is planned again
  *   batch { order, action }   hold, release, rework or scrap a batch of bulk
  *   With a site also, none of which plans again:
@@ -170,6 +172,38 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     isFound = true;
     slips.length = 0;
     unseen.forEach((qty, m) => qty && miss(m, -qty));
+  }
+  const recounted = new Set(); // records put right since the last MRP run, which looks at these again
+  const counts = []; // { t, m, a, b, booked, real }: ordered at t, the store is closed from a to b
+  const isCounted = (m) => counts.some((count) => count.m === m && count.a <= now + EPS && now < count.b - EPS);
+  /** When a count ordered now can begin: as soon as the line that uses the material has people there. */
+  function countStart(m) {
+    const users = new Set(
+      mats.flatMap(({ versions, version }) => {
+        const { bom, ops } = versions[version];
+        return bom.some((item) => item.m === m) ? [ops[0].line] : [];
+      }),
+    );
+    for (let day = today; day < 28; day++) {
+      const starts = [...users]
+        .filter((line) => openHours(line, day) > 0 && now < shiftEnd(line, day) - EPS)
+        .map((line) => Math.max(now, shiftStart(line, day)));
+      if (starts.length) {
+        return Math.min(...starts);
+      }
+    }
+    throw Error("No working day is left to count in.");
+  }
+  /** Somebody counts one store. Nothing leaves it meanwhile; then its record is right again. */
+  function orderCount(m) {
+    if (!hidden?.countHours || !canCount(m)) {
+      throw Error("There is nothing to count here.");
+    }
+    if (counts.some((count) => count.m === m && now < count.b)) {
+      throw Error("A count of " + MATERIAL_NAMES[m] + " is on its way already.");
+    }
+    const a = countStart(m);
+    counts.push({ t: now, m, a, b: a + hidden.countHours * HOUR });
   }
   const incoming = mats.map(() => 0); // on a forklift, with its place in the store kept free
   const rented = mats.map(() => 0); // places on top of the store's own
@@ -494,6 +528,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         sum(staging, (entry) => (!entry.lot && entry.m === material ? entry.q : 0));
       if (
         qualityNow() ||
+        recounted.delete(material) ||
         jobs.some((job) => job.id > lastPlanned && job.bom.some((item) => item.m === material))
       ) {
         const demand = sum(jobs, (job) =>
@@ -638,7 +673,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
     const open = wanted.filter((job) => job && planner.isPlaced(job) && job.step === 0);
     for (const job of open.sort((a, b) => a.d - b.d || a.release - b.release || a.id - b.id)) {
       for (const { m, q } of toIssue(job)) {
-        const take = Math.min(q, stock[m]);
+        const take = isCounted(m) ? 0 : Math.min(q, stock[m]);
         if (take > EPS) {
           const lots = moveStock(m, -take, "Component issue", planner.label(job), job.id, job.issued ?? 0);
           job.staged ??= {};
@@ -681,7 +716,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       return null;
     }
     for (const item of job.bom) {
-      const inStock = byHand().issue ? 0 : stock[item.m];
+      const inStock = byHand().issue || isCounted(item.m) ? 0 : stock[item.m];
       const there = job.staged ? inStock + stagedQty(job, item.m) : inStock;
       const short = minus(componentNeed(job, item, qty), there);
       if (short > EPS) {
@@ -1481,6 +1516,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
       stock,
       held,
       inspection,
+      ...(hidden && { unseen, counts }),
       lots: lots.map((list, material) => list.slice(lotHead[material])),
       belts: belts.map(({ m, queue: units, last, entry }) => ({ m, last, entry, units: units.map(plain) })),
       ...(qualityNow() && { quarantine, batches, inspected }),
@@ -1603,6 +1639,8 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         postIssue(numbers);
       } else if (type === "confirm") {
         postConfirm(numbers);
+      } else if (type === "count") {
+        orderCount(m);
       } else if (type === "sequence") {
         setSequence(line, numbers);
       } else if (type === "dispatch") {
@@ -1739,6 +1777,18 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         updateQueue();
         continue;
       }
+      const counted = counts.filter(({ b, real }) => real === undefined && b <= now);
+      if (counted.length) {
+        for (const entry of counted) {
+          const { m } = entry;
+          Object.assign(entry, { booked: round6(stock[m] + unseen[m]), real: stock[m] });
+          if (unseen[m]) {
+            miss(m, -unseen[m]);
+            recounted.add(m);
+          }
+        }
+        continue; // the next morning's MRP covers what turned out to be missing
+      }
       // The player decides on what the screens show: the state after everything due at this time.
       const decided = takeDue(waiting);
       if (decided.length) {
@@ -1760,6 +1810,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
         news[0]?.t,
         stops[0]?.t,
         slips[0]?.t,
+        ...counts.filter(({ real }) => real === undefined).map(({ b }) => b),
         isFound ? null : hidden?.found,
       ]) {
         // Exact, without the usual tolerance: nothing acts before its time.
@@ -1789,6 +1840,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
           consider(job.at);
         }
       }
+      counts.forEach(({ a }) => consider(a));
       for (const belt of belts) {
         consider(beltExitTime(belt));
         consider(belt.entry + belt.pitch);
@@ -2091,6 +2143,7 @@ function run(config, { decisions = [], capture = [], numbered = false } = {}) {
   }
   const result = {
     des,
+    ...(hidden?.countHours && { counts }),
     ...(qualityNow() && { batches }),
     ...(site && { staff, repairs, rents }),
     ...(buffers.length && { buffers }),

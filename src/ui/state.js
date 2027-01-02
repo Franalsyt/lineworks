@@ -1,6 +1,7 @@
-import { LINE_NAMES, MATERIAL_NAMES, madeOn } from "../engine/catalog.js";
+import { LINE_NAMES, MATERIAL_NAMES, SCENARIO_NAMES, madeOn } from "../engine/catalog.js";
 import { clone } from "../engine/util.js";
 import { configAt, orderStatus, prepareConfig } from "../engine/prepare.js";
+import { asBooked } from "../engine/drift.js";
 import { createScenario } from "../engine/scenarios.js";
 import { runFactory } from "../engine/simulate.js";
 import { withWorld } from "../engine/world.js";
@@ -53,6 +54,9 @@ export const state = {
 };
 state.base = currentGame();
 
+/** What is being played, by name. */
+export const sceneName = () => (state.opening.hidden ? "System and floor" : SCENARIO_NAMES[state.scene]);
+
 export const readPath = (source, path) => path.split(".").reduce((node, key) => node[key], source);
 
 export function writePath(target, path, value) {
@@ -67,7 +71,11 @@ export function currentGame() {
   return clone({ opening: state.opening, decisions: state.decisions });
 }
 
-export const runGame = (game, capture) => runFactory(game.opening, { decisions: game.decisions, capture });
+/** Runs a game. Where the records drift, the screens get the run as it is booked, and the plant gets `floor`. */
+export function runGame({ opening, decisions }, capture) {
+  const run = runFactory(opening, { decisions, capture });
+  return run.counts ? asBooked(run) : run;
+}
 
 /** Shows a game that has already run. Pending edits are kept only if asked. */
 export function adoptGame(game, run, keepDraft = false) {
@@ -150,7 +158,8 @@ export function matchBaseline() {
   if (
     old.mats.length !== now.mats.length ||
     old.shifts.length !== now.shifts.length ||
-    !old.world !== !now.world
+    !old.world !== !now.world ||
+    !sameData([old.hidden], [now.hidden])
   ) {
     state.base = { opening: clone(now), decisions: [] };
     state.baseRun = null;
@@ -170,8 +179,8 @@ export function recompute() {
   state.baseRun = sameData(state.base, currentGame()) ? state.run : runGame(state.base);
 }
 
-export function startFresh(scene = 0) {
-  state.opening = prepareConfig(createScenario(scene));
+export function startFresh(scene = 0, opening = prepareConfig(createScenario(scene))) {
+  state.opening = opening;
   state.decisions = [];
   state.base = currentGame();
   state.policies = [];
